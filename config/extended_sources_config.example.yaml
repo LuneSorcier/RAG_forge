@@ -1,0 +1,27 @@
+schema_version: "1.0"
+enabled: false
+request_delay_seconds:
+  min: 3.0
+  max: 7.0
+health_check_timeout_seconds: 10
+human_handoff_timeout_seconds: 300
+mirrors_file: "config/extended_sources_mirrors.txt"
+sources:
+  academic_portal:
+    enabled: false
+    adapter: "academic_portal"
+    base_url: "https://<your-mirror-domain>.com"
+    fallback_urls:
+      - "https://<your-secondary-mirror-domain>.com"
+    supported_identifiers:
+      - "doi"
+  aggregated_library:
+    enabled: false
+    adapter: "aggregated_library"
+    base_url: "https://<your-library-mirror-domain>.com"
+    fallback_urls:
+      - "https://<your-secondary-library-domain>.com"
+    supported_identifiers:
+      - "title"
+      - "isbn"
+      - "doi"

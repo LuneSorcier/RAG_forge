@@ -1,0 +1,64 @@
+schema_version: "2.0"
+llm:
+  base_url: "http://127.0.0.1:11434/v1"
+  model: "qwen2.5:14b"
+  api_key_secret: "RAG_FORGE_LLM_API_KEY"
+  timeout_seconds: 120
+  max_attempts: 3
+embeddings:
+  model_id: "intfloat/multilingual-e5-small"
+brief:
+  preferred_languages:
+    - "en"
+    - "pt"
+    - "es"
+harvest:
+  contact_email: ""
+  request_timeout_seconds: 10
+  per_host_min_interval_seconds: 1.0
+  max_retries: 3
+  retry_after_cap_seconds: 60
+  max_candidates_per_provider: 25
+providers:
+  scholarly:
+    core_api_key_secret: "RAG_FORGE_CORE_API_KEY"
+    semantic_scholar_api_key_secret: "RAG_FORGE_SEMANTIC_SCHOLAR_API_KEY"
+  community:
+    reddit_client_id_secret: "RAG_FORGE_REDDIT_CLIENT_ID"
+    reddit_client_secret_secret: "RAG_FORGE_REDDIT_CLIENT_SECRET"
+    stack_exchange_sites:
+      - "stackoverflow"
+      - "datascience"
+      - "stats"
+      - "ai"
+    web_general_backend_url: ""
+ranking:
+  shortlist_factor: 3
+  llm_batch_size: 10
+  min_semantic_score: 0.35
+staging:
+  max_bytes: 1073741824
+  timeout_seconds: 1800
+  max_attempts: 3
+  delete_retry_seconds: 2.0
+extraction:
+  timeout_seconds: 900
+  min_chars_per_page: 200
+  ocr_min_page_chars: 20
+  max_pages: 2000
+  max_unpacked_bytes: 209715200
+  max_chunk_tokens: 480
+  chunk_overlap_tokens: 60
+retrieval:
+  candidates_per_arm: 50
+  rrf_k: 60
+  default_top_k: 8
+  max_top_k: 50
+build:
+  default_depth_profile: "standard"
+  default_execution_mode: "full_auto"
+  min_topic_similarity: 0.80
+web_ui:
+  port: 8765
+  port_attempts: 10
+  auto_open_browser: true
