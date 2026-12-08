@@ -7,18 +7,55 @@ llm:
   max_attempts: 3
 embeddings:
   model_id: "intfloat/multilingual-e5-small"
+  cosine_floor: 0.70
 brief:
-  preferred_languages:
+  search_languages:
     - "en"
-    - "pt"
+    - "zh"
+    - "ru"
+    - "de"
+    - "fr"
     - "es"
+    - "pt"
+    - "hi"
+    - "bn"
+    - "ar"
+    - "ja"
+    - "ko"
+    - "pl"
+    - "tr"
+    - "el"
+    - "it"
+    - "nl"
+    - "la"
+    - "ur"
+    - "ta"
+    - "mr"
+    - "id"
+    - "vi"
+    - "th"
+    - "tl"
+    - "sw"
+    - "yo"
+    - "am"
+    - "ha"
+    - "uk"
+    - "ro"
+    - "hu"
+    - "uz"
+  languages_per_profile:
+    quick: 6
+    standard: 12
+    deep: 20
+    mariana_deep: 33
+  default_prompt_language: "en"
 harvest:
   contact_email: ""
   request_timeout_seconds: 10
   per_host_min_interval_seconds: 1.0
   max_retries: 3
   retry_after_cap_seconds: 60
-  max_candidates_per_provider: 25
+  max_candidates_per_provider_language: 10
 providers:
   scholarly:
     core_api_key_secret: "RAG_FORGE_CORE_API_KEY"
@@ -26,16 +63,29 @@ providers:
   community:
     reddit_client_id_secret: "RAG_FORGE_REDDIT_CLIENT_ID"
     reddit_client_secret_secret: "RAG_FORGE_REDDIT_CLIENT_SECRET"
+    stack_exchange_key_secret: "RAG_FORGE_STACK_EXCHANGE_KEY"
     stack_exchange_sites:
       - "stackoverflow"
       - "datascience"
       - "stats"
       - "ai"
-    web_general_backend_url: ""
+    wikipedia_enabled: true
+  web:
+    backends:
+      - "tavily"
+      - "exa"
+      - "searxng"
+      - "ddgs"
+    tavily_api_key_secret: "RAG_FORGE_TAVILY_API_KEY"
+    exa_api_key_secret: "RAG_FORGE_EXA_API_KEY"
+    searxng_url: ""
+    max_results_per_query: 10
+    document_query_variants: true
 ranking:
   shortlist_factor: 3
   llm_batch_size: 10
   min_semantic_score: 0.35
+  max_language_share: 0.5
 staging:
   max_bytes: 1073741824
   timeout_seconds: 1800
@@ -49,6 +99,8 @@ extraction:
   max_unpacked_bytes: 209715200
   max_chunk_tokens: 480
   chunk_overlap_tokens: 60
+  ocr_default_script: "latin"
+  max_linked_documents: 20
 retrieval:
   candidates_per_arm: 50
   rrf_k: 60
@@ -57,7 +109,9 @@ retrieval:
 build:
   default_depth_profile: "standard"
   default_execution_mode: "full_auto"
-  min_topic_similarity: 0.80
+  min_topic_similarity: 0.30
+  topic_check_skip_languages:
+    - "yo"
 web_ui:
   port: 8765
   port_attempts: 10

@@ -9,7 +9,7 @@ A self-contained, relocatable topic directory pairing an embedded hybrid retriev
 _Avoid_: database dump, vector store, archive
 
 **Semantic Research Brief**:
-The structured research strategy derived from an operator prompt, containing the canonical topic slug, subject taxonomy, multilingual search queries, inclusion criteria, and source budget.
+The structured research strategy derived from an operator prompt, containing the canonical topic slug, subject taxonomy, the chosen Search Languages with native-language queries for each, inclusion criteria, and source budget.
 _Avoid_: prompt summary, query list, job config
 
 **Depth Profile**:
@@ -17,15 +17,15 @@ One of four named acquisition budgets (`Quick`: 15, `Standard`: 40, `Deep`: 100,
 _Avoid_: crawl size, batch size, tier
 
 **Primary Open Source**:
-Any of the thirteen first-class public repositories and open APIs searched before consulting external user-configured endpoints.
+Any of the fourteen first-class public repositories, open APIs and free web-search services (including Wikipedia and Web Search) searched before consulting external user-configured endpoints.
 _Avoid_: default scraper, free source, API provider
 
 **Extended Source Endpoint**:
-A user-configured, external web portal entry defined exclusively in git-ignored runtime configuration for retrieving authorized or open-mirror content unavailable from Primary Open Sources.
+A user-configured external endpoint (a DOI portal, a search-driven index, a login-gated repository or any other pattern the operator defines), declared only in git-ignored runtime configuration and described by Selector Manifest entries, used to resolve content unavailable from Primary Open Sources. "Open-mirror" describes how content is resolved, through alternative endpoints or mirrors the operator defines, not what the endpoint is. With no endpoint address configured, the extended access layer is fully inactive.
 _Avoid_: shadow library, hardcoded mirror, bypass site
 
 **Selector Manifest**:
-The versioned external catalog of DOM selectors that decouples web portal layout rules from application code.
+The versioned external catalog of DOM selectors that decouples web portal layout rules from application code. Each named block describes one page pattern; the shipped blocks are starting defaults the operator may replace, extend or remove.
 _Avoid_: scraper rules, XPath config, DOM map
 
 **Discovered Candidate**:
@@ -83,3 +83,11 @@ _Avoid_: keyword filter, relevance score, title match
 **Deferred Handoff**:
 A source that needs Visible Browser Handoff during a Full-Auto Mode build. It is recorded instead of blocking the build, and retried with the operator prompt by a later resume in Review-Plan Mode.
 _Avoid_: skipped source, pending login, failed source
+
+**Search Language**:
+One of the 33 languages (ISO 639-1 codes) in which a build may write native-language queries. The Depth Profile caps how many one build uses; English and the prompt's language are always included.
+_Avoid_: locale, translation target, UI language
+
+**Web Search Backend**:
+A free web-search service behind one seam (the keyless ddgs library, Tavily, Exa or a SearXNG server), tried in the configured order; a backend that runs out of free quota is skipped for the rest of the run.
+_Avoid_: search engine API, scraper, crawler

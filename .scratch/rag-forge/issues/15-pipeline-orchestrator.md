@@ -2,7 +2,7 @@
 
 Status: ready-for-agent
 Blocked by: 01, 02, 03, 04, 05, 06, 07, 08, 09, 10, 11, 13, 14
-Golden SHA-256: a312a4b82aefc091cb1409b743c29be89c5e61075bf40a29820fc8b5cb29d786
+Golden SHA-256: 1b9198de2b7e839d3abaffc8b54e7cee98b9ebf7802395559d7b254576746664
 
 **Source of truth:** `.scratch/rag-forge/spec.md`, section "M15 — Pipeline Orchestrator". Read its Cross-Module Rules, Shared Definitions, Names and Settings first. Where this ticket and the spec differ, the spec wins.
 
@@ -22,16 +22,17 @@ The composition root. It wires the adapters and runs Full-Auto and Review-Plan b
   - **Per-source sequence:**
     1. Enter `StagingGuard.acquire(target)`.
     2. M13 extracts the leased file, using `engine.count_tokens`.
-    3. Topic check: embed the brief's canonical title plus core themes (query) and the first 3 chunks (passage). If the cosine of the query vector with the mean passage vector is below `min_topic_similarity`, the source is rejected with `REJECTED_OFF_TOPIC`.
+    3. Topic check: embed the brief's canonical title plus core themes (query) and the first 3 chunks (passage). If `engine.relevance` of the cosine between the query vector and the mean passage vector is below `min_topic_similarity`, the source is rejected with `REJECTED_OFF_TOPIC`. For a source whose `PlannedSourceItem.language` is in `topic_check_skip_languages`, the check is skipped and logged as `topic_check_skipped`. Ticket 15's first task measures the relevance of the fixture pairs of checks 6 and 7 with the real model, records them in its agent log, and sets the `min_topic_similarity` default midway between the off-topic value and the lowest on-topic value.
     4. M14 commits the source or records its outcome, using the Source outcome mapping.
     5. Leave the guard; the raw file is deleted.
     6. Check `context.cancel`.
   - **Lease scope.** The lease covers steps 2-4. Resume starts from `committed_ids()` and `recorded_outcomes()`.
   - **Conversions:**
-    - The brief's queries and `harvest.max_candidates_per_provider` become `HarvestQuery`.
-    - `PlannedSourceItem` becomes `AcquisitionTarget`, with each `DownloadLink` becoming a `TargetLink`.
-    - `StagedArtifact`, `ExtractionOutcome` and plan metadata become `SourceCommitRecord`.
+    - The brief's `query_sets` and `harvest.max_candidates_per_provider_language` become `HarvestQuery`, one `LanguageQueries` per `LocalizedQuerySet`.
+    - `PlannedSourceItem` becomes `AcquisitionTarget`, with each `DownloadLink` becoming a `TargetLink`. Its `source_kind`, `language` and `language_from_record` become the `ExtractionRequest`'s `source_kind`, `language_hint` and `hint_from_record`, and `StagedArtifact.resolved_url` becomes its `source_url`.
+    - `StagedArtifact`, `ExtractionOutcome` (including `linked_documents`) and plan metadata (including `language`) become `SourceCommitRecord`.
     - The other outcomes become `SourceOutcomeRecord`.
+    - M11's `DestinationPolicy` carries M06's `user_agent` and, in demo builds, the demo file server's port.
   - **Status rules:**
     - `completed`: the build ended because the budget was met or no included item was left, and no source ended `failed`.
     - `partial_with_errors`: the same end, with at least one `failed` source.
@@ -42,10 +43,10 @@ The composition root. It wires the adapters and runs Full-Auto and Review-Plan b
   - **Deferred sources.** A `ResumeCommand` on a Review-Plan pack retries `deferred_human` sources and calls `OperatorPrompt`.
   - **Demo kit** (shipped in `src/m15_pipeline/demo/`, because `--demo` runs in the real app):
     - **Sources:** 6 packaged candidates, with budget 5 primary and 1 reserve. Item 4 is an HTML login page saved as `.pdf`, and item 6 is the reserve.
-    - **Adapters:** `FakeLlmGateway` answers that fix this order, and `FakeEmbeddingEngine`.
+    - **Adapters:** `FakeLlmGateway` with JSON answers for M05's `BriefDraft` (call 1) and M10's `ScoreBatch` (one per shortlist batch), in that call order, which fix the ranking; and `FakeEmbeddingEngine`.
     - **Files:** a loopback file server started by M15, whose port goes into `DestinationPolicy`.
     - **`handoff` demo:** 2 sources, where source 2 is served through a demo `ExtendedAccessPort` that needs the operator.
-  - **Provisioning.** `DoctorCommand(provision=True)` runs M04 `fetch_model` and M13 `fetch_ocr_models`. Each `DoctorCheck` reports OK or MISSING with a fix, for example "Linux: install libgl1".
+  - **Provisioning.** `DoctorCommand(provision=True)` runs M04 `fetch_model` and M13 `fetch_ocr_models` for the writing systems of `brief.search_languages`. Each `DoctorCheck` reports OK or MISSING with a fix, for example "Linux: install libgl1". The `ocr_models` check uses `ocr_model_status` and lists the writing systems not installed and those with no model.
   - **LLM presets:**
 
   | Preset | Base URL | Model |
@@ -64,12 +65,13 @@ The composition root. It wires the adapters and runs Full-Auto and Review-Plan b
 - **Depends On:** M02, M03, M04, M05, M06, M07, M08, M09, M10, M11, M13, M14. M12 is wired later by ticket 19.
 - **Input Contract:** 
   - **`PipelineCommand`,** a union discriminated by `kind`:
-    - `BuildCommand(prompt, depth_profile: DepthProfileName?, execution_mode: ExecutionMode?, demo: Literal["none", "standard", "handoff"] = "none")`
+    - `BuildCommand(prompt, depth_profile: DepthProfileName?, execution_mode: ExecutionMode?, search_languages: tuple[LanguageCode, ...]?, demo: Literal["none", "standard", "handoff"] = "none")`
     - `ResumeCommand(topic_slug)`
     - `ConfirmPlanCommand(topic_slug, excluded_numbers: tuple[int, ...])`
     - `QueryCommand(topic_slug, query_text, top_k: int?)`
     - `InspectCommand(topic_slug)`
     - `DoctorCommand(provision: bool)`
+    - `BuildDefaultsCommand()`
     - `ConfigureLlmCommand(preset: Literal["ollama_local", "openai", "gemini", "openrouter", "custom"], base_url?, model?, api_key: SecretStr?)`
   - **Injected:** `EventSink` (`type EventSink = Callable[[PipelineEvent], None]`) and an `OperatorPrompt` Protocol: `ask(notice: OperatorNotice) -> OperatorDecision`.
     - `OperatorNotice(handoff_id, title, page_url, instruction, timeout_seconds: int)`
@@ -84,6 +86,7 @@ The composition root. It wires the adapters and runs Full-Auto and Review-Plan b
     - `ReviewReady(plan: ReviewPlanView)`
     - `HandoffRequested(notice: OperatorNotice)`
     - `HandoffDeferred(title)`
+    - `WarningRaised(message)`: shown by M16 and M17, for example an extended endpoint's health warning (ticket 19)
     - `RunFinished(summary: BuildSummary)`
   - **Review view:** `ReviewPlanView(topic_slug, items: tuple[ReviewItem, ...])`, where `ReviewItem(number: int, title, role, included: bool, semantic_score: float)`.
   - **`PipelineResult`,** one of:
@@ -92,36 +95,38 @@ The composition root. It wires the adapters and runs Full-Auto and Review-Plan b
     - `InspectResult(summary: PackSummaryView, sources: tuple[SourceView, ...])`
     - `DoctorReport(checks: tuple[DoctorCheck(name: Literal["python_runtime", "sqlite_fulltext", "sqlite_vector", "embedding_model", "ocr_models", "ai_service", "staging_empty"], ok: bool, detail), ...])`
     - `SetupResult(saved: bool, ai_service_reachable: bool)`
+    - `BuildDefaults(search_languages: tuple[LanguageCode, ...], depth_profile: DepthProfileName, execution_mode: ExecutionMode)`, read from M05's `BriefSettings` and M15's `build` section
 
 ## Acceptance
 
-The ticket passes only when every check below prints `[PASS]` in this order and the last line reads `M15 ACCEPTANCE: PASS (15/15 checks)`.
+The ticket passes only when every check below prints `[PASS]` in this order and the last line reads `M15 ACCEPTANCE: PASS (16/16 checks)`.
 
 - **Command:** `run.bat verify M15`. It runs the demo kit, plus one check with the real embedding model.
-- **Checks (15):**
+- **Checks (16):**
   1. `[PASS] Full-Auto demo build finished: 5 saved, 1 rejected (web login page), status completed`
   2. `[PASS] The reserve source replaced the rejected one`
   3. `[PASS] Review-Plan demo build paused with 6 sources; after unticking 2, only 4 were downloaded (3 saved, 1 rejected)`
   4. `[PASS] The build was stopped after 2 sources were saved; the resumed build skipped those 2, processed the remaining 4 (3 saved, 1 rejected), and saved no source twice`
   5. `[PASS] Cancelling during the 3rd source ended the build as cancelled, with 2 saved and no raw file left`
   6. `[PASS] With the real embedding model, a cooking text is rejected as off-topic and a RAG paper is accepted`
-  7. `[PASS] Building a pack that already exists is refused with "This pack already exists. Use resume to continue it."`
-  8. `[PASS] In the sign-in demo, Full-Auto defers the source that needs the operator and lists it at the end`
-  9. `[PASS] In the sign-in demo with Review-Plan Mode, the operator prompt is shown, and after "done" the source is saved`
-  10. `[PASS] The run log contains events from every step: plan, harvest, rank, download, extract, store`
-  11. `[PASS] Searching the demo pack for "hybrid search" returns at least 1 result with title and page`
-  12. `[PASS] The health check lists 7 requirements, each marked OK or MISSING`
-  13. `[PASS] All automated tests of this module passed`
-  14. `[PASS] The run log has entries from this module and does not contain the test key`
-  15. `[PASS] The judge's own folder watcher saw at most 1 raw file, and 0 at the end`
-- **Final line:** `M15 ACCEPTANCE: PASS (15/15 checks)`, then `RUNTIME LOG: <path>`.
+  7. `[PASS] With the real embedding model, a Japanese paper about retrieval-augmented generation is accepted for an English brief`
+  8. `[PASS] Building a pack that already exists is refused with "This pack already exists. Use resume to continue it."`
+  9. `[PASS] In the sign-in demo, Full-Auto defers the source that needs the operator and lists it at the end`
+  10. `[PASS] In the sign-in demo with Review-Plan Mode, the operator prompt is shown, and after "done" the source is saved`
+  11. `[PASS] The run log contains events from every step: plan, harvest, rank, download, extract, store`
+  12. `[PASS] Searching the demo pack for "hybrid search" returns at least 1 result with title and page`
+  13. `[PASS] The health check lists 7 requirements, each marked OK or MISSING`
+  14. `[PASS] All automated tests of this module passed`
+  15. `[PASS] The run log has entries from this module and does not contain the test key`
+  16. `[PASS] The judge's own folder watcher saw at most 1 raw file, and 0 at the end`
+- **Final line:** `M15 ACCEPTANCE: PASS (16/16 checks)`, then `RUNTIME LOG: <path>`.
 
 ## Definition of done
 
 - [ ] First step: run `run.bat gate new-module M15 pipeline_orchestrator`.
 - [ ] Before writing code, the check sentences above are committed, one per line in this order, as `modules/M15_pipeline_orchestrator/tests/acceptance.golden.txt`. `run.bat verify M15` refuses to run if that file changes.
 - [ ] `run.bat gate check M15` ends with `GATE: PASS`.
-- [ ] `run.bat verify M15` ends with `M15 ACCEPTANCE: PASS (15/15 checks)`.
+- [ ] `run.bat verify M15` ends with `M15 ACCEPTANCE: PASS (16/16 checks)`.
 - [ ] `run.bat verify all` still passes for every earlier module.
 - [ ] A new entry `modules/M15_pipeline_orchestrator/agent-logs/15-<UTC yyyymmddThhmmssZ>.md` has the headings Ticket, Summary, Files Changed, Gate Result, Acceptance Result, Source Tree Hash and Open Issues; its Source Tree Hash equals the value printed by `run.bat gate tree-hash M15`.
 

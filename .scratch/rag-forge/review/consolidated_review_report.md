@@ -80,11 +80,7 @@ The ID-by-ID grouping is in the PROPOSE FIX, CONTEST, ESCALATE and DECLINE table
 
 ## Open Items
 
-- **Re-audit not completed.** The re-audit of the final `spec.md` (Stage 9 readiness and codebase-details reviewers) was cut off by the usage limit. Re-run it after the limit resets. It should especially check the toolchain claims introduced in the rewrite:
-  - PEP 695 generics with Pydantic 2 and the mypy plugin;
-  - `[tool.uv] constraint-dependencies` in a virtual workspace;
-  - sqlite-vec `vec0 ... distance_metric=cosine`;
-  - fastembed `add_custom_model` arguments;
-  - `UV_UNMANAGED_INSTALL`.
-- **Owner decisions:** R-10 (tickets 12 and 19) and R-11 (Web General).
-- **Facts recorded at ticket start:** the ONNX file SHA-256 (ticket 04), the OCR model URLs and SHA-256 values (ticket 13), the uv installer version and the exact tool pins (ticket 01).
+- **R-23 decided (2026-12-08):** `ddgs` stays, on by default, as a named exception to the fingerprint-evasion ban limited to M09. No owner question is open.
+- **Convergence not reached.** The one permitted re-audit after the second revision found 4 🔴 items (IR2-1..3, CD2-1) and about 45 smaller ones; all have fixes in `spec.md`, but no further clean round has confirmed them.
+- **Toolchain claims not yet re-checked** (the earlier re-audit was cut off, and this one was scoped to the revised parts): PEP 695 generics with Pydantic 2 and the mypy plugin; `[tool.uv] constraint-dependencies` in a virtual workspace; sqlite-vec `vec0 ... distance_metric=cosine`; fastembed `add_custom_model` arguments; `UV_UNMANAGED_INSTALL`.
+- **Facts recorded at ticket start:** the ONNX file SHA-256 and `cosine_floor` calibration (ticket 04); OpenAlex language codes and the PubMed name table (ticket 07); Open Library's language parameter (ticket 08); the free tiers, the `ddgs` licence and its `primp` dependency (ticket 09); the per-script OCR models, URLs, SHA-256 values and Latin dictionary coverage (ticket 13); the `min_topic_similarity` calibration (ticket 15); the uv installer version and the exact tool pins (ticket 01).

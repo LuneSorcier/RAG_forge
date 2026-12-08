@@ -15,10 +15,10 @@ The staging module (`M11_staging_guard_and_downloader`) owns the `ExtendedAccess
   - With M11 owning it, the optional module can be deleted without touching M11.
 - **One adapter vs. two.**
   - `NoExtendedAccess` and the M12 adapter are two real adapters, so the seam is real.
-  - `NoExtendedAccess` is the default whenever `config/extended_sources_config.yaml` is missing or empty.
+  - `NoExtendedAccess` is the default whenever `config/extended_sources_config.yaml` is missing, disabled, or has no source with a populated `base_url`. M12's `is_configured` reads only that file, so the decision never starts a browser.
 
 ## Consequences
 
 - `runtime_config.yaml` no longer has an `extended_access.plugin_module` key.
 - M12 can be left out of a build entirely. The pipeline then behaves as if extended access were unconfigured.
-- Whether M12 should be built at all, and under which access terms, is an open owner decision tracked as risk R-10 in `.scratch/rag-forge/spec.md`. Its ticket stays `needs-info` until that decision is recorded.
+- The owner decided risk R-10 on 2026-12-08: M12 is built in v1 (ticket 12) and wired by ticket 19, both ready-for-agent (see the ADR-0003 amendment).

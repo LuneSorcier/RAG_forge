@@ -2,7 +2,7 @@
 
 Status: ready-for-agent
 Blocked by: 01
-Golden SHA-256: 8fafc1c9e14f7e17a8b0d28e456b057df7d775e21ebfc283cc64c2540584b86e
+Golden SHA-256: 016bc8322f5316725b6e8a41dffd4bc6fa5a69f1796f919991ee02f1fcd5c0c0
 
 **Source of truth:** `.scratch/rag-forge/spec.md`, section "M02 — Runtime Config and Observability". Read its Cross-Module Rules, Shared Definitions, Names and Settings first. Where this ticket and the spec differ, the spec wins.
 
@@ -14,7 +14,7 @@ Opens a `RuntimeContext` and is the only writer of config and runtime log files.
   - the per-run JSONL logger, with redaction;
   - the clock;
   - cancellation;
-  - the shared vocabulary and `slugify`.
+  - the shared vocabulary, including languages and writing systems, `slugify`, `char_script` and `dominant_script`.
 
 - **Rules:** 
   - **Paths:** folder names are fixed in code and are not configurable.
@@ -23,7 +23,7 @@ Opens a `RuntimeContext` and is the only writer of config and runtime log files.
 ## Interface
 
 - **Folder:** `modules/M02_runtime_config_and_observability/`, package `m02_runtime`
-- **Depends On:** none (runtime libraries: pydantic, ruamel.yaml).
+- **Depends On:** none (runtime libraries: pydantic, ruamel.yaml, anyascii).
 - **Input Contract:** `RuntimeOpenRequest(repo_root: Path, process_kind: Literal["cli", "web", "mcp", "selftest"], cache_root: Path?)`. When `cache_root` is set, `models_dir` and `browsers_dir` are placed under it instead of `repo_root/.runtime`.
 - **Output Contract:** 
   - **Entry functions:**
@@ -35,6 +35,7 @@ Opens a `RuntimeContext` and is the only writer of config and runtime log files.
     - `section[T: BaseModel](name: str, model: type[T]) -> T`: dotted names are nested keys in `config/runtime_config.yaml`
     - `secret(name: str) -> SecretStr | None`: `None` when the value is missing or empty
     - `read_config_file[T: BaseModel](path: Path, model: type[T]) -> T | None`: YAML files inside `config/` only; `None` when the file is absent
+    - `read_config_mapping(path: Path) -> dict[str, JsonValue] | None` and `read_config_text(path: Path) -> str | None`: the raw YAML mapping or the UTF-8 text of a file inside `config/`; `None` when the file is absent
     - `for_job(job_kind: str) -> RuntimeContext`: the same run, with a new `job_id` and a fresh `CancelToken`
   - **`PortablePaths`** (frozen dataclass, 15 fields):
     - `repo_root`
@@ -43,15 +44,15 @@ Opens a `RuntimeContext` and is the only writer of config and runtime log files.
   - **Logging:** `RunLogger.event(module_id: str, level: Literal["INFO", "WARNING", "ERROR"], event: str, payload: Mapping[str, str | int | float | bool | None])`.
   - **Cancellation:** `CancelToken` with `cancel()`, `is_cancelled() -> bool` and `raise_if_cancelled()` (raises `Cancelled`).
   - **Clock:** `Clock` Protocol (`now_utc() -> datetime`, `monotonic() -> float`, `sleep(seconds: float)`), with adapters `SystemClock` and `FakeClock`.
-  - **Helpers:** `slugify(text: str, max_length: int = 72) -> str`, plus the vocabulary in Shared Definitions.
+  - **Helpers:** `slugify(text: str, max_length: int = 72) -> str`, `char_script(ch: str) -> ScriptName | None` and `dominant_script(text: str) -> ScriptName | None`, plus the vocabulary in Shared Definitions.
   - **Errors:** `ConfigInvalid(section, field, message)`, whose message reads `<section>.<field> <problem>`, and `Cancelled`.
 
 ## Acceptance
 
-The ticket passes only when every check below prints `[PASS]` in this order and the last line reads `M02 ACCEPTANCE: PASS (9/9 checks)`.
+The ticket passes only when every check below prints `[PASS]` in this order and the last line reads `M02 ACCEPTANCE: PASS (11/11 checks)`.
 
 - **Command:** `run.bat verify M02`.
-- **Checks (9):**
+- **Checks (11):**
   1. `[PASS] All 14 runtime paths are inside the app folder`
   2. `[PASS] After copying the app to another folder, every path follows the new location`
   3. `[PASS] Depth Profiles: Quick 15, Standard 40, Deep 100, Mariana Deep 250 sources, with 7, 20, 50 and 125 reserves`
@@ -59,9 +60,11 @@ The ticket passes only when every check below prints `[PASS]` in this order and 
   5. `[PASS] A saved key is written to config/secrets.env and read back unchanged`
   6. `[PASS] Two programs logging at the same time wrote 2 separate log files`
   7. `[PASS] The folder name for "Sistemas Híbridos de Busca: RAG offline!" is sistemas-hibridos-de-busca-rag-offline`
-  8. `[PASS] All automated tests of this module passed`
-  9. `[PASS] The run log has entries from this module and does not contain the test key`
-- **Final line:** `M02 ACCEPTANCE: PASS (9/9 checks)`, then `RUNTIME LOG: <path>`.
+  8. `[PASS] The folder name for "北亰" is beijing, spelled in Latin letters instead of a code`
+  9. `[PASS] The writing systems of "Поиск", "検索する", "بحث", "खोज" and "ค้นหา" are recognised as Cyrillic, Japanese, Arabic, Devanagari and Thai`
+  10. `[PASS] All automated tests of this module passed`
+  11. `[PASS] The run log has entries from this module and does not contain the test key`
+- **Final line:** `M02 ACCEPTANCE: PASS (11/11 checks)`, then `RUNTIME LOG: <path>`.
 - **Manual check:** open the printed log file and search for `sk-TEST`. There are 0 matches.
 
 ## Definition of done
@@ -69,7 +72,7 @@ The ticket passes only when every check below prints `[PASS]` in this order and 
 - [ ] First step: run `run.bat gate new-module M02 runtime_config_and_observability`.
 - [ ] Before writing code, the check sentences above are committed, one per line in this order, as `modules/M02_runtime_config_and_observability/tests/acceptance.golden.txt`. `run.bat verify M02` refuses to run if that file changes.
 - [ ] `run.bat gate check M02` ends with `GATE: PASS`.
-- [ ] `run.bat verify M02` ends with `M02 ACCEPTANCE: PASS (9/9 checks)`.
+- [ ] `run.bat verify M02` ends with `M02 ACCEPTANCE: PASS (11/11 checks)`.
 - [ ] `run.bat verify all` still passes for every earlier module.
 - [ ] A new entry `modules/M02_runtime_config_and_observability/agent-logs/02-<UTC yyyymmddThhmmssZ>.md` has the headings Ticket, Summary, Files Changed, Gate Result, Acceptance Result, Source Tree Hash and Open Issues; its Source Tree Hash equals the value printed by `run.bat gate tree-hash M02`.
 
