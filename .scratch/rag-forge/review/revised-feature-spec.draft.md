@@ -1,3 +1,5 @@
+> Superseded on 2026-12-08 by `../spec.md` (second revision: 33 Search Languages, R-10 and R-11 decided). Kept for history only; do not build from this file.
+
 # RAG Forge Specification
 
 Status: ready-for-agent. Two tickets are `needs-info` until the owner settles risk R-10: ticket 12 (M12 Extended Access Adapter) and ticket 19 (wiring it into the pipeline). The Web General part of ticket 09 is limited to "skipped as not configured" until the owner picks a search backend (R-11).

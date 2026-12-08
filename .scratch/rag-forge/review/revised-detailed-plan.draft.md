@@ -1,3 +1,5 @@
+> Superseded on 2026-12-08 by `../spec.md` (second revision: 33 Search Languages, R-10 and R-11 decided). Kept for history only; do not build from this file.
+
 ## Detailed Implementation Plan
 
 This section replaces the 13-module plan received on 2026-12-08. The audit reports in `.scratch/rag-forge/review/` record why each change was made.

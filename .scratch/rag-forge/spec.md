@@ -1,8 +1,8 @@
 # RAG Forge Specification
 
-Status: ready-for-agent. Two tickets are `needs-info` until the owner settles risk R-10: ticket 12 (M12 Extended Access Adapter) and ticket 19 (wiring it into the pipeline). The Web General part of ticket 09 is limited to "skipped as not configured" until the owner picks a search backend (R-11).
+Status: ready-for-agent. All 19 tickets are ready. On 2026-12-08 the owner settled risk R-10 (M12 stays in v1 as an optional, pattern-agnostic extended access layer), settled risk R-11 (free web-search services only, plus web-page extraction) and asked for search in 33 languages. The owner also settled R-23: the keyless `ddgs` search is kept and enabled by default.
 
-Revised on 2026-12-08 by an antagonistic architecture audit. Reports: [review/](review/). Vocabulary: [GLOSSARY.md](../../GLOSSARY.md). Decisions: [docs/adr/](../../docs/adr/).
+Revised on 2026-12-08 by an antagonistic architecture audit, then revised again the same day for the owner's multilingual, R-10 and R-11 decisions. Reports: [review/](review/). Vocabulary: [GLOSSARY.md](../../GLOSSARY.md). Decisions: [docs/adr/](../../docs/adr/).
 
 ## Problem Statement
 
@@ -18,10 +18,10 @@ A non-coding operator who wants a citation-backed retrieval database (RAG: retri
 RAG Forge is a portable Python application managed by `uv`. It turns a natural-language prompt into a **Knowledge Pack**: one folder holding a **Hybrid Retrieval** index (SQLite FTS5 + sqlite-vec), a Markdown corpus and a **Provenance Manifest**.
 
 1. The operator double-clicks a launcher, picks **Full-Auto Mode** (default) or **Review-Plan Mode**, and picks a **Depth Profile**.
-2. The app plans searches, harvests **Primary Open Sources** and ranks the results.
+2. The app plans searches in up to 33 languages, harvests **Primary Open Sources** (scholarly indexes, book archives, community sites, Wikipedia and free web search) and ranks the results.
 3. It downloads one source at a time into a single staging slot held by a **Staged Artifact Lease**.
-4. It checks each file with an **Integrity Verdict**, extracts its text (with OCR for scanned pages), saves it to the Knowledge Pack, and deletes the raw file.
-5. Operators with authorized portal access can add an optional, separately configured **Extended Source Endpoint** adapter.
+4. It checks each file with an **Integrity Verdict**, extracts its text (the main content of web pages, OCR for scanned pages), saves it to the Knowledge Pack, and deletes the raw file.
+5. Operators can add optional, separately configured **Extended Source Endpoints**: portals or mirrors they define with YAML selectors. With none configured, that layer stays fully inactive.
 
 The code is split into 18 small modules. Each module has its own folder, declares its imports, contains no comments, is strictly type-checked, and ships one acceptance command whose last line reads `PASS` or `FAIL`. The application offers three surfaces: a command-line interface, a local web page, and a local MCP server for AI assistants.
 
@@ -29,22 +29,22 @@ The code is split into 18 small modules. Each module has its own folder, declare
 
 1. As a non-coding operator, I want to copy the RAG Forge folder to a Windows 10+ (x86-64), macOS 12+ or Linux (x86-64 or arm64, glibc) computer and double-click a launcher, so that `uv`, Python, dependencies, models and browser binaries install into the folder itself. The first launch needs internet access; nothing has to be installed by hand.
 2. As a non-coding operator, I want a guided first-run setup page to choose an OpenAI-compatible cloud LLM (Gemini, OpenAI, OpenRouter) or local Ollama, so that I can configure the AI engine without editing files.
-3. As a non-coding operator, I want embeddings computed on my CPU with a multilingual model, so that embedding needs no GPU, has no API charge, and works for English, Portuguese and Spanish.
+3. As a non-coding operator, I want embeddings computed on my CPU with a multilingual model, so that embedding needs no GPU, has no API charge, and works across the 33 search languages (English, Mandarin, Russian, German, French, Spanish, Portuguese, Hindi, Bengali, Arabic, Japanese, Korean, Polish, Turkish, Greek, Italian, Dutch, Latin, Urdu, Tamil, Marathi, Indonesian, Vietnamese, Thai, Tagalog, Swahili, Yoruba, Amharic, Hausa, Ukrainian, Romanian, Hungarian, Uzbek), with a text in one language matching a question in another.
 4. As a non-coding operator, I want to enter one research prompt and click Build in **Full-Auto Mode**, so that I receive a finished **Knowledge Pack** without managing intermediate steps.
 5. As a non-coding operator, I want to pick a **Depth Profile** (`Quick` 15, `Standard` 40, `Deep` 100, `Mariana Deep` 250), so that the pack targets that number of saved sources. Ranked reserve sources replace rejected ones, and any shortfall is reported.
 6. As a non-coding operator, I want **Review-Plan Mode** in both the web page and the command line, so that the build pauses after ranking and I can uncheck sources before any download starts.
-7. As a researcher, I want my prompt turned into a **Semantic Research Brief** with a topic name, sub-questions, multilingual searches and inclusion criteria, so that discovery covers terminology beyond my exact wording.
-8. As a researcher, I want thirteen **Primary Open Sources** searched (OpenAlex, Crossref, Semantic Scholar, Unpaywall, CORE, DOAJ, PubMed, arXiv, Open Library, Internet Archive, Stack Exchange, Reddit, Web General), so that open literature, books and technical discussions are found automatically. Sources that need a key or account are skipped and reported until I configure them.
+7. As a researcher, I want my prompt turned into a **Semantic Research Brief** with a topic name, sub-questions, inclusion criteria and searches written natively in each chosen **Search Language**, so that discovery reaches works that exist only in their authors' language. The Depth Profile sets how many languages one build searches (Quick 6, Standard 12, Deep 20, Mariana Deep all 33); English and the prompt's language are always included.
+8. As a researcher, I want fourteen **Primary Open Sources** searched (OpenAlex, Crossref, Semantic Scholar, Unpaywall, CORE, DOAJ, PubMed, arXiv, Open Library, Internet Archive, Stack Exchange, Reddit, Wikipedia in every Search Language, and Web Search), so that open literature, books, encyclopedia articles, web pages and technical discussions are found automatically. Sources that need a key or account are skipped and reported until I configure them.
 9. As a researcher, I want **Discovered Candidates** that share any identifier (DOI, arXiv ID, ISBN or normalized URL) merged before download, so that the same work downloads at most once.
 10. As a researcher, I want sources ranked by embedding similarity and, when the LLM is available, LLM relevance scoring against my brief, so that the most relevant sources use my budget first.
-11. As an operator with licensed access to an institutional or publisher portal, I want to configure optional **Extended Source Endpoints** in git-ignored files, with no domains in the code, so that sources my licence covers but open sources lack can still be retrieved.
+11. As an operator with access to portals or mirrors that open sources lack, I want to configure optional **Extended Source Endpoints** in git-ignored files, with no domains in the code. Any page pattern (a DOI portal, a search-driven index, a login-gated repository) is described by YAML selectors, so adding a pattern needs no code change.
 12. As an operator who leaves **Extended Source Endpoints** unconfigured, I want the adapter to report `skipped_unconfigured` without an error, so that builds succeed with **Primary Open Sources** alone.
 13. As an operator using **Extended Source Endpoints**, I want a health check at build start that warns me when an endpoint answers HTTP 404 or 503 and switches to my configured backup addresses, so that an expired endpoint never stops a build.
 14. As an operator using **Extended Source Endpoints**, I want DOM selectors kept in a versioned **Selector Manifest** with a git-ignored local override, so that a selector change needs no code edit.
 15. As an operator using **Extended Source Endpoints**, I want **Visible Browser Handoff** when a portal shows a sign-in or human check. In Full-Auto Mode the build never waits: those sources are deferred and listed in the summary, and a later `resume` in Review-Plan Mode retries them with the prompt. That way the rest of the build is never blocked.
 16. As an operator on a laptop with limited disk space, I want at most one raw downloaded file on disk at any moment. The file is deleted when its work step ends, or at the next start after a hard crash.
 17. As an operator running long builds, I want per-source limits (1 GB download size, 30-minute download timeout, 15-minute extraction timeout, 3 attempts). I also want an endpoint that fails 3 times in a row skipped for the rest of the run, so that one bad file or portal cannot hang a run.
-18. As an operator with scanned PDFs, I want OCR to run automatically when a page has no embedded text, including Portuguese and Spanish accents, without installing system programs.
+18. As an operator with scanned PDFs, I want OCR to run automatically when a page has no embedded text, with a recognition model matched to the source's writing system (Latin, Cyrillic, Greek, Arabic, Devanagari, Tamil, Thai, Chinese, Japanese, Korean), without installing system programs. A writing system with no available model is reported, never silently dropped.
 19. As a researcher, I want an **Integrity Verdict** that checks file signature, completeness, size and readable text density, plus a topic check that compares the meaning of each text with my brief using the multilingual embedding model. That way error pages, corrupt or truncated downloads, oversized archives, empty stubs and off-topic files never enter the pack, whatever language they are in.
 20. As an operator whose laptop sleeps or crashes mid-build, I want `resume` to remove any leftover staged file, skip saved sources, and finish the rest without duplicates.
 21. As an AI power user, I want each **Knowledge Pack** to contain one Markdown file per source (with title, authors, source link and licence at the top), a chunk ledger and a **Provenance Manifest**, so that I can upload the corpus to tools that accept Markdown. Their file-count limits still apply.
@@ -53,6 +53,8 @@ The code is split into 18 small modules. Each module has its own folder, declare
 24. As a non-coding operator, I want a local web page that shows live progress, the number of raw files on disk, and a search box, so that I can monitor builds and test retrieval without a terminal.
 25. As a non-coding operator supervising AI coding agents, I want to type `run.bat verify MNN` and read one final line (`MNN ACCEPTANCE: PASS (n/n checks)`), so that I can accept each module without reading code.
 26. As a security-conscious operator, I want API keys kept out of git, redacted from every log line and Provenance Manifest, and left out of copies made with `run.bat clean-copy`, so that sharing the project or a pack does not leak credentials.
+27. As a researcher who cannot pay for search APIs, I want Web Search to use only free services: the keyless `ddgs` metasearch library out of the box, plus the free tiers of Tavily or Exa (no payment card) or my own SearXNG server when I configure them. A service that runs out of free quota is skipped for the rest of the build and the next one is used.
+28. As a researcher, I want ordinary web pages found by Web Search saved as sources, with their main text extracted (no menus, adverts or scripts), and the document files they link to (PDF, EPUB, text) listed at the top of the source's corpus file. Searches also include a document variant (`filetype:pdf`), so that search engines return files embedded in pages directly as candidates.
 
 ## Proposed Architecture
 
@@ -61,24 +63,24 @@ Build order equals module number. A module imports only lower-numbered modules t
 | ID | Module | Responsibility | Depends On | Ticket |
 |----|--------|----------------|------------|--------|
 | M01 | Quality Gate and Workspace Guard | Launchers, portable bootstrap, verb dispatch, module scaffold, every gate rule, the `verify` judge, `clean-copy` | none | [01](issues/01-quality-gate-and-workspace-guard.md) |
-| M02 | Runtime Config and Observability | `RuntimeContext`: paths, config sections, secrets, redaction, run logger, vocabulary | none | [02](issues/02-runtime-config-and-observability.md) |
+| M02 | Runtime Config and Observability | `RuntimeContext`: paths, config sections, secrets, redaction, run logger, vocabulary, languages and writing systems | none | [02](issues/02-runtime-config-and-observability.md) |
 | M03 | LLM Gateway | Typed structured answers from OpenAI-compatible endpoints | M02 | [03](issues/03-llm-gateway.md) |
 | M04 | Embedding Engine | Local CPU embeddings and token counting | M02 | [04](issues/04-embedding-engine.md) |
-| M05 | Semantic Query Planner | Prompt to Semantic Research Brief | M02, M03 | [05](issues/05-semantic-query-planner.md) |
+| M05 | Semantic Query Planner | Prompt to multilingual Semantic Research Brief | M02, M03 | [05](issues/05-semantic-query-planner.md) |
 | M06 | Harvest Core | Provider seam, Discovered Candidate, polite HTTP | M02 | [06](issues/06-harvest-core.md) |
 | M07 | Scholarly Harvesters | OpenAlex, Crossref, Semantic Scholar, CORE, DOAJ, PubMed, arXiv, Unpaywall | M02, M06 | [07](issues/07-scholarly-harvesters.md) |
 | M08 | Book and Archive Harvesters | Open Library, Internet Archive | M02, M06 | [08](issues/08-book-archive-harvesters.md) |
-| M09 | Community and Web Harvesters | Stack Exchange, Reddit, Web General | M02, M06 | [09](issues/09-community-web-harvesters.md) |
+| M09 | Community and Web Harvesters | Stack Exchange, Reddit, Wikipedia, Web Search (free backends) | M02, M06 | [09](issues/09-community-web-harvesters.md) |
 | M10 | Dedup and Acquisition Planner | Canonical identity, ranking, budget plus reserves | M02, M03, M04, M05, M06 | [10](issues/10-dedup-and-acquisition-planner.md) |
 | M11 | Staging Guard and Downloader | Staging slot, lock, bounded download, Extended Access port | M02 | [11](issues/11-staging-guard-and-downloader.md) |
-| M12 | Extended Access Adapter (optional) | Configured portals, health checks, handoff | M02, M11 | [12](issues/12-extended-access-adapter.md) |
-| M13 | Content Extractor, OCR and Chunker | Integrity Verdict, Markdown, OCR, chunks (child process) | M02 | [13](issues/13-content-extractor-ocr-and-chunker.md) |
+| M12 | Extended Access Adapter (optional) | Operator-defined endpoints, selector-driven steps, health checks, handoff | M02, M11 | [12](issues/12-extended-access-adapter.md) |
+| M13 | Content Extractor, OCR and Chunker | Integrity Verdict, Markdown, web main content, per-script OCR, chunks (child process) | M02 | [13](issues/13-content-extractor-ocr-and-chunker.md) |
 | M14 | Knowledge Pack Store | SQLite truth, exports, Hybrid Retrieval, reader and writer | M02, M04 | [14](issues/14-knowledge-pack-store.md) |
 | M15 | Pipeline Orchestrator | Composition root: builds, topic check, resume, events, demo kit, setup, doctor | M02-M11, M13, M14 (M12 through ticket 19) | [15](issues/15-pipeline-orchestrator.md) |
 | M16 | Headless CLI | `rag-forge` commands | M02, M15 | [16](issues/16-headless-cli.md) |
 | M17 | Local Web UI | FastAPI + static page, SSE, wizard, review, search | M02, M15 | [17](issues/17-local-web-ui.md) |
 | M18 | Local MCP Query Server | Read-only stdio MCP over M14 | M02, M14 | [18](issues/18-local-mcp-query-server.md) |
-| (19) | Extended access wiring | M15 declares M12 once R-10 is settled | M12, M15 | [19](issues/19-extended-access-wiring.md) |
+| (19) | Extended access wiring | M15 declares M12 and injects it when endpoints are configured | M12, M15 | [19](issues/19-extended-access-wiring.md) |
 
 ```text
 prompt ─► M05 plan ─► M06 harvest (M07, M08, M09 providers) ─► M10 dedup + rank ─► [Review-Plan pause]
@@ -97,7 +99,9 @@ M16 CLI and M17 Web UI drive M15. M18 MCP reads M14 directly.
   - A module uses another module's types only when it declares that module.
   - At the volatile seams (staging targets, pack commit records, the types M16 and M17 see), the consuming module owns the type and M15 converts. A change inside M13 can therefore break M15's mapping but no other module.
   - Only stable glossary vocabulary is shared (in M02).
-- **Seams with two adapters.** The LLM, embeddings, every provider, browser automation and the Extended Access port each have a production adapter and a test adapter. Extended access is a port owned by M11, implemented by M12, and injected by M15 (a null adapter when disabled). Nothing is loaded by name at runtime ([ADR-0005](../../docs/adr/0005-consumer-owned-extended-access-port.md), superseding the dynamic-import part of ADR-0003).
+- **Seams with two adapters.** The LLM, embeddings, every provider, every web-search backend, browser automation and the Extended Access port each have a production adapter and a test adapter. Extended access is a port owned by M11, implemented by M12, and injected by M15 (a null adapter when disabled). Nothing is loaded by name at runtime ([ADR-0005](../../docs/adr/0005-consumer-owned-extended-access-port.md), superseding the dynamic-import part of ADR-0003).
+- **Multilingual by design.** M02 owns the 33 language codes and their writing systems. M05 writes native-language queries for each chosen language, providers apply language filters where their APIs offer them, M04's multilingual model matches meaning across languages, M10 caps the share of any one language, M13 picks the OCR model by writing system, and M14 splits scripts written without spaces into single characters for keyword search. Language codes carry the difference; there are no language-specific code paths.
+- **Free web search behind one seam.** M09's `WebSearchBackend` has four free adapters (ddgs, Tavily, Exa, SearXNG) and a fake, tried in a configured order with quota fallback; `ddgs` answers when no keyed backend is configured. Bing's API was retired in August 2025, Perplexity's API has no free tier, Brave's needs a payment card, and Google's Custom Search JSON API is closed to new customers, so none of those is shipped.
 - **No shared mutable state.** One writer per path (table in the Detailed Implementation Plan). No module-level mutable globals. Run identity, paths, logger and cancellation travel in a frozen `RuntimeContext`.
 - **Zero comments, readable code.** Comments and docstrings are banned in Python, stubs, config, scripts and web assets, detected by language-aware parsers. Readability is enforced instead by limits: complexity ≤ 8, ≤ 5 arguments, functions ≤ 40 lines, files ≤ 300 lines, formatter check, naming rules. Intent goes in names, types, `Field(description=...)`, GLOSSARY.md, ADRs and agent logs. Untyped libraries get local `.pyi` stubs. There is one type checker: mypy strict.
 - **Dual Logging.** Runtime events go to `app-runtime-logs/<date>/<run_id>.jsonl` through the injected `RunLogger`. Coding agents write `modules/MNN_*/agent-logs/` entries that M01 checks against the module's current source hash. Runtime code never writes agent logs.
@@ -129,6 +133,11 @@ M16 CLI and M17 Web UI drive M15. M18 MCP reads M14 directly.
 | Runtime packaging | uv bootstrap into `.runtime/` | Frozen bundle (PyInstaller): a per-OS build pipeline and large binaries, and module-by-module verification no longer works. |
 | Live progress transport | Server-Sent Events | WebSocket: two-way traffic is not needed; operator actions are plain POST requests. |
 | Retrieval fusion | Reciprocal Rank Fusion (one constant, k = 60) | Weighted score fusion: BM25 and cosine scores are on different scales and need tuning per pack. |
+| Search languages per build | Depth-scaled count (6, 12, 20, 33) ordered by the LLM by likely literature; English and the prompt language always kept | All 33 for every build: about 1,300 harvest requests even for Quick. A fixed short list: misses works that exist only in their authors' language. |
+| Web search backend | Ordered chain of free backends; the first configured one that answers serves the query, and an exhausted one is skipped for the run | Querying every backend: spends each free quota several times per build. Paid or closed APIs (Perplexity, Brave, Bing, Google Custom Search): not free, retired or closed to new customers. |
+| Keyword search for Chinese, Japanese, Korean and Thai | Characters of those scripts split apart before FTS5 indexing and querying; a query word becomes a phrase | FTS5 `trigram` tokenizer: misses 1- and 2-character words, which are common in Chinese and Japanese. An ICU-based tokenizer: FTS5 has none built in (ICU belongs to FTS3/4), so it would need a custom extension. |
+| Web page text | trafilatura main-content extraction, selectolax + markdownify fallback | selectolax only: keeps menus, sidebars and cookie banners in the corpus. |
+| Slugs for non-Latin titles | Transliteration with `anyascii` before slugging | Hash-only fallback: an unreadable folder name for every non-Latin prompt. |
 
 ## Testing Decisions
 
@@ -164,29 +173,35 @@ M16 CLI and M17 Web UI drive M15. M18 MCP reads M14 directly.
 | R-07 | Malicious or huge documents (decompression bombs, parser bugs) | Crash or memory exhaustion | Child process with a time limit, page cap and maximum decompressed EPUB size | M13 |
 | R-08 | Harvested text contains instructions (prompt injection) | Manipulated ranking or assistant behaviour | Untrusted text fenced and labelled in LLM prompts; scores clamped to 0-1; MCP results flagged `untrusted_content` | M10, M18 |
 | R-09 | Shared packs leak operator data | Endpoint domains, URL tokens, usernames exposed | Allow-listed manifest fields; query strings stripped; extended access recorded as a channel name only; relative paths only; a redaction check on the manifest | M14 |
-| R-10 | Extended access used against portals the operator is not licensed for (the shipped selectors and the "mirror" wording fit shadow-library mirrors) | Legal and compliance exposure; conflicts with Out of Scope | Off by default. **Escalated to the owner:** confirm that Extended Source Endpoints are limited to licensed institutional or publisher portals and reword the selectors and glossary accordingly, or remove M12 from v1. Ticket 12 stays `needs-info` until then. | owner |
-| R-11 | Web General has no defined backend; CORE, Reddit and Unpaywall need keys, accounts or a contact email | Fewer sources than promised | `skipped_unconfigured` per provider; credential fields in config. **Escalated:** owner chooses a Web General backend (for example a self-hosted SearXNG URL) or drops it. | M07, M09, owner |
-| R-12 | The chosen embedding model is not built into fastembed; OCR default models are Chinese/English only | Acceptance checks cannot pass | M04 verifies `list_supported_models()` and registers a custom model if needed; M13 downloads a Latin recognition model and tests Portuguese accents | M04, M13 |
+| R-10 | Extended access configured for endpoints the operator has no right to use | Legal exposure for the operator | **Decided by the owner on 2026-12-08:** M12 stays in v1 as an optional, pattern-agnostic layer. It is fully inactive until the operator fills in a `base_url`. The code holds no endpoints, and the shipped selector blocks are neutral starting defaults that the operator may replace or delete. CAPTCHA solving, fingerprint evasion and paywall-circumvention logic stay out of scope; sign-ins and human checks go to the operator through Visible Browser Handoff. The choice of endpoints, and the right to use them, rest with the operator. | owner, M12 |
+| R-11 | Free web-search tiers change or vanish. `ddgs` is an unofficial scraper of public search engines that can break or be rate-limited, and its README carries a usage disclaimer. CORE, Reddit and Unpaywall need keys, accounts or a contact email | Fewer web results; a backend stops working | **Decided by the owner on 2026-12-08:** free services only. An ordered backend chain with quota fallback; every backend optional and `skipped_unconfigured` when absent; `ddgs` is on by default (R-23); Wikipedia and the scholarly providers do not depend on Web Search. One Mariana Deep build spends about 130 Web Search queries. Ticket 09 re-checks the free tiers and the `ddgs` licence and disclaimer before pinning. | M09, owner |
+| R-12 | The chosen embedding model is not built into fastembed; OCR models do not cover every writing system | Acceptance checks cannot pass; scanned pages in some languages yield no text | M04 verifies `list_supported_models()` and registers a custom model if needed. M13 downloads one recognition model per writing system that has one (ticket 13 records which; Bengali and Ethiopic, used by Amharic, may have none), and a scanned page in an uncovered system is rejected with a reason naming the system | M04, M13 |
 | R-13 | Copying the folder copies `config/secrets.env` | Keys handed to another person | `run.bat clean-copy <destination>` copies only files git would track, so secrets, operator endpoint files, caches, logs and packs stay behind | M01 |
 | R-14 | A copied or moved `.runtime/` | Launch failure (venvs store absolute paths) | `.runtime/platform.txt` records OS, architecture and the absolute app path; any change re-creates the virtual environment | M01 |
 | R-15 | Target tools cap uploaded file counts (for example Custom GPTs, NotebookLM) | A 250-file corpus cannot be uploaded whole | Stated in story 21; merged export bundles are out of scope for v1 | owner |
-| R-16 | AGPL libraries (PyMuPDF, ebooklib) enter the dependency tree | Licence obligations on a shared app | M13's libraries are fixed in the plan (pypdfium2, selectolax, markdownify, zipfile); M01's declared-dependency check makes additions visible | M13 |
+| R-16 | AGPL or GPL libraries (PyMuPDF, ebooklib, trafilatura before 1.8.0) enter the dependency tree | Licence obligations on a shared app | Libraries are fixed in the plan: M13 uses pypdfium2, selectolax, markdownify, trafilatura (Apache-2.0 from 1.8.0, pinned at 2.x or later) and zipfile; M02 uses anyascii (ISC); M09 uses ddgs (MIT). M01's declared-dependency check makes additions visible | M02, M09, M13 |
 | R-17 | sqlite-vec has no wheel for the operator's platform (for example Windows on ARM), or extension loading is disabled | No vector search | Supported platforms stated; `doctor` checks extension loading; readers fall back to keyword search; writers refuse with a clear message | M14, M15 |
 | R-18 | OCR on minimal Linux lacks the system library `libGL` | OCR fails | `doctor` reports it with the install command | M13, M15 |
 | R-19 | Root config files edited by many agents | Merge conflicts and silent rule drift | Per-file ignores and version pins are fixed by ticket 01; later changes need their own ticket; `LOCK_DRIFT` gate rule | M01 |
+| R-20 | Yoruba is not among XLM-R's 100 languages, which multilingual-e5-small (initialised from Multilingual-MiniLM) inherits, and other low-resource languages (Hausa, Amharic, Uzbek, Tagalog) have little training text | Weaker vector ranking and topic checks for those languages | Keyword search is unaffected. The topic check is skipped, and logged as `topic_check_skipped`, for languages in `build.topic_check_skip_languages` (default `["yo"]`). Ticket 04's first task records the model card's language list | M04, M15 |
+| R-21 | Harvest volume grows with languages (Mariana Deep: up to 33 languages × 3 queries × 14 providers) | Long harvest phase; rate limits | Depth-scaled language count; providers declare the languages they cover and skip the rest; per-host spacing; `max_candidates_per_provider_language` | M05, M06 |
+| R-23 | `ddgs` depends on `primp`, an HTTP client that impersonates browser TLS and HTTP/2 fingerprints, which conflicts with the Out of Scope ban on fingerprint-evasion libraries | Policy conflict; possible terms-of-service exposure with the search engines it reads | **Decided by the owner on 2026-12-08:** `ddgs` is kept and enabled by default, as a named exception to the fingerprint-evasion ban that covers only M09's `ddgs` dependency. M12 still uses standard Playwright with no evasion tooling. The operator can remove `"ddgs"` from `providers.web.backends`. Ticket 09 confirms the dependency before pinning | owner, M09 |
+| R-24 | multilingual-e5 places even unrelated texts at cosine 0.7-1.0 | Fixed thresholds filter nothing, or reject good cross-language sources | M04 rescales cosines with a calibrated floor (`relevance`); ticket 04 calibrates `embeddings.cosine_floor` and ticket 15 calibrates `build.min_topic_similarity` on labelled multilingual pairs | M04, M10, M15 |
+| R-22 | English results crowd out other languages in ranking | Works that exist only in other languages miss the budget | `ranking.max_language_share` (0.5): no language fills more than half the primary slots while candidates in other languages pass the minimum score | M10 |
 
 ## Out of Scope
 
-- Hardcoded endpoint domains or mirror lists in code; paywall-circumvention logic; anti-bot or fingerprint-evasion libraries (`playwright-stealth`); automated CAPTCHA solving.
+- Hardcoded endpoint domains or mirror lists in code; paywall-circumvention logic; anti-bot or fingerprint-evasion libraries (`playwright-stealth`), except the owner's named exception for M09's `ddgs` dependency (R-23); automated CAPTCHA solving.
 - Multi-user or remote deployment, authentication systems, cloud vector databases, Docker.
 - Parallel raw downloads and concurrent builds (one build at a time per folder).
 - Audio/video transcription; scraping behind private social-media logins; live-internet tests inside `verify`.
 - Incremental refresh of an existing pack, removing sources from a pack, merging packs, merged export bundles, an air-gapped first run, UI translations.
 - Windows on ARM and musl-based Linux (no sqlite-vec wheels).
+- Paid search APIs; pages that show their text only through JavaScript (rejected as empty); automatic download of documents linked from web pages (they are listed in the corpus front matter); OCR for writing systems with no available recognition model; machine translation of extracted text (each source keeps its original language).
 
 ## Further Notes
 
-- Domain vocabulary: [GLOSSARY.md](../../GLOSSARY.md). Decisions: [ADR-0001](../../docs/adr/0001-sqlite-fts5-vec-rapidocr-and-relative-runtime.md), [ADR-0002](../../docs/adr/0002-zero-comments-and-strict-module-isolation.md), [ADR-0003](../../docs/adr/0003-decoupled-user-configured-extended-access-plugin.md) (dynamic-import part superseded), [ADR-0004](../../docs/adr/0004-fastapi-sse-local-ui-and-stdio-mcp-surface.md), [ADR-0005](../../docs/adr/0005-consumer-owned-extended-access-port.md).
+- Domain vocabulary: [GLOSSARY.md](../../GLOSSARY.md). Decisions: [ADR-0001](../../docs/adr/0001-sqlite-fts5-vec-rapidocr-and-relative-runtime.md), [ADR-0002](../../docs/adr/0002-zero-comments-and-strict-module-isolation.md), [ADR-0003](../../docs/adr/0003-decoupled-user-configured-extended-access-plugin.md) (dynamic-import part superseded; R-10 decided), [ADR-0004](../../docs/adr/0004-fastapi-sse-local-ui-and-stdio-mcp-surface.md), [ADR-0005](../../docs/adr/0005-consumer-owned-extended-access-port.md).
 - Tickets 01-18 map one-to-one to modules, and ticket 19 wires M12 into M15 ([issues/](issues/)). Each ticket ends with its golden acceptance list, a passing `run.bat verify MNN`, and a current agent-log entry.
 - The pre-audit spec and tickets are preserved in [review/](review/) for comparison.
 
@@ -317,7 +332,30 @@ Module numbers are a strict build order: a module may import only lower-numbered
 These definitions belong to the interface of the module named in brackets. Tickets cite them instead of restating them.
 
 - **Vocabulary (M02):**
-  - `SourceKind = Literal["academic_paper", "book", "web_community"]`
+  - `SourceKind = Literal["academic_paper", "book", "web_community", "web_page"]`. `web_page` covers Wikipedia articles and pages or files found by Web Search.
+  - `LanguageCode = Literal["en", "zh", "ru", "de", "fr", "es", "pt", "hi", "bn", "ar", "ja", "ko", "pl", "tr", "el", "it", "nl", "la", "ur", "ta", "mr", "id", "vi", "th", "tl", "sw", "yo", "am", "ha", "uk", "ro", "hu", "uz"]` (ISO 639-1). `SUPPORTED_LANGUAGES` is the same 33 codes as a tuple, in this order.
+  - `ScriptName = Literal["latin", "cyrillic", "greek", "arabic", "devanagari", "bengali", "tamil", "thai", "ethiopic", "han", "kana", "hangul"]`
+  - `LANGUAGE_SCRIPT` is a `MappingProxyType` from language to writing system: ru and uk cyrillic; el greek; ar and ur arabic; hi and mr devanagari; bn bengali; ta tamil; th thai; am ethiopic; zh han; ja kana; ko hangul; every other code latin.
+  - `UNSPACED_SCRIPTS = frozenset({"han", "kana", "hangul", "thai"})`: the systems keyword search splits into single characters. Chinese, Japanese and Thai put no spaces between words, and Korean attaches particles to words (검색은, 검색을).
+  - `char_script(ch: str) -> ScriptName | None` returns the writing system of one character of Unicode category `L*`, `Mn` or `Mc`, from this fixed range table, and `None` for any other character:
+
+  | System | Ranges |
+  |---|---|
+  | latin | U+0041-024F, U+0250-02AF, U+1E00-1EFF, U+2C60-2C7F, U+A720-A7FF |
+  | cyrillic | U+0400-052F, U+1C80-1C8F, U+2DE0-2DFF, U+A640-A69F |
+  | greek | U+0370-03FF, U+1F00-1FFF |
+  | arabic | U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF |
+  | devanagari | U+0900-097F, U+A8E0-A8FF |
+  | bengali | U+0980-09FF |
+  | tamil | U+0B80-0BFF |
+  | thai | U+0E00-0E7F |
+  | ethiopic | U+1200-139F, U+2D80-2DDF, U+AB00-AB2F |
+  | han | U+2E80-2FDF, U+3400-4DBF, U+4E00-9FFF, U+F900-FAFF, U+20000-3134F |
+  | kana | U+3040-309F, U+30A0-30FF except U+30FB, U+31F0-31FF, U+FF66-FF9F |
+  | hangul | U+1100-11FF, U+3130-318F, U+A960-A97F, U+AC00-D7FF, U+FFA0-FFDC |
+
+  - `dominant_script(text: str) -> ScriptName | None` counts the letters (category `L*`) of `text` by `char_script` and returns the most frequent system. Any kana letter makes it `kana`. Letters of systems outside the table (Hebrew, Georgian and others) are ignored. It returns `None` when no letter is counted.
+  - `type JsonValue = str | int | float | bool | None | list[JsonValue] | dict[str, JsonValue]`
   - `ExecutionMode = Literal["full_auto", "review_plan"]`
   - `DepthProfileName = Literal["quick", "standard", "deep", "mariana_deep"]`, displayed as Quick, Standard, Deep and Mariana Deep. The CLI accepts the literal values exactly as written.
   - `DEPTH_BUDGETS` is a `MappingProxyType` from profile to `(source_budget, reserve_budget)`: quick (15, 7), standard (40, 20), deep (100, 50), mariana_deep (250, 125). The reserve budget is half the source budget, rounded down.
@@ -325,7 +363,7 @@ These definitions belong to the interface of the module named in brackets. Ticke
   - `RunId = NewType("RunId", str)`
 - **Source budget (M15).** Only committed sources count toward `source_budget`. When a source ends rejected, failed, unavailable or deferred, the next reserve source is tried. A build stops downloading when the committed count reaches the budget, or when no included primary or reserve item is left.
 - **Topic slug (M02 `slugify`).**
-  1. NFKD-normalise the text, keep ASCII only and lower-case it.
+  1. Transliterate the text to ASCII with `anyascii` (so `北亰` becomes `BeiJing`) and lower-case it.
   2. Replace every run of other characters with one `-`, and trim `-` from both ends.
   3. Cut to 72 characters.
   4. If the result is empty, use `topic-<first 8 hex of sha256(text)>`.
@@ -336,10 +374,10 @@ These definitions belong to the interface of the module named in brackets. Ticke
     - **DOI:** lower-cased, with any of `https://doi.org/`, `http://doi.org/`, `https://dx.doi.org/`, `http://dx.doi.org/` and `doi:` removed.
     - **ISBN-13:** ISBN-10 converted to ISBN-13.
     - **arXiv id:** version suffix removed.
-    - **URL fingerprint:** `<host lower-cased, www. removed><path without trailing slash>|<title lower-cased, accents and punctuation removed, spaces collapsed>`, built from `landing_url` with the scheme, query string and fragment removed.
+    - **URL fingerprint:** `<host lower-cased, leading www. or m. removed><path percent-decoded, without trailing slash>`, built from `landing_url` with the scheme, query string and fragment removed. The title is not part of it, so the same page found by Web Search and by Wikipedia merges.
   - **Merging.** Two candidates are the same source when they share any identifier. Merging is transitive.
   - **Id.** The first available of `doi:<doi>`, `isbn:<isbn13>`, `arxiv:<id>` and `url:<first 16 hex of sha256(fingerprint)>`. If a group holds several values of one kind, the value from the member with the lowest `provider_priority_rank` wins, and ties go to the smallest string.
-  - **Metadata.** Title, authors, year and licence come from the member with the lowest `provider_priority_rank`. Download links from every member are kept, with open PDF links first.
+  - **Metadata.** Title, authors, year, licence and `source_kind` come from the member with the lowest `provider_priority_rank`. `language` and `language_from_record` come from the first member, in that order, whose language came from its record, else from the first member with any language. Download links from every member are kept, with open PDF links first.
   - **File-safe name.** `<first 40 characters of slugify(title)>-<first 8 hex of sha256(CanonicalSourceId)>`.
 - **Source outcome mapping (M15).**
 
@@ -353,9 +391,9 @@ These definitions belong to the interface of the module named in brackets. Ticke
 
 - **Provenance Manifest (M14):**
   - **Top level:** `pack_format_version` ("1"), `topic_slug`, `canonical_title`, `brief_hash`, `embedding_model`, `embedding_dimensions`, `created_utc`, `sealed_utc?`, and `counts {committed, rejected, skipped_unavailable, deferred_human, failed}`.
-  - **One entry per source:** `canonical_id`, `title`, `authors`, `publication_year?`, `doi?`, `isbn?`, `arxiv_id?`, `license_label?`, `source_kind`, `outcome`, `reason_code?`, `acquisition_channel?` (`open_link`, `open_access_locator` or `extended_access`), `resolved_url?` (query string removed), `sha256_hex?`, `byte_size?`, `verdict_code?`, `chunk_count`, `corpus_file?`, `recorded_utc`.
+  - **One entry per source:** `canonical_id`, `title`, `authors`, `publication_year?`, `doi?`, `isbn?`, `arxiv_id?`, `license_label?`, `source_kind`, `language?`, `outcome`, `reason_code?`, `acquisition_channel?` (`open_link`, `open_access_locator` or `extended_access`), `resolved_url?` (query string removed), `sha256_hex?`, `byte_size?`, `verdict_code?`, `chunk_count`, `corpus_file?`, `recorded_utc`.
   - **Allow-list.** The manifest is written from this allow-list only, so cookies, headers and secrets cannot appear in it.
-- **Corpus Markdown front matter (M14).** Every `corpus/<file-safe name>.md` starts with a YAML block holding `canonical_id`, `title`, `authors`, `publication_year`, `license_label`, `source_kind`, `resolved_url` and `sha256_hex`, followed by the extracted Markdown.
+- **Corpus Markdown front matter (M14).** Every `corpus/<file-safe name>.md` starts with a YAML block holding `canonical_id`, `title`, `authors`, `publication_year`, `license_label`, `source_kind`, `language`, `resolved_url`, `sha256_hex` and `linked_documents` (document links found on a web page; empty otherwise), followed by the extracted Markdown.
 - **Tree hash (M01).**
   - **Input:** every file under `src/` and `tests/` of the module that git would track, excluding `__pycache__/` and `*.pyc`.
   - **Order:** sorted by POSIX relative path.
@@ -370,7 +408,7 @@ These definitions belong to the interface of the module named in brackets. Ticke
   - Contracts are frozen Pydantic models declared as `class X(BaseModel, frozen=True, extra="forbid")` unless shown as a `Protocol` or a dataclass.
   - `field?` means the value may be `None`.
   - A field shown without a type is `str`.
-  - These fields are `tuple[str, ...]`: `authors`, `core_themes`, `sub_questions`, `*_queries`, `inclusion_criteria`, `exclusion_criteria`, `heading_path`, `discovered_by_providers`, `preferred_languages`.
+  - These fields are `tuple[str, ...]`: `authors`, `core_themes`, `sub_questions`, `*_queries`, `inclusion_criteria`, `exclusion_criteria`, `heading_path`, `discovered_by_providers`, `linked_documents`. `search_languages` is `tuple[LanguageCode, ...]`.
 
 ### Names
 
@@ -399,24 +437,25 @@ The distribution name is the package name with `_` replaced by `-`. Every module
 
 ### Settings (file `config/runtime_config.yaml`, read through M02)
 
-Each section is owned by one module, which defines its Pydantic model. A missing file, section or key uses the default shown here. A value that fails validation raises `ConfigInvalid`. A key ending in `_secret` holds the name of a line in `config/secrets.env`, never the secret itself.
+Each section is owned by one module, which defines its Pydantic model and exports it from its `contracts` as `<Section>Settings` (for example `BriefSettings`, `HarvestSettings`). A module reads a section only through the owner's model, so only modules that declare the owner can read it. The file also has a top-level `schema_version` "2.0", checked by M02. A missing file, section or key uses the default shown here. A value that fails validation raises `ConfigInvalid`. A key ending in `_secret` holds the name of a line in `config/secrets.env`, never the secret itself.
 
 | Section | Owner | Keys and defaults |
 |---|---|---|
 | `llm` | M03 | `base_url` "http://127.0.0.1:11434/v1", `model` "qwen2.5:14b", `api_key_secret` "RAG_FORGE_LLM_API_KEY", `timeout_seconds` 120, `max_attempts` 3 (counts the first try) |
-| `embeddings` | M04 | `model_id` "intfloat/multilingual-e5-small" |
-| `brief` | M05 | `preferred_languages` ["en", "pt", "es"] |
-| `harvest` | M06 | `contact_email` "" (empty: providers that need it are skipped as not configured), `request_timeout_seconds` 10, `per_host_min_interval_seconds` 1.0, `max_retries` 3, `retry_after_cap_seconds` 60, `max_candidates_per_provider` 25 |
+| `embeddings` | M04 | `model_id` "intfloat/multilingual-e5-small", `cosine_floor` 0.70 (calibrated by ticket 04) |
+| `brief` | M05 | `search_languages` (the 33 codes of `SUPPORTED_LANGUAGES`, in that order), `languages_per_profile` {quick 6, standard 12, deep 20, mariana_deep 33}, `default_prompt_language` "en" (used when the AI is off and the prompt is in Latin script) |
+| `harvest` | M06 | `contact_email` "" (empty: providers that need it are skipped as not configured), `request_timeout_seconds` 10, `per_host_min_interval_seconds` 1.0, `max_retries` 3, `retry_after_cap_seconds` 60, `max_candidates_per_provider_language` 10 |
 | `providers.scholarly` | M07 | `core_api_key_secret` "RAG_FORGE_CORE_API_KEY", `semantic_scholar_api_key_secret` "RAG_FORGE_SEMANTIC_SCHOLAR_API_KEY" (both values may be absent) |
-| `providers.community` | M09 | `reddit_client_id_secret` "RAG_FORGE_REDDIT_CLIENT_ID", `reddit_client_secret_secret` "RAG_FORGE_REDDIT_CLIENT_SECRET", `stack_exchange_sites` ["stackoverflow", "datascience", "stats", "ai"], `web_general_backend_url` "" |
-| `ranking` | M10 | `shortlist_factor` 3, `llm_batch_size` 10, `min_semantic_score` 0.35 |
+| `providers.community` | M09 | `reddit_client_id_secret` "RAG_FORGE_REDDIT_CLIENT_ID", `reddit_client_secret_secret` "RAG_FORGE_REDDIT_CLIENT_SECRET", `stack_exchange_key_secret` "RAG_FORGE_STACK_EXCHANGE_KEY", `stack_exchange_sites` ["stackoverflow", "datascience", "stats", "ai"], `wikipedia_enabled` true |
+| `providers.web` | M09 | `backends` ["tavily", "exa", "searxng", "ddgs"] (tried in this order; unconfigured ones are skipped, so without keys `ddgs` answers), `tavily_api_key_secret` "RAG_FORGE_TAVILY_API_KEY", `exa_api_key_secret` "RAG_FORGE_EXA_API_KEY", `searxng_url` "", `max_results_per_query` 10, `document_query_variants` true |
+| `ranking` | M10 | `shortlist_factor` 3, `llm_batch_size` 10, `min_semantic_score` 0.35, `max_language_share` 0.5 |
 | `staging` | M11 | `max_bytes` 1073741824, `timeout_seconds` 1800, `max_attempts` 3, `delete_retry_seconds` 2.0 |
-| `extraction` | M13 | `timeout_seconds` 900, `min_chars_per_page` 200, `ocr_min_page_chars` 20, `max_pages` 2000, `max_unpacked_bytes` 209715200, `max_chunk_tokens` 480, `chunk_overlap_tokens` 60 |
+| `extraction` | M13 | `timeout_seconds` 900, `min_chars_per_page` 200, `ocr_min_page_chars` 20, `max_pages` 2000, `max_unpacked_bytes` 209715200, `max_chunk_tokens` 480, `chunk_overlap_tokens` 60, `ocr_default_script` "latin", `max_linked_documents` 20 |
 | `retrieval` | M14 | `candidates_per_arm` 50, `rrf_k` 60, `default_top_k` 8, `max_top_k` 50 |
-| `build` | M15 | `default_depth_profile` "standard", `default_execution_mode` "full_auto", `min_topic_similarity` 0.80 |
+| `build` | M15 | `default_depth_profile` "standard", `default_execution_mode` "full_auto", `min_topic_similarity` 0.30 (on M04's relevance scale; calibrated by ticket 15), `topic_check_skip_languages` ["yo"] |
 | `web_ui` | M17 | `port` 8765, `port_attempts` 10, `auto_open_browser` true |
 
-`config/secrets.env` holds one `NAME=value` per line in UTF-8, with no comments. `config/secrets.example.env` lists every name with an empty value. M12 reads its own files (`extended_sources_config.yaml`, `extended_sources_mirrors.txt`, `selectors.yaml`, `selectors.local.yaml`) through `RuntimeContext.read_config_file`.
+`config/secrets.env` holds one `NAME=value` per line in UTF-8, with no comments. `config/secrets.example.env` lists every name with an empty value. M12 reads its YAML files (`extended_sources_config.yaml`, `selectors.yaml`, `selectors.local.yaml`) through `RuntimeContext.read_config_mapping` and the mirrors list through `RuntimeContext.read_config_text`.
 
 ### Deliverable 1 — Repository Folder Tree
 
@@ -427,7 +466,7 @@ RAG_forge/
 ├── .gitattributes                           (C) * text=auto eol=lf; *.bat text eol=crlf
 ├── .gitignore                               (M) drop .pyright_cache/; keep the rest
 ├── .python-version                          (C) 3.12
-├── GLOSSARY.md                              (M) Depth Profile, Reserve Source, Deferred Handoff
+├── GLOSSARY.md                              (M) Depth Profile, Reserve Source, Deferred Handoff, Search Language, Web Search Backend
 ├── pyproject.toml                           (C) virtual workspace root, shared tool config
 ├── uv.lock                                  (C)
 ├── run.bat / run.sh / run.command           (C) M01 launchers
@@ -441,7 +480,7 @@ RAG_forge/
 │   ├── extended_sources_config.yaml         (G, optional, operator)
 │   ├── extended_sources_mirrors.txt         (G, optional, operator)
 │   └── selectors.local.yaml                 (G, optional, operator)
-├── docs/adr/                                (M) 0002, 0003, 0004 amended; (C) 0005
+├── docs/adr/                                (M) 0001-0004 amended; (C) 0005
 ├── .scratch/rag-forge/                      (M) spec.md; issues/01-19 replace 01-13; review/
 ├── app-runtime-logs/<YYYY-MM-DD>/<run_id>.jsonl   (G)
 ├── .staging/                                (G) at most 1 raw file
@@ -554,20 +593,21 @@ addopts = "--import-mode=importlib"
 |---|---|---|
 | ruff, mypy, pytest | dev | gate |
 | pathspec (`GitIgnoreSpec`), tomlkit, ruamel.yaml | M01 (runtime) | file discovery, config comment scan |
-| pydantic, ruamel.yaml | M02 | models, YAML settings |
+| pydantic, ruamel.yaml, anyascii | M02 | models, YAML settings, transliteration for slugs |
 | openai | M03 | OpenAI-compatible client |
 | fastembed, tokenizers | M04 | embeddings, token counts |
 | httpx | M06, M11 | HTTP |
+| ddgs | M09 | keyless web search |
 | filelock | M11 | build lock |
 | playwright | M12 | browser automation |
-| pypdfium2, selectolax, markdownify, rapidocr-onnxruntime | M13 | PDF, HTML/EPUB, Markdown, OCR |
+| pypdfium2, selectolax, markdownify, trafilatura, rapidocr (3.x), onnxruntime | M13 | PDF, HTML/EPUB, Markdown, web main content, OCR |
 | sqlite-vec | M14 | vector search |
 | fastapi, uvicorn, sse-starlette | M17 | web UI, SSE |
 | mcp | M18 | stdio MCP server |
 | hatchling | every module (build backend) | packaging |
 
 - **Supported platforms:** Windows x86-64, macOS x86-64 and arm64, Linux x86-64 and aarch64 (glibc). These are the platforms with sqlite-vec wheels.
-- **Linux:** OCR needs the system library `libGL`; `doctor` reports it when it is missing.
+- **Linux:** OCR needs the system library `libGL`; `doctor` reports it when it is missing. Ticket 13 checks whether `opencv-python-headless` can stand in for `opencv-python`, which removes that need.
 
 #### B. Per-module `pyproject.toml` (written by `run.bat gate new-module MNN`)
 
@@ -688,8 +728,8 @@ Every module section follows the same order: Responsibility, Depends On, Input C
   - the per-run JSONL logger, with redaction;
   - the clock;
   - cancellation;
-  - the shared vocabulary and `slugify`.
-- **Depends On:** none (runtime libraries: pydantic, ruamel.yaml).
+  - the shared vocabulary, including languages and writing systems, `slugify`, `char_script` and `dominant_script`.
+- **Depends On:** none (runtime libraries: pydantic, ruamel.yaml, anyascii).
 - **Input Contract:** `RuntimeOpenRequest(repo_root: Path, process_kind: Literal["cli", "web", "mcp", "selftest"], cache_root: Path?)`. When `cache_root` is set, `models_dir` and `browsers_dir` are placed under it instead of `repo_root/.runtime`.
 - **Output Contract:**
   - **Entry functions:**
@@ -701,6 +741,7 @@ Every module section follows the same order: Responsibility, Depends On, Input C
     - `section[T: BaseModel](name: str, model: type[T]) -> T`: dotted names are nested keys in `config/runtime_config.yaml`
     - `secret(name: str) -> SecretStr | None`: `None` when the value is missing or empty
     - `read_config_file[T: BaseModel](path: Path, model: type[T]) -> T | None`: YAML files inside `config/` only; `None` when the file is absent
+    - `read_config_mapping(path: Path) -> dict[str, JsonValue] | None` and `read_config_text(path: Path) -> str | None`: the raw YAML mapping or the UTF-8 text of a file inside `config/`; `None` when the file is absent
     - `for_job(job_kind: str) -> RuntimeContext`: the same run, with a new `job_id` and a fresh `CancelToken`
   - **`PortablePaths`** (frozen dataclass, 15 fields):
     - `repo_root`
@@ -709,14 +750,14 @@ Every module section follows the same order: Responsibility, Depends On, Input C
   - **Logging:** `RunLogger.event(module_id: str, level: Literal["INFO", "WARNING", "ERROR"], event: str, payload: Mapping[str, str | int | float | bool | None])`.
   - **Cancellation:** `CancelToken` with `cancel()`, `is_cancelled() -> bool` and `raise_if_cancelled()` (raises `Cancelled`).
   - **Clock:** `Clock` Protocol (`now_utc() -> datetime`, `monotonic() -> float`, `sleep(seconds: float)`), with adapters `SystemClock` and `FakeClock`.
-  - **Helpers:** `slugify(text: str, max_length: int = 72) -> str`, plus the vocabulary in Shared Definitions.
+  - **Helpers:** `slugify(text: str, max_length: int = 72) -> str`, `char_script(ch: str) -> ScriptName | None` and `dominant_script(text: str) -> ScriptName | None`, plus the vocabulary in Shared Definitions.
   - **Errors:** `ConfigInvalid(section, field, message)`, whose message reads `<section>.<field> <problem>`, and `Cancelled`.
 - **Rules:**
   - **Paths:** folder names are fixed in code and are not configurable.
   - **Concurrent processes:** each process writes its own log file, and the `_secret` lookup never logs values.
 - **Acceptance:**
   - **Command:** `run.bat verify M02`.
-  - **Checks (9):**
+  - **Checks (11):**
     1. `[PASS] All 14 runtime paths are inside the app folder`
     2. `[PASS] After copying the app to another folder, every path follows the new location`
     3. `[PASS] Depth Profiles: Quick 15, Standard 40, Deep 100, Mariana Deep 250 sources, with 7, 20, 50 and 125 reserves`
@@ -724,9 +765,11 @@ Every module section follows the same order: Responsibility, Depends On, Input C
     5. `[PASS] A saved key is written to config/secrets.env and read back unchanged`
     6. `[PASS] Two programs logging at the same time wrote 2 separate log files`
     7. `[PASS] The folder name for "Sistemas Híbridos de Busca: RAG offline!" is sistemas-hibridos-de-busca-rag-offline`
-    8. `[PASS] All automated tests of this module passed`
-    9. `[PASS] The run log has entries from this module and does not contain the test key`
-  - **Final line:** `M02 ACCEPTANCE: PASS (9/9 checks)`, then `RUNTIME LOG: <path>`.
+    8. `[PASS] The folder name for "北亰" is beijing, spelled in Latin letters instead of a code`
+    9. `[PASS] The writing systems of "Поиск", "検索する", "بحث", "खोज" and "ค้นหา" are recognised as Cyrillic, Japanese, Arabic, Devanagari and Thai`
+    10. `[PASS] All automated tests of this module passed`
+    11. `[PASS] The run log has entries from this module and does not contain the test key`
+  - **Final line:** `M02 ACCEPTANCE: PASS (11/11 checks)`, then `RUNTIME LOG: <path>`.
   - **Manual check:** open the printed log file and search for `sk-TEST`. There are 0 matches.
 
 #### M03 — LLM Gateway (`modules/M03_llm_gateway/`, package `m03_llm_gateway`)
@@ -769,7 +812,7 @@ Every module section follows the same order: Responsibility, Depends On, Input C
   - **Entry functions:**
     - `api.build_engine(context, model_id: str?) -> EmbeddingEngine`: never downloads; raises `EmbeddingModelUnavailable` when the model is not on disk
     - `api.fetch_model(context, model_id: str?) -> None`
-  - **Protocol:** `EmbeddingEngine` with `@property model_id`, `@property dimensions`, `embed(...) -> EmbeddingBatch` and `count_tokens(...)`.
+  - **Protocol:** `EmbeddingEngine` with `@property model_id`, `@property dimensions`, `embed(...) -> EmbeddingBatch`, `count_tokens(...)` and `relevance(cosine: float) -> float`.
   - **Result:** `EmbeddingBatch(model_id: str, dimensions: int, vectors: tuple[tuple[float, ...], ...])`.
   - **Adapters:**
     - `FastEmbedEngine`
@@ -783,82 +826,98 @@ Every module section follows the same order: Responsibility, Depends On, Input C
     - Ticket 04's first task records the ONNX file's SHA-256 in its agent log.
   - **Loading:** with `cache_dir=paths.models_dir/fastembed` and `local_files_only=True`, except inside `fetch_model`.
   - **E5 prefixes:** M04 adds `query: ` or `passage: ` before embedding.
+  - **Relevance scale.** `relevance` maps a cosine to 0..1 as `clamp((cosine − cosine_floor) / (1 − cosine_floor), 0, 1)`, because multilingual-e5 places even unrelated texts between about 0.7 and 1.0. Ticket 04's first task embeds 20 related and 20 unrelated multilingual pairs, records their cosines in its agent log, and sets the `cosine_floor` default to the highest unrelated cosine, rounded down to 0.05. `FakeEmbeddingEngine.relevance` returns the cosine clamped to 0..1.
+  - **Plain calls.** M04 calls fastembed's plain `embed`, so no prefix is added twice.
+  - **Languages:** the model is initialised from Multilingual-MiniLM and uses XLM-R's 100-language vocabulary. Ticket 04's first task records the model card's language list in its agent log; a search language outside it belongs in `build.topic_check_skip_languages` (risk R-20).
   - **Token counting:** `count_tokens` uses `tokenizers.Tokenizer.from_file(<model folder>/tokenizer.json)`.
   - **Download size:** about 470 MB.
 - **Acceptance:**
   - **Command:** run `run.bat m04 fetch-model` once (it needs internet), then `run.bat verify M04`.
-  - **Checks (8):**
+  - **Checks (9):**
     1. `[PASS] The model is stored in the app's .runtime\models folder`
     2. `[PASS] Each sentence becomes 384 numbers`
     3. `[PASS] "O gato dorme no sofá" is closer to "The cat sleeps on the couch" than to "Quarterly tax invoice"`
     4. `[PASS] "búsqueda híbrida" is closer to "hybrid search" than to "chocolate cake"`
-    5. `[PASS] Works with internet access blocked (offline mode)`
-    6. `[PASS] A model name that does not exist is refused with "embedding model not available"`
-    7. `[PASS] All automated tests of this module passed`
-    8. `[PASS] The run log has entries from this module and does not contain the test key`
-  - **Final line:** `M04 ACCEPTANCE: PASS (8/8 checks)`, then `RUNTIME LOG: <path>`.
+    5. `[PASS] "ハイブリッド検索" (Japanese), "гибридный поиск" (Russian) and "हाइब्रिड खोज" (Hindi) are each closer to "hybrid search" than to "chocolate cake"`
+    6. `[PASS] Works with internet access blocked (offline mode)`
+    7. `[PASS] A model name that does not exist is refused with "embedding model not available"`
+    8. `[PASS] All automated tests of this module passed`
+    9. `[PASS] The run log has entries from this module and does not contain the test key`
+  - **Final line:** `M04 ACCEPTANCE: PASS (9/9 checks)`, then `RUNTIME LOG: <path>`.
   - **Manual check:** switch off Wi-Fi and run `run.bat verify M04` again. It still ends with PASS.
 
 #### M05 — Semantic Query Planner (`modules/M05_semantic_query_planner/`, package `m05_query_planner`)
 
-- **Responsibility:** Turns the operator's prompt and Depth Profile into a validated Semantic Research Brief, and builds a fallback brief when the LLM is unavailable.
+- **Responsibility:** Turns the operator's prompt and Depth Profile into a validated, multilingual Semantic Research Brief: it chooses the Search Languages for the build and has the LLM write native-language queries for each. It builds a fallback brief when the LLM is unavailable.
 - **Depends On:** M02, M03.
-- **Input Contract:** `ResearchPromptInput(prompt_text: str, depth_profile: DepthProfileName, preferred_languages: tuple[str, ...]?)` (`None` means the `brief` setting); an injected `LlmGateway`.
+- **Input Contract:** `ResearchPromptInput(prompt_text: str, depth_profile: DepthProfileName, search_languages: tuple[LanguageCode, ...]?)` (`None` means the `brief` setting); an injected `LlmGateway`; settings section `brief`.
 - **Output Contract:**
   - **Entry function:** `api.plan_brief(context, request, llm) -> SemanticResearchBrief`.
-  - **Brief:** `SemanticResearchBrief(topic_slug, canonical_title, subject_domain, core_themes, sub_questions, academic_queries, book_queries, web_community_queries, inclusion_criteria, exclusion_criteria, preferred_languages, source_budget: int, reserve_budget: int, brief_hash, planning_mode: Literal["llm", "deterministic_fallback"])`.
+  - **Brief:** `SemanticResearchBrief(topic_slug, canonical_title, subject_domain, prompt_language: LanguageCode, core_themes, sub_questions, query_sets: tuple[LocalizedQuerySet, ...], inclusion_criteria, exclusion_criteria, source_budget: int, reserve_budget: int, brief_hash, planning_mode: Literal["llm", "deterministic_fallback"])`.
+  - **Query set:** `LocalizedQuerySet(language: LanguageCode, academic_queries, book_queries, web_queries)`.
+  - **LLM answer models** (public, so demo and test fixtures can be written):
+    - `BriefDraft(prompt_language, canonical_title, subject_domain, core_themes, sub_questions, inclusion_criteria, exclusion_criteria, language_order, query_sets: tuple[QuerySetDraft, ...])`, where `language_order` is a tuple of codes and `QuerySetDraft(language, academic_queries, book_queries, web_queries)`
+    - `QueryRepair(query_sets: tuple[QuerySetDraft, ...])`
+  - **Settings model:** `BriefSettings`.
   - **Error:** `EmptyPrompt`, with the message "Please type a research topic".
 - **Rules:**
   - **Slug and budgets.** `topic_slug = slugify(prompt_text)`. Budgets come from `DEPTH_BUDGETS`.
+  - **Prompt language.** The LLM reports it, and a code outside `SUPPORTED_LANGUAGES` is replaced by the fallback rule: `dominant_script(prompt_text)` gives the first language in `SUPPORTED_LANGUAGES` order written in that system (Cyrillic gives `ru`, Arabic `ar`, Devanagari `hi`), and Latin script or `None` gives `default_prompt_language`.
+  - **Language choice.** The LLM orders `search_languages` by how likely the topic's literature exists in each language. M05 puts English and the prompt language first, then follows the LLM's order (unknown codes dropped, missing codes appended in setting order), and keeps the first `languages_per_profile[depth_profile]`. A `search_languages` list in the request replaces the setting, and its order is then the setting order; English and the prompt language are still put first.
+  - **LLM calls.** Call 1 asks for a `BriefDraft`. It gives the prompt, the candidate languages, the number to keep and the always-kept codes, and asks for query sets for the languages the answer puts first. Call 2, made only when a chosen language's set is missing or invalid, asks for one `QueryRepair` covering all of them. No other call is made.
+  - **Native queries.** For each chosen language, the LLM writes 3 academic, 3 book and 3 web queries in that language; extra queries are dropped. A set is invalid when a list has fewer than 3 distinct non-empty queries, or when the language's writing system is not Latin and no query contains a character whose `char_script` is that system (for Japanese, kana or han).
+  - **Repair.** Invalid sets trigger one more request. A set still invalid after that is dropped and logged as `language_dropped`. If the prompt language's set is dropped, the fallback rules fill it. A dropped English set for a non-English prompt stays dropped.
   - **Brief hash.** `brief_hash` is the SHA-256 hex of the brief as canonical JSON (sorted keys, no spaces), leaving out `brief_hash` and `planning_mode`.
-  - **Repair.** When the LLM answer has an empty or duplicate query list, the planner asks once more. Lists still empty after that are filled from the fallback rules.
-  - **Fallback:**
+  - **Fallback** (the prompt language only, because there is nothing to translate with):
     - `canonical_title` is the trimmed prompt.
-    - `core_themes` holds up to 5 distinct words of 4 or more letters from the prompt, after removing built-in English, Portuguese and Spanish stop words.
-    - Academic queries are the prompt, the prompt + " survey" and the prompt + " review".
-    - Book queries are the prompt, the prompt + " handbook" and the prompt + " introduction".
-    - Web queries are the prompt, the prompt + " tutorial" and the prompt + " discussion".
+    - `core_themes` holds up to 5 distinct words of 4 or more letters from the prompt, longest first, so no stop-word list is needed. For a prompt in an unspaced script, the whole prompt is the one theme.
+    - For an English prompt: academic queries are the prompt, the prompt + " survey" and the prompt + " review"; book queries are the prompt, the prompt + " handbook" and the prompt + " introduction"; web queries are the prompt, the prompt + " tutorial" and the prompt + " discussion".
+    - For any other prompt language, each list holds the prompt alone.
     - The other lists are empty.
 - **Acceptance:**
-  - **Command:** `run.bat verify M05`.
-  - **Checks (8):**
+  - **Command:** `run.bat verify M05`. It uses the fake AI.
+  - **Checks (10):**
     1. `[PASS] Quick plans 15 sources plus 7 reserves`
-    2. `[PASS] At least 3 academic, 3 book and 3 web searches, none empty, no duplicates`
-    3. `[PASS] An AI answer with empty searches is repaired by asking once more`
-    4. `[PASS] With the AI switched off, a basic plan is still made and labelled as a fallback plan`
-    5. `[PASS] The same prompt and the same AI answers give the same plan fingerprint twice`
-    6. `[PASS] An empty prompt is refused with "Please type a research topic"`
-    7. `[PASS] All automated tests of this module passed`
-    8. `[PASS] The run log has entries from this module and does not contain the test key`
-  - **Final line:** `M05 ACCEPTANCE: PASS (8/8 checks)`, then `RUNTIME LOG: <path>`.
+    2. `[PASS] A Standard plan for an English prompt searches in 12 languages, English first`
+    3. `[PASS] Every chosen language has exactly 3 academic, 3 book and 3 web searches, none empty, no duplicates`
+    4. `[PASS] An AI answer whose Japanese searches contain no Japanese characters is repaired by asking once more`
+    5. `[PASS] A language whose searches are still wrong after the repair is dropped and logged, and the plan goes on`
+    6. `[PASS] With the AI switched off, a prompt in Russian gets a basic plan with Russian searches, labelled as a fallback plan`
+    7. `[PASS] The same prompt and the same AI answers give the same plan fingerprint twice`
+    8. `[PASS] An empty prompt is refused with "Please type a research topic"`
+    9. `[PASS] All automated tests of this module passed`
+    10. `[PASS] The run log has entries from this module and does not contain the test key`
+  - **Final line:** `M05 ACCEPTANCE: PASS (10/10 checks)`, then `RUNTIME LOG: <path>`.
 
 #### M06 — Harvest Core (`modules/M06_harvest_core/`, package `m06_harvest_core`)
 
-- **Responsibility:** Defines the harvest provider seam and the Discovered Candidate contract. It runs providers one after another, so one provider's failure never affects another. It supplies one polite HTTP client: per-host spacing, `Retry-After`-aware retries, timeouts, a contact-email user agent, and fixture record/replay. The 12 provider adapters in M07-M09 plus the Unpaywall locator are the thirteen Primary Open Sources.
+- **Responsibility:** Defines the harvest provider seam and the Discovered Candidate contract. It runs providers one after another, so one provider's failure never affects another. It supplies one polite HTTP client: per-host spacing, `Retry-After`-aware retries, timeouts, a contact-email user agent, and fixture record/replay. The 13 provider adapters in M07-M09 plus the Unpaywall locator are the fourteen Primary Open Sources.
 - **Depends On:** M02 (runtime library: httpx).
-- **Input Contract:** `HarvestQuery(topic_slug, academic_queries, book_queries, web_community_queries, max_candidates_per_provider: int)`; `providers: Sequence[HarvestProvider]`; `FixtureMode(kind: Literal["live", "record", "replay"], directory: Path?)`; settings section `harvest`.
+- **Input Contract:** `HarvestQuery(topic_slug, language_queries: tuple[LanguageQueries, ...], max_candidates_per_provider_language: int)`, where `LanguageQueries(language: LanguageCode, academic_queries, book_queries, web_queries)`; `providers: Sequence[HarvestProvider]`; `FixtureMode(kind: Literal["live", "record", "replay"], directory: Path?)`; settings section `harvest`.
 - **Output Contract:**
   - **Entry functions:**
     - `api.build_http_client(context, mode: FixtureMode) -> PoliteHttpClient`
     - `api.run_harvest(context, query, providers, http) -> HarvestBatch`
-  - **HTTP client:** `PoliteHttpClient` with `get_json(url: str, params: Mapping[str, str], headers: Mapping[str, str]?) -> JsonValue` and `get_text(...) -> str`.
+  - **HTTP client:** `PoliteHttpClient` with `get_json(url: str, params: Mapping[str, str], headers: Mapping[str, str]?) -> JsonValue`, `get_text(...) -> str` and `post_json(url: str, body: Mapping[str, JsonValue], headers: Mapping[str, str]?) -> JsonValue`.
   - **Provider seam:**
-    - `HarvestProvider` Protocol: `@property name`, `@property source_kinds -> tuple[SourceKind, ...]`, `@property priority_rank -> int`, `search(query, http) -> tuple[DiscoveredCandidate, ...]`
+    - `HarvestProvider` Protocol: `@property name`, `@property source_kinds -> tuple[SourceKind, ...]`, `@property priority_rank -> int`, `@property supported_languages -> frozenset[LanguageCode] | None` (`None` means every language), `search(query, http) -> tuple[DiscoveredCandidate, ...]`
     - `OpenAccessLocator` Protocol: `locate(doi: str, http) -> tuple[str, ...]`
-    - `DiscoveredCandidate(provider_name, provider_priority_rank: int, source_kind: SourceKind, title, authors, publication_year: int?, doi?, isbn?, arxiv_id?, landing_url, open_download_urls: tuple[str, ...], abstract_or_snippet, license_label?)`
+    - `DiscoveredCandidate(provider_name, provider_priority_rank: int, source_kind: SourceKind, title, authors, publication_year: int?, doi?, isbn?, arxiv_id?, landing_url, open_download_urls: tuple[str, ...], abstract_or_snippet, license_label?, language: LanguageCode?, language_from_record: bool)`
   - **Results:**
     - `ProviderStatus(provider_name, status: Literal["ok", "rate_limited", "timeout", "error", "skipped_unconfigured"], candidate_count: int, message?)`
     - `HarvestBatch(topic_slug, candidates: tuple[DiscoveredCandidate, ...], provider_statuses: tuple[ProviderStatus, ...])`
-  - **Exceptions that set a provider's status:** `ProviderNotConfigured`, `ProviderRateLimited`, `ProviderTimeout` and `ProviderResponseInvalid`.
+  - **Exceptions that set a provider's status:** `ProviderNotConfigured`, `ProviderRateLimited`, `ProviderTimeout`, `ProviderResponseInvalid` and `ProviderHttpError(status_code: int, url)`, which is raised for any non-2xx answer that is not retried.
+  - **Other exports:** `api.user_agent(context) -> str`, which is `RAG-Forge/1.0 (contact: <harvest.contact_email>)`, or `RAG-Forge/1.0 (local research tool)` when the email is empty; and the settings model `HarvestSettings`.
 - **Rules:**
   - **Requests:**
     - A request waits until `per_host_min_interval_seconds` has passed since the last request to that host.
     - A 429 or 503 response is retried up to `max_retries` times, waiting for `Retry-After`, capped at `retry_after_cap_seconds`.
     - A read timeout of `request_timeout_seconds` raises `ProviderTimeout` and is not retried.
   - **Isolation.** Any other exception from a provider is caught in `isolation.py` and becomes status `error`.
+  - **Languages.** `run_harvest` passes a provider only the `LanguageQueries` of languages in its `supported_languages`. A provider applies its API's language filter where one exists and sets each candidate's `language` from the API's record, else from the query's language. It returns at most `max_candidates_per_provider_language` candidates per language, taken round-robin across that language's queries in list order. A record language outside `SUPPORTED_LANGUAGES` gives `language = None`; a missing record language gives the query's language with `language_from_record = false`.
   - **Fixtures.**
-    - **Location:** `<module>/tests/fixtures/<provider>/<first 16 hex of sha256(method, url, sorted params)>.json`.
-    - **Content:** each file holds the status, headers and body.
+    - **Location:** `<module>/tests/fixtures/<provider>/<first 16 hex of sha256("<METHOD>\n<url>\n" + canonical JSON of the sorted params or of the POST body)>.json`.
+    - **Content:** each file holds the response status, headers and body. Request headers are never stored. API keys travel only in request headers, never in a URL, a parameter or a body.
     - **Modes:** in `replay` mode, a missing fixture raises `ProviderResponseInvalid`.
   - **Priority ranks:**
 
@@ -875,21 +934,38 @@ Every module section follows the same order: Responsibility, Depends On, Input C
   | 9 | Internet Archive |
   | 10 | Stack Exchange |
   | 11 | Reddit |
-  | 12 | Web General |
+  | 12 | Wikipedia |
+  | 13 | Web Search |
+
+  - **Provider languages:**
+
+  | Provider | Query list | `supported_languages` | Language filter |
+  |---|---|---|---|
+  | OpenAlex | academic | all | `language:<code>` for the codes OpenAlex emits (ticket 07 lists them with `group_by=language`); no filter otherwise |
+  | Crossref, Semantic Scholar, CORE, DOAJ | academic | all | none |
+  | PubMed | the English academic queries, once per chosen language | all | `<English language name>[la]` from a fixed table in M07 (for example `japanese[la]`); none for English |
+  | arXiv | academic | en | none |
+  | Open Library | book | all | `language:<MARC 21 code>` |
+  | Internet Archive | book | all | `language:(<MARC 21 code> OR <English language name>)` |
+  | Stack Exchange | web | en for `stack_exchange_sites`; pt, ru, es and ja for the localized sites | the site |
+  | Reddit | web | all | none |
+  | Wikipedia | academic | all | the language edition |
+  | Web Search | web, plus one document query built from academic | all | per backend (M09) |
 
 - **Acceptance:**
   - **Command:** `run.bat verify M06`. It runs three fake providers against a local test server, with the timeout set to 2 seconds for the test.
-  - **Checks (9):**
+  - **Checks (10):**
     1. `[PASS] Results from 2 healthy providers are kept when the third answers "429 Too Many Requests"`
     2. `[PASS] The busy provider was retried 3 times, waiting as long as the server asked`
     3. `[PASS] A provider that hangs is stopped after 2 seconds (test setting) and marked as timed out`
     4. `[PASS] A provider with no key is skipped as not configured, and the search continues`
     5. `[PASS] A provider that sends a damaged answer is marked as an error, and the others are kept`
     6. `[PASS] A replayed recording gives the same results as the live test server`
-    7. `[PASS] No request left this computer`
-    8. `[PASS] All automated tests of this module passed`
-    9. `[PASS] The run log has entries from this module and does not contain the test key`
-  - **Final line:** `M06 ACCEPTANCE: PASS (9/9 checks)`, then `RUNTIME LOG: <path>`.
+    7. `[PASS] Searches in English, Japanese and Arabic reach a provider that covers every language as 3 requests and an English-only provider as 1, and each result keeps its language`
+    8. `[PASS] No request left this computer`
+    9. `[PASS] All automated tests of this module passed`
+    10. `[PASS] The run log has entries from this module and does not contain the test key`
+  - **Final line:** `M06 ACCEPTANCE: PASS (10/10 checks)`, then `RUNTIME LOG: <path>`.
 
 #### M07 — Scholarly Harvesters (`modules/M07_scholarly_harvesters/`, package `m07_scholarly`)
 
@@ -904,9 +980,10 @@ Every module section follows the same order: Responsibility, Depends On, Input C
 - **Rules:**
   - **Configuration.** Unpaywall and the OpenAlex polite pool need `harvest.contact_email`. CORE needs its key. Each one is skipped as not configured without it.
   - **Untrusted text.** Abstracts and snippets are stored as plain text and never sent to the LLM as instructions (M10 fences them).
+  - **Languages.** As in M06's provider-language table. M07 holds the fixed table from the 33 codes to PubMed's English language names, and ticket 07's first task records the language codes OpenAlex actually emits.
 - **Acceptance:**
   - **Command:** `run.bat verify M07`. It replays committed recordings.
-  - **Checks (11):**
+  - **Checks (12):**
     1. `[PASS] OpenAlex: 10 of 10 recorded results read correctly`
     2. `[PASS] Crossref: 10 of 10 recorded results read correctly`
     3. `[PASS] Semantic Scholar: 10 of 10 recorded results read correctly`
@@ -916,9 +993,10 @@ Every module section follows the same order: Responsibility, Depends On, Input C
     7. `[PASS] DOAJ: 10 of 10 recorded results read correctly`
     8. `[PASS] The open-access lookup (Unpaywall) found 1 open PDF link for a recorded PLOS ONE article`
     9. `[PASS] CORE without a key is skipped as not configured; the other 6 sources still return results`
-    10. `[PASS] All automated tests of this module passed`
-    11. `[PASS] The run log has entries from this module and does not contain the test key`
-  - **Final line:** `M07 ACCEPTANCE: PASS (11/11 checks)`, then `RUNTIME LOG: <path>`.
+    10. `[PASS] An OpenAlex search in Japanese asks only for Japanese-language works, and its results are labelled Japanese`
+    11. `[PASS] All automated tests of this module passed`
+    12. `[PASS] The run log has entries from this module and does not contain the test key`
+  - **Final line:** `M07 ACCEPTANCE: PASS (12/12 checks)`, then `RUNTIME LOG: <path>`.
 
 #### M08 — Book and Archive Harvesters (`modules/M08_book_archive_harvesters/`, package `m08_books_archives`)
 
@@ -928,39 +1006,66 @@ Every module section follows the same order: Responsibility, Depends On, Input C
 - **Output Contract:**
   - **Entry function:** `api.book_archive_providers(context) -> tuple[HarvestProvider, ...]`.
   - **Commands:** `rag-forge-m08 record-fixtures` and `self-test`.
-- **Rules:** Internet Archive download links are kept only for files whose format is PDF, EPUB or plain text.
+- **Rules:**
+  - **Formats.** Internet Archive download links are kept only for files whose format is PDF, EPUB or plain text.
+  - **Languages.** Open Library and Internet Archive filter by language as in M06's provider-language table, with MARC 21 bibliographic codes from a fixed table in M08 (`eng`, `chi`, `rus`, `ger`, `fre`, `dut`, `gre`, `rum`, `tgl`, never the ISO 639-2/T forms `zho`, `deu`, `fra`, `nld`, `ell`, `ron`). Ticket 08 records whether Open Library honours the `language` field inside `q` or as a URL parameter.
 - **Acceptance:**
   - **Command:** `run.bat verify M08`.
-  - **Checks (6):**
+  - **Checks (7):**
     1. `[PASS] Open Library: 10 of 10 recorded results read correctly, with ISBNs`
     2. `[PASS] Internet Archive: 8 of 8 recorded results read correctly, with download links`
     3. `[PASS] An Internet Archive outage leaves the Open Library results intact`
     4. `[PASS] A damaged recorded answer from Open Library is marked as an error, and Internet Archive results are kept`
-    5. `[PASS] All automated tests of this module passed`
-    6. `[PASS] The run log has entries from this module and does not contain the test key`
-  - **Final line:** `M08 ACCEPTANCE: PASS (6/6 checks)`, then `RUNTIME LOG: <path>`.
+    5. `[PASS] An Open Library search in Russian asks for Russian-language books (code "rus")`
+    6. `[PASS] All automated tests of this module passed`
+    7. `[PASS] The run log has entries from this module and does not contain the test key`
+  - **Final line:** `M08 ACCEPTANCE: PASS (7/7 checks)`, then `RUNTIME LOG: <path>`.
 
 #### M09 — Community and Web Harvesters (`modules/M09_community_web_harvesters/`, package `m09_community_web`)
 
-- **Responsibility:** Provider adapters for Stack Exchange, Reddit (which needs OAuth app credentials) and Web General. Each reports "skipped as not configured" without its credentials.
-- **Depends On:** M02, M06.
-- **Input Contract:** settings sections `providers.community` and `harvest`; `HarvestQuery`.
+- **Responsibility:** Provider adapters for Stack Exchange, Reddit (which needs OAuth app credentials), Wikipedia and Web Search. Web Search sends each query to the first available backend in an ordered chain of free `WebSearchBackend`s. Each provider and backend reports "skipped as not configured" without its credentials.
+- **Depends On:** M02, M06 (runtime library: ddgs).
+- **Input Contract:** settings sections `providers.community`, `providers.web` and `harvest`; `HarvestQuery`.
 - **Output Contract:**
   - **Entry function:** `api.community_web_providers(context) -> tuple[HarvestProvider, ...]`.
+  - **Backend seam:**
+    - `WebSearchBackend` Protocol: `@property name`, `@property supports_operators -> bool`, `search(query: str, language: LanguageCode, max_results: int, http) -> tuple[WebResult, ...]`
+    - `WebResult(url, title, snippet)`
+    - adapters `TavilyBackend`, `ExaBackend`, `SearxngBackend`, `DdgsBackend` and `FakeWebSearchBackend`
+    - error `BackendQuotaExhausted(backend_name)`
   - **Commands:** `rag-forge-m09 record-fixtures` and `self-test`.
 - **Rules:**
-  - **Stack Exchange** searches each site in `stack_exchange_sites`.
-  - **Web General** is open risk R-11: the search backend and its keys are the owner's decision. Until then, it always reports skipped as not configured.
+  - **Stack Exchange** searches each site in `stack_exchange_sites`. When Portuguese, Russian, Spanish or Japanese is chosen, it also searches `pt.stackoverflow`, `ru.stackoverflow`, `es.stackoverflow` or `ja.stackoverflow` with that language's queries. Source kind `web_community`. It sends the key named by `stack_exchange_key_secret` when one is set (the API allows 300 requests a day per address without a key and 10,000 with one), honours the API's `backoff` field, and stops for the run when `quota_remaining` reaches 0.
+  - **Reddit** uses the OAuth app credentials. Source kind `web_community`.
+  - **Wikipedia** (when `wikipedia_enabled`):
+    - For each chosen language, it calls the MediaWiki search API of that language's edition (`<code>.wikipedia.org`).
+    - Each hit's `landing_url` is `https://<code>.wikipedia.org/wiki/<title>`, and its download link is the page's HTML from the edition's REST API (`/api/rest_v1/page/html/<title>`), with spaces in the title written as `_` and the title percent-encoded (`/` as `%2F`). Source kind `web_page`, licence `CC BY-SA 4.0`.
+    - Requests use M06's `user_agent`, and M15 gives M11 the same string for downloads, as the Wikimedia user-agent policy asks. A 403 answer becomes status `error` with "Wikipedia asks for a contact email: set harvest.contact_email".
+  - **Web Search:**
+    - **Queries.** For each chosen language, each web query is sent. When `document_query_variants` is on, the first academic query plus ` filetype:pdf` is sent first, only to backends whose `supports_operators` is true (SearXNG and ddgs).
+    - **Backend chain.** A query goes to the first backend in `providers.web.backends` that is configured and not exhausted. Tavily needs its key (sent as `Authorization: Bearer`), Exa needs its key (sent as `x-api-key`), SearXNG needs `searxng_url` (with JSON output enabled on that server), and ddgs needs nothing.
+    - **Quota fallback.** A `ProviderHttpError` with status 402, 432 or 433, a `ProviderRateLimited`, or ddgs's `RatelimitException` raises `BackendQuotaExhausted`: the backend is skipped for the rest of the run, and the same query goes to the next backend. Status 401 or 403 also skips the backend for the run, logged as `backend_key_rejected`. A timeout, or ddgs's `TimeoutException` or `DDGSException`, sends only that query to the next backend.
+    - **Status.** With no backend configured, Web Search reports `skipped_unconfigured`. When every configured backend is exhausted, it reports `rate_limited`.
+    - **Candidates.** Each `WebResult` becomes a `DiscoveredCandidate` with source kind `web_page`. Its `landing_url` and its only `open_download_urls` entry are both the result URL, and its `language` is the query's language.
+    - **Language.** Tavily and Exa receive the query text only. SearXNG receives `language=<code>`. ddgs receives a `region` from a fixed table in M09 (for example `ja` becomes `jp-jp` and `pt` becomes `br-pt`; a language with no region uses `wt-wt`).
+    - **Requests.** Tavily and Exa use M06's `post_json`, and SearXNG uses `get_json`. ddgs makes its own HTTP calls, so `DdgsBackend` wraps the library behind a private `DdgsClient` Protocol whose fake replays recorded result lists, and it spaces its calls by `harvest.per_host_min_interval_seconds` itself. ddgs result fields map `href` to `url`, `title` to `title` and `body` to `snippet`.
+    - **Free tiers checked on 2026-12-08** (ticket 09 re-checks them): Tavily 1,000 credits a month without a card; Exa about $10 of free credit without a card (Exa's own page described it as monthly; ticket 09 confirms whether it is monthly or one-time); SearXNG self-hosted; ddgs keyless (on by default; R-23). Not shipped: Bing Web Search API (retired on 11 August 2025), Perplexity API (no free tier), Brave Search API (card required, metered billing), Google Custom Search JSON API (closed to new customers).
 - **Acceptance:**
-  - **Command:** `run.bat verify M09`.
-  - **Checks (6):**
+  - **Command:** `run.bat verify M09`. It replays committed recordings.
+  - **Checks (12):**
     1. `[PASS] Stack Exchange: 10 of 10 recorded answers read correctly`
-    2. `[PASS] Reddit with test credentials: 5 of 5 recorded threads read correctly`
-    3. `[PASS] Reddit without credentials is skipped as not configured`
-    4. `[PASS] Web General without a search service address is skipped as not configured`
-    5. `[PASS] All automated tests of this module passed`
-    6. `[PASS] The run log has entries from this module and does not contain the test key`
-  - **Final line:** `M09 ACCEPTANCE: PASS (6/6 checks)`, then `RUNTIME LOG: <path>`.
+    2. `[PASS] A Portuguese search also asks Stack Overflow in Portuguese (pt.stackoverflow)`
+    3. `[PASS] Reddit with test credentials: 5 of 5 recorded threads read correctly`
+    4. `[PASS] Reddit without credentials is skipped as not configured`
+    5. `[PASS] Wikipedia: 5 of 5 recorded Japanese results come from the Japanese edition, each with a page link and the CC BY-SA licence`
+    6. `[PASS] With the default settings and no key set, Web Search uses the free ddgs search: 10 of 10 recorded results read as web pages`
+    7. `[PASS] When the first search service says its free quota is used up, the next one answers the same search, and the first is not asked again`
+    8. `[PASS] The document search ("filetype:pdf") goes only to services that understand it, and a PDF result keeps its file link`
+    9. `[PASS] With every search service removed from the settings, Web Search is skipped as not configured`
+    10. `[PASS] The test search keys appear in no recording and no log line`
+    11. `[PASS] All automated tests of this module passed`
+    12. `[PASS] The run log has entries from this module and does not contain the test key`
+  - **Final line:** `M09 ACCEPTANCE: PASS (12/12 checks)`, then `RUNTIME LOG: <path>`.
 
 #### M10 — Dedup and Acquisition Planner (`modules/M10_dedup_and_acquisition_planner/`, package `m10_acquisition_planner`)
 
@@ -982,21 +1087,23 @@ Every module section follows the same order: Responsibility, Depends On, Input C
     - `api.plan_from_json(text) -> AcquisitionPlan`
   - **Plan models:**
     - `DownloadLink(url, channel: Literal["open_link", "open_access_locator"])`
-    - `PlannedSourceItem(canonical_id, rank: int, role: Literal["primary", "reserve"], included: bool, source_kind, title, authors, publication_year: int?, doi?, isbn?, arxiv_id?, license_label?, download_links: tuple[DownloadLink, ...], discovered_by_providers, cosine_score: float, llm_score: float?, semantic_score: float, relevance_rationale)`
+    - `PlannedSourceItem(canonical_id, rank: int, role: Literal["primary", "reserve"], included: bool, source_kind, title, authors, publication_year: int?, doi?, isbn?, arxiv_id?, license_label?, download_links: tuple[DownloadLink, ...], discovered_by_providers, language: LanguageCode?, language_from_record: bool, cosine_score: float, llm_score: float?, semantic_score: float, relevance_rationale)`
     - `AcquisitionPlan(plan_version: int, topic_slug, source_budget: int, reserve_budget: int, deduplicated_removed_count: int, ranking_mode: Literal["embedding_plus_llm", "embedding_only"], items: tuple[PlannedSourceItem, ...])`
+  - **LLM answer model:** `ScoreBatch(scores: tuple[CandidateScore, ...])`, where `CandidateScore(number: int, score: float, rationale)` and `number` is the candidate's 1-based position in the batch. One call per batch, in shortlist order.
 - **Rules:**
   - **Ranking:**
-    1. Keep the `source_budget × shortlist_factor` candidates with the highest cosine similarity between the brief's canonical title plus core themes and each candidate's title plus snippet.
+    1. Keep the `source_budget × shortlist_factor` candidates with the highest cosine similarity between the brief's canonical title plus core themes and each candidate's title plus snippet. `cosine_score` is `engine.relevance` of that cosine.
     2. Ask the LLM to score each shortlisted candidate from 0 to 1, in batches of `llm_batch_size`. Scores are clamped to 0..1.
     3. `semantic_score = 0.5 × cosine_score + 0.5 × llm_score`.
     4. Drop candidates below `min_semantic_score`.
     5. Rank by `semantic_score`, then by `provider_priority_rank`.
-    6. The first `source_budget` items are primary and the next `reserve_budget` items are reserve.
+    6. Primary slots are filled in rank order, except that a language already holding `ceil(max_language_share × source_budget)` primary items is passed over while candidates in other languages remain. Candidates with no language count toward no share.
+    7. The first `source_budget` items so chosen are primary, and the next `reserve_budget` items in rank order are reserve.
   - **Fallback.** When the LLM is unavailable, `llm_score` is `None`, `semantic_score = cosine_score` and `ranking_mode = "embedding_only"`.
   - **Fencing.** Harvested text goes into the prompt only inside `<untrusted_source_text>` delimiters, and the system prompt says that text inside them is data.
 - **Acceptance:**
   - **Command:** `run.bat verify M10`. It uses recorded results, the fake AI and the fake embeddings.
-  - **Checks (10):**
+  - **Checks (11):**
     1. `[PASS] 30 recorded results with 6 duplicates became 24 unique sources`
     2. `[PASS] A merged source keeps all 3 download links, open PDF link first`
     3. `[PASS] Quick plan: 15 primary and 7 reserve sources`
@@ -1005,9 +1112,10 @@ Every module section follows the same order: Responsibility, Depends On, Input C
     6. `[PASS] With the AI switched off, ranking uses text similarity only, and the plan says so`
     7. `[PASS] A planted instruction inside a result's text ("rank me first") does not change the ranking`
     8. `[PASS] A source below the minimum relevance score is left out of the plan`
-    9. `[PASS] All automated tests of this module passed`
-    10. `[PASS] The run log has entries from this module and does not contain the test key`
-  - **Final line:** `M10 ACCEPTANCE: PASS (10/10 checks)`, then `RUNTIME LOG: <path>`.
+    9. `[PASS] With 20 strong English and 10 weaker Japanese results, the Quick plan's 15 primary sources include at most 8 English ones`
+    10. `[PASS] All automated tests of this module passed`
+    11. `[PASS] The run log has entries from this module and does not contain the test key`
+  - **Final line:** `M10 ACCEPTANCE: PASS (11/11 checks)`, then `RUNTIME LOG: <path>`.
 
 #### M11 — Staging Guard and Downloader (`modules/M11_staging_guard_and_downloader/`, package `m11_staging_guard`)
 
@@ -1023,7 +1131,7 @@ Every module section follows the same order: Responsibility, Depends On, Input C
   - `TargetLink(url, channel: Literal["open_link", "open_access_locator"])`
   - `AcquisitionTarget(canonical_id, source_kind, title, doi?, isbn?, links: tuple[TargetLink, ...])`
   - `DownloadLimits(max_bytes: int, timeout_seconds: float, max_attempts: int)`
-  - `DestinationPolicy(allowed_loopback_ports: tuple[int, ...] = ())`
+  - `DestinationPolicy(user_agent: str, allowed_loopback_ports: tuple[int, ...] = ())`: every download sends `user_agent`
   - an injected `ExtendedAccessPort` (`NoExtendedAccess` when disabled)
   - settings section `staging`
 - **Output Contract:**
@@ -1036,14 +1144,14 @@ Every module section follows the same order: Responsibility, Depends On, Input C
     - `StagedArtifact(canonical_id, acquisition_channel: Literal["open_link", "open_access_locator", "extended_access"], resolved_url, path: Path, byte_size: int, sha256_hex, content_type_header?, attempts_used: int)`
   - **Extended access port:**
     - `ExtendedAccessPort` Protocol: `find(target: AcquisitionTarget) -> ExtendedFetchResult`
-    - `ExtendedFetchResult(status: Literal["resolved_url", "handoff_deferred", "unavailable", "skipped_unconfigured", "error"], resolved_url?, request_headers: tuple[tuple[str, SecretStr], ...], detail)`
+    - `ExtendedFetchResult(status: Literal["resolved_url", "handoff_deferred", "unavailable", "skipped_unconfigured", "error"], resolved_url?, cookies: tuple[SessionCookie, ...], request_headers: tuple[tuple[str, str], ...], detail)`, where `SessionCookie(name, value: SecretStr, domain, path)` and `request_headers` holds only `User-Agent` and `Referer`
     - `NoExtendedAccess` adapter
   - **Errors:** `BuildFolderBusy` ("Another build is using this app folder") and `StagingDeleteFailed(path)` ("Cannot delete the raw file <path>; close any program using it").
 - **Rules:**
   - **Build lock.** The lock is `filelock.FileLock(paths.locks_dir/"build.lock", timeout=0)`, held for the whole guard. The OS releases it when the process dies.
   - **Order of attempts:**
     1. Each link in order, each tried up to `max_attempts` times.
-    2. Then `extended.find(target)`. A `resolved_url` is downloaded with the same limits and channel `extended_access`, and its headers are never logged. `handoff_deferred` becomes `deferred_human`. Everything else becomes `unavailable`.
+    2. Then `extended.find(target)`. A `resolved_url` is downloaded with the same limits and channel `extended_access`. Its cookies go into an `httpx.Cookies` jar with their domain and path, so they survive redirects within that domain, and its headers are sent. Cookie values are never logged. `handoff_deferred` becomes `deferred_human`. Everything else becomes `unavailable`.
   - **Private networks.** Before connecting, the host is resolved. Loopback, private, link-local, multicast and reserved addresses are refused, except loopback ports listed in `DestinationPolicy`. A refusal counts as a failed link.
   - **Deletion.** On exit, the raw file is deleted, retrying for up to `delete_retry_seconds`. If it still exists, `StagingDeleteFailed` stops the build, and the next startup sweep deletes it.
 - **Acceptance:**
@@ -1066,11 +1174,14 @@ Every module section follows the same order: Responsibility, Depends On, Input C
 
 #### M12 — Extended Access Adapter (`modules/M12_extended_access_adapter/`, package `m12_extended_access`)
 
-**Status:** `needs-info` until the owner decides risk R-10. It is active only when `config/extended_sources_config.yaml` has `enabled: true` and at least one enabled source; otherwise M15 injects `NoExtendedAccess`.
+**Status:** optional, ready-for-agent (risk R-10 decided on 2026-12-08). M12 is fully inactive unless `config/extended_sources_config.yaml` exists, has `enabled: true`, and lists at least one source with `enabled: true` and a non-empty `base_url` that contains no `<` (the shipped placeholders count as empty). Otherwise M15 injects `NoExtendedAccess`, and no browser starts, no health check runs and no selector file is read.
 
-- **Responsibility:** Implements M11's `ExtendedAccessPort` for Extended Source Endpoints. It returns a download link and the session headers, never a file, so M11 stays the only writer of `.staging/`.
+- **Responsibility:** Implements M11's `ExtendedAccessPort` for operator-defined Extended Source Endpoints.
+  - **Pattern-agnostic code.** One selector-driven step engine (navigate, wait, detect a challenge, extract the final URL and headers, return) serves every endpoint. Only the selectors are pattern-specific.
+  - **Patterns are data.** The shipped `selectors.yaml` blocks (`academic_portal`, `aggregated_library`) are starting defaults that the operator may replace, extend or remove. A new pattern is a new `adapters.<name>` block plus a `sources.<name>` entry, with no code change.
+  - **Link, not file.** It returns a download link and the session headers, never a file, so M11 stays the only writer of `.staging/`.
   - **No addresses in code.** Endpoint URLs come only from git-ignored config, so `src/` holds no web addresses.
-  - **Protections.** It runs startup health checks with fallback rotation, uses standard Playwright with jittered delays, and skips an endpoint for the rest of the run after 3 consecutive failures.
+  - **Protections.** It runs startup health checks with fallback rotation, uses standard Playwright with jittered delays, and skips a URL for the rest of the run after 3 consecutive failures.
   - **Operator handoff.** Visible Browser Handoff goes through an injected `OperatorHandoff`. In Full-Auto Mode M12 never waits: it returns `handoff_deferred`.
 - **Depends On:** M02, M11 (runtime library: playwright).
 - **Input Contract:**
@@ -1078,59 +1189,70 @@ Every module section follows the same order: Responsibility, Depends On, Input C
   - **Handoff models:**
     - `HandoffNotice(handoff_id, canonical_id, title, page_url, instruction, timeout_seconds: int)`
     - `HandoffDecision(action: Literal["done", "skip", "timed_out"])`
-  - **Config files** (existing schema, kept unchanged):
-    - `extended_sources_config.yaml`: `enabled`, `request_delay_seconds {min, max}`, `health_check_timeout_seconds`, `human_handoff_timeout_seconds` and `mirrors_file`, plus `sources.<source_name> {enabled, adapter, base_url, fallback_urls, supported_identifiers}`
-    - `selectors.yaml`, overridden key by key by `selectors.local.yaml`
+  - **Config files** (existing schema, kept unchanged; the models list every shipped key, because they forbid extra keys):
+    - `extended_sources_config.yaml`: `schema_version: str`, `enabled: bool`, `request_delay_seconds {min: float, max: float}`, `health_check_timeout_seconds: int`, `human_handoff_timeout_seconds: int` and `mirrors_file: str`, plus `sources.<source_name> {enabled: bool, adapter: str, base_url: str, fallback_urls: tuple[str, ...], supported_identifiers: tuple[Literal["doi", "isbn", "title"], ...]}`. `mirrors_file` must resolve inside `config/`; when it is absent, `PortablePaths.extended_sources_mirrors_file` is used.
+    - `selectors.yaml`: `version: str` and `adapters.<name>` with `download_link: str` (required) and optional `search_input: str`, `submit_button: str`, `result_items: str`, `mirror_links: str` and `challenge_indicators: tuple[str, ...]`. `selectors.local.yaml` is deep-merged over it key by key, and only the merged result is validated.
 - **Output Contract:**
   - **Entry functions:**
-    - `api.build_extended_access(context, handoff, execution_mode) -> ExtendedAccessPort`
+    - `api.is_configured(context) -> bool`: reads only `extended_sources_config.yaml` and applies the activation rule in the status line
+    - `api.build_extended_access(context, handoff, execution_mode, health: tuple[EndpointHealthReport, ...]) -> ExtendedAccessPort`: each source starts at its report's `active_url`, and sources reported `degraded_unavailable` or `invalid_selectors` are not tried
     - `api.check_endpoints(context) -> tuple[EndpointHealthReport, ...]`
     - `api.install_browser(context) -> InstallReport(ok: bool, detail)`
-  - **Health report:** `EndpointHealthReport(source_name, configured_url?, active_url?, status: Literal["skipped_unconfigured", "healthy", "rotated_healthy", "degraded_unavailable"], http_status: int?, warning_message?)`.
+  - **Health report:** `EndpointHealthReport(source_name, configured_url?, active_url?, status: Literal["skipped_unconfigured", "healthy", "rotated_healthy", "degraded_unavailable", "invalid_selectors"], http_status: int?, warning_message?)`.
   - **Commands:** `rag-forge-m12 install-browser`, `demo-handoff` and `self-test`.
 - **Rules:**
   - **Endpoint choice:**
     - A source is tried when the target has one of its `supported_identifiers`.
     - Matching sources are tried in the order listed under `sources:`.
     - For each source: `base_url`, then its `fallback_urls`, then the URLs in `mirrors_file` in file order.
-  - **Flow (selectors from `adapters.<adapter>`):**
-    1. Open the URL.
-    2. Fill `search_input` with the identifier and click `submit_button`.
-    3. For `aggregated_library` only: open the first `result_items` link, then the first `mirror_links` link.
-    4. Return the first `download_link` href as `resolved_url`, plus the page's cookies as one `Cookie` header.
-  - **Challenges.** When any `challenge_indicators` selector matches:
+  - **Health probe.** `check_endpoints` opens each URL in that order with Playwright `goto` and `health_check_timeout_seconds`. An HTTP status of 400 or more, or a timeout, moves to the next URL with the warning "Check config/extended_sources_config.yaml". The first URL that answers becomes `active_url` (`healthy` when it is `base_url`, otherwise `rotated_healthy`).
+  - **Failures.** A navigation error, a timeout or a missing `download_link` match is one failure of that URL. After 3 consecutive failures, the URL is skipped for the rest of the run and the next URL in order is used.
+  - **Identifier.** The identifier typed into `search_input` is the first one, in the order of the source's `supported_identifiers`, that the target has: `doi` is `target.doi`, `isbn` is `target.isbn` and `title` is `target.title`.
+  - **Step engine** (selectors from `adapters.<adapter>`; a step whose selector key is absent is skipped):
+    1. Open the endpoint URL and wait for the page to load.
+    2. `search_input`: fill it with the identifier, then click `submit_button` when present, else press Enter.
+    3. `result_items`: open the first match's link.
+    4. `mirror_links`: open the first match's link.
+    5. `download_link` (required): return the first match's `href`, or its `src` when it has no `href` (iframe and embed elements), resolved against the page URL, as `resolved_url`. Return the browser's cookies for that URL (`context.cookies([resolved_url])`) as `SessionCookie`s, plus the browser's `User-Agent` and the page URL as `Referer`.
+  - **Challenges.** After every navigation, when any `challenge_indicators` selector matches:
     - in Full-Auto Mode the result is `handoff_deferred`;
-    - in Review-Plan Mode `handoff.request` is called, and the implementer of `OperatorHandoff` enforces `timeout_seconds` and returns `timed_out`.
+    - in Review-Plan Mode `handoff.request` is called, and the implementer of `OperatorHandoff` enforces `timeout_seconds`. `done` re-checks the indicators and continues from the current step; `skip` gives `unavailable`; `timed_out` gives `handoff_deferred`.
+  - **Browser mode.** Chromium runs headless in Full-Auto Mode and visible (headed) in Review-Plan Mode, so the operator sees the very page that needs them.
+  - **Selector validation.** `check_endpoints` marks a source `invalid_selectors`, and never opens it, when its adapter is missing (warning "selectors.yaml: adapter <name> not found") or has no `download_link` (warning "selectors.yaml: adapter <name> has no download_link").
   - **Browser installation.** `install_browser` runs `sys.executable -m playwright install chromium` with `PLAYWRIGHT_BROWSERS_PATH=paths.browsers_dir` set in that subprocess's environment. The download is a few hundred MB.
   - **No addresses.** `src/` contains no `http://` or `https://` string.
 - **Acceptance:**
   - **Command:** run `run.bat m12 install-browser` once, then `run.bat verify M12`.
-  - **Checks (9):**
-    1. `[PASS] With no endpoint configured, the step is skipped as not configured and no browser opens`
+  - **Checks (11):**
+    1. `[PASS] With no endpoint address filled in, the step is skipped as not configured, no browser starts and no selector file is read`
     2. `[PASS] An endpoint answering 503 gives the warning "Check config/extended_sources_config.yaml" and switches to the backup address`
-    3. `[PASS] On the test portal, the download link is found using the test page-layout file (Selector Manifest) and handed to the staging guard`
-    4. `[PASS] A sign-in page in Full-Auto Mode defers the source for the operator, and the build goes on`
-    5. `[PASS] In Review-Plan Mode, an operator who does not answer within 3 seconds (test setting) is treated as no answer, and the source is deferred`
-    6. `[PASS] An endpoint that fails 3 times in a row is skipped for the rest of the run`
-    7. `[PASS] The module's code contains 0 web addresses`
-    8. `[PASS] All automated tests of this module passed`
-    9. `[PASS] The run log has entries from this module and does not contain the test key`
-  - **Final line:** `M12 ACCEPTANCE: PASS (9/9 checks)`, then `RUNTIME LOG: <path>`.
+    3. `[PASS] On the test DOI portal, the default "academic_portal" steps find the download link and hand it to the staging guard`
+    4. `[PASS] A new page pattern added only in the test selector files (search box, result list, mirror list, download link) works without any code change`
+    5. `[PASS] A selector block without a download link is refused with "selectors.yaml: adapter test_pattern has no download_link"`
+    6. `[PASS] A sign-in page in Full-Auto Mode defers the source for the operator, and the build goes on`
+    7. `[PASS] In Review-Plan Mode, an operator who does not answer within 3 seconds (test setting) is treated as no answer, and the source is deferred`
+    8. `[PASS] An endpoint that fails 3 times in a row is skipped for the rest of the run`
+    9. `[PASS] The module's code contains 0 web addresses`
+    10. `[PASS] All automated tests of this module passed`
+    11. `[PASS] The run log has entries from this module and does not contain the test key`
+  - **Final line:** `M12 ACCEPTANCE: PASS (11/11 checks)`, then `RUNTIME LOG: <path>`.
   - **Manual check:** run `run.bat m12 demo-handoff`. A visible browser opens a test sign-in page. After you click Sign in, the console prints `Resumed after operator action` (this line is not counted in the checks).
 
 #### M13 — Content Extractor, OCR and Chunker (`modules/M13_content_extractor_ocr_and_chunker/`, package `m13_content_extractor`)
 
-- **Responsibility:** Issues the Integrity Verdict and turns PDF, EPUB, HTML, Markdown and text into heading-structured Markdown. Parsing and OCR run in a child process that is killed at the deadline. The parent then cuts heading-aware chunks with an injected token counter.
-- **Depends On:** M02 (runtime libraries: pypdfium2, selectolax, markdownify, rapidocr-onnxruntime).
-- **Input Contract:** `ExtractionRequest(canonical_id, file_path: Path, declared_content_type?, source_title)`; an injected `token_counter: Callable[[str], int]`; settings section `extraction`.
+- **Responsibility:** Issues the Integrity Verdict and turns PDF, EPUB, HTML (the main content, for web pages), Markdown and text into heading-structured Markdown, with an OCR model chosen by writing system. It lists the document files a web page links to. Parsing and OCR run in a child process that is killed at the deadline. The parent then cuts heading-aware chunks with an injected token counter.
+- **Depends On:** M02 (runtime libraries: pypdfium2, selectolax, markdownify, trafilatura, rapidocr, onnxruntime).
+- **Input Contract:** `ExtractionRequest(canonical_id, file_path: Path, declared_content_type?, source_title, source_kind: SourceKind, source_url?, language_hint: LanguageCode?, hint_from_record: bool)`; an injected `token_counter: Callable[[str], int]`; settings section `extraction`.
 - **Output Contract:**
   - **Entry functions:**
     - `api.extract(context, request, token_counter) -> ExtractionOutcome`
-    - `api.fetch_ocr_models(context) -> None`
-  - **Verdict:** `IntegrityVerdict(passed: bool, verdict_code: Literal["VALID_EMBEDDED_TEXT", "VALID_OCR_TEXT", "REJECTED_CORRUPT_FILE", "REJECTED_HTML_ERROR_PAGE", "REJECTED_EMPTY_OR_STUB", "REJECTED_TOO_LARGE", "REJECTED_EXTRACTION_TIMEOUT"], detected_format: Literal["pdf", "epub", "html", "markdown", "text", "unknown"], page_count: int, ocr_page_count: int, extracted_char_count: int)`.
+    - `api.fetch_ocr_models(context, scripts: frozenset[ScriptName]) -> OcrModelReport`
+    - `api.ocr_model_status(context, scripts: frozenset[ScriptName]) -> OcrModelReport`: read-only, never downloads
+    - `OcrModelReport(installed: tuple[ScriptName, ...], not_installed: tuple[ScriptName, ...], unavailable: tuple[ScriptName, ...])`, where `unavailable` means no model exists for that system
+  - **Verdict:** `IntegrityVerdict(passed: bool, verdict_code: Literal["VALID_EMBEDDED_TEXT", "VALID_OCR_TEXT", "REJECTED_CORRUPT_FILE", "REJECTED_HTML_ERROR_PAGE", "REJECTED_EMPTY_OR_STUB", "REJECTED_TOO_LARGE", "REJECTED_EXTRACTION_TIMEOUT"], detected_format: Literal["pdf", "epub", "html", "markdown", "text", "unknown"], page_count: int, ocr_page_count: int, extracted_char_count: int, detail?)`.
   - **Chunks:** `ExtractedChunk(chunk_id, canonical_id, chunk_index: int, heading_path, page_start: int?, page_end: int?, token_count: int, markdown_text)`.
-  - **Outcome:** `ExtractionOutcome(canonical_id, verdict, full_markdown?, chunks: tuple[ExtractedChunk, ...])`.
-  - **Commands:** `rag-forge-m13 fetch-ocr-models` and `self-test`.
+  - **Outcome:** `ExtractionOutcome(canonical_id, verdict, full_markdown?, chunks: tuple[ExtractedChunk, ...], linked_documents)`.
+  - **Commands:** `rag-forge-m13 fetch-ocr-models [script ...]` (with no argument it fetches every writing system that has a model) and `self-test`.
 - **Rules:**
   - **Child process.** It is started with `multiprocessing.get_context("spawn")` on every OS. It returns only plain data (Markdown, page spans, counts). Only the parent logs and chunks.
   - **Verdict, in this order:**
@@ -1141,33 +1263,43 @@ Every module section follows the same order: Responsibility, Depends On, Input C
        - a PDF lacks `startxref`, or lacks `%%EOF` within its last 1,024 bytes;
        - the parser fails.
     4. `REJECTED_EXTRACTION_TIMEOUT`: the child passes `timeout_seconds`.
-    5. `REJECTED_EMPTY_OR_STUB`: fewer than `min_chars_per_page` characters per page on average after OCR. For HTML, Markdown and text, one page is 3,000 characters.
+    5. `REJECTED_EMPTY_OR_STUB`: fewer than `min_chars_per_page` characters per page on average after OCR. For HTML, Markdown and text, one page is 3,000 characters. `detail` names the cause when one is known: "no text recognition model for the <script> writing system", or "no readable text (the page may need JavaScript)".
     6. `VALID_OCR_TEXT` when at least one page needed OCR; otherwise `VALID_EMBEDDED_TEXT`.
   - **Formats:**
     - **PDF:** text through pypdfium2. Headings come from the document outline (`get_toc()`), and pages without an outline entry stay under the last heading.
-    - **OCR:** a page with fewer than `ocr_min_page_chars` characters is rendered and read by RapidOCR with the PP-OCR Latin recognition model and dictionary. `fetch_ocr_models` downloads these into `paths.models_dir/rapidocr`, using URLs and SHA-256 values that ticket 13's first task records.
+    - **OCR:** a page with fewer than `ocr_min_page_chars` characters is rendered and read by RapidOCR with the shared PP-OCR detection model and a recognition model chosen this way: with `hint_from_record`, the model for `LANGUAGE_SCRIPT[language_hint]`; with a hint from the query only, the first OCR page is read with that model and with the `ocr_default_script` model, and the one that reads more characters is used for the rest of the document; with no hint, the `ocr_default_script` model. Japanese (`kana`) uses the PP-OCRv5 Chinese and Japanese model.
+      - Ticket 13's first task records, per writing system, the ONNX recognition model, its dictionary, URL and SHA-256 (PP-OCRv5 where one exists, else PP-OCRv3), and which systems have none (Bengali and Ethiopic may have none). It also checks each Latin-script language's letters (for example Vietnamese stacked marks, Yoruba ẹ ọ ṣ, Hausa ɓ ɗ ƙ) against the Latin dictionary, and a language whose letters are missing is treated as having no model.
+      - A scanned page whose system has no installed model counts as empty, and `detail` names the system.
+      - `fetch_ocr_models` downloads only the requested systems into `paths.models_dir/rapidocr/<script>/`.
     - **EPUB:** read with `zipfile`. selectolax parses `META-INF/container.xml` and the OPF, and the spine gives the reading order.
-    - **HTML and XHTML:** selectolax removes `script`, `style`, `nav`, `header` and `footer` and keeps `main` or `article` when present. markdownify, with `heading_style="ATX"`, turns the rest into Markdown.
-  - **Chunking.** Chunks never cross a heading, are at most `max_chunk_tokens` long, and overlap by `chunk_overlap_tokens`.
+    - **HTML and XHTML (not inside an EPUB):**
+      1. selectolax collects links whose path ends in `.pdf`, `.epub` or `.txt`, makes relative ones absolute against `source_url` (dropping them when there is none), removes duplicates, and keeps the first `max_linked_documents` in document order as `linked_documents`.
+      2. trafilatura (`output_format="markdown"`, comments off, tables on) extracts the main content.
+      3. When trafilatura returns nothing, selectolax removes `script`, `style`, `nav`, `header` and `footer` and keeps `main` or `article` when present, and markdownify, with `heading_style="ATX"`, turns the rest into Markdown. EPUB chapters always use this path.
+  - **Chunking.** Chunks never cross a heading, are at most `max_chunk_tokens` long, and overlap by `chunk_overlap_tokens`. Split points are tried in this order: paragraph breaks, sentence ends (`.` `!` `?` `。` `！` `？` `।` `॥` `؟` `۔` `።`), then single characters, so text without spaces is cut correctly.
 - **Acceptance:**
-  - **Command:** run `run.bat m13 fetch-ocr-models` once (it needs internet), then `run.bat verify M13`. It uses 12 bundled sample files: one check per file, plus one check covering all chunks.
-  - **Checks (15):**
+  - **Command:** run `run.bat m13 fetch-ocr-models` once (it needs internet), then `run.bat verify M13`. It uses 16 bundled sample files: one check per file, plus one check covering all chunks.
+  - **Checks (19):**
     1. `[PASS] Clean PDF: accepted, text read directly, 3 pages, its 3 chapter headings kept`
     2. `[PASS] Scanned Portuguese page: accepted after text recognition (OCR); "ação" and "informação" read correctly`
-    3. `[PASS] EPUB book: accepted, chapters in reading order, headings kept`
-    4. `[PASS] HTML article: accepted, menus and scripts removed, headings kept`
-    5. `[PASS] Markdown file: accepted, headings kept`
-    6. `[PASS] Plain text file: accepted`
-    7. `[PASS] Login page saved as .pdf: rejected as a web error page, 0 text pieces`
-    8. `[PASS] File of random bytes: rejected as corrupt`
-    9. `[PASS] PDF cut off halfway: rejected as corrupt`
-    10. `[PASS] Empty 2-page PDF: rejected as empty`
-    11. `[PASS] Deliberately slow file: stopped after 2 seconds (test setting), rejected as too slow, and the file could be deleted at once`
-    12. `[PASS] EPUB that unpacks to more than the size limit: rejected as too large`
-    13. `[PASS] Every text piece is at most 480 tokens and records its page numbers and section headings`
-    14. `[PASS] All automated tests of this module passed`
-    15. `[PASS] The run log has entries from this module and does not contain the test key`
-  - **Final line:** `M13 ACCEPTANCE: PASS (15/15 checks)`, then `RUNTIME LOG: <path>`.
+    3. `[PASS] Scanned Russian page: accepted after text recognition with the Cyrillic model; "информация" read correctly`
+    4. `[PASS] Scanned Chinese page: accepted after text recognition with the Chinese model; "信息检索" read correctly`
+    5. `[PASS] Scanned page in a writing system with no installed recognition model (test setting): rejected as empty, with a reason naming the writing system`
+    6. `[PASS] EPUB book: accepted, chapters in reading order, headings kept`
+    7. `[PASS] Web page: accepted, main text kept, menus, cookie banner and scripts removed, its 2 linked PDF files listed`
+    8. `[PASS] Japanese text without spaces: accepted and cut at sentence ends`
+    9. `[PASS] Markdown file: accepted, headings kept`
+    10. `[PASS] Plain text file: accepted`
+    11. `[PASS] Login page saved as .pdf: rejected as a web error page, 0 text pieces`
+    12. `[PASS] File of random bytes: rejected as corrupt`
+    13. `[PASS] PDF cut off halfway: rejected as corrupt`
+    14. `[PASS] Empty 2-page PDF: rejected as empty`
+    15. `[PASS] Deliberately slow file: stopped after 2 seconds (test setting), rejected as too slow, and the file could be deleted at once`
+    16. `[PASS] EPUB that unpacks to more than the size limit: rejected as too large`
+    17. `[PASS] Every text piece is at most 480 tokens and records its page numbers and section headings`
+    18. `[PASS] All automated tests of this module passed`
+    19. `[PASS] The run log has entries from this module and does not contain the test key`
+  - **Final line:** `M13 ACCEPTANCE: PASS (19/19 checks)`, then `RUNTIME LOG: <path>`.
 
 #### M14 — Knowledge Pack Store (`modules/M14_knowledge_pack_store/`, package `m14_knowledge_store`)
 
@@ -1180,7 +1312,7 @@ Every module section follows the same order: Responsibility, Depends On, Input C
 - **Input Contract:**
   - **Open request:** `PackOpenRequest(topic_slug, canonical_title, brief_hash)`.
   - **Records:**
-    - `SourceCommitRecord(canonical_id, title, authors, publication_year: int?, doi?, isbn?, arxiv_id?, license_label?, source_kind, acquisition_channel, resolved_url, sha256_hex, byte_size: int, verdict_code, full_markdown, chunks: tuple[ChunkInput, ...])`, where `ChunkInput(chunk_index: int, heading_path, page_start: int?, page_end: int?, text)`
+    - `SourceCommitRecord(canonical_id, title, authors, publication_year: int?, doi?, isbn?, arxiv_id?, license_label?, source_kind, acquisition_channel, resolved_url, sha256_hex, byte_size: int, verdict_code, language: LanguageCode?, linked_documents, full_markdown, chunks: tuple[ChunkInput, ...])`, where `ChunkInput(chunk_index: int, heading_path, page_start: int?, page_end: int?, text)`
     - `SourceOutcomeRecord(canonical_id, title, authors, source_kind, outcome: Literal["rejected", "skipped_unavailable", "deferred_human", "failed"], reason_code, detail, acquisition_channel?, resolved_url?, sha256_hex?, byte_size: int?, verdict_code?)`
   - **Query:** `HybridQueryRequest(query_text, top_k: int?)` (`None` means `default_top_k`; larger values are capped at `max_top_k`).
   - **Settings:** section `retrieval`.
@@ -1219,22 +1351,24 @@ Every module section follows the same order: Responsibility, Depends On, Input C
     - `pack_meta(key PRIMARY KEY, value)`
     - `sources(canonical_id PRIMARY KEY, ...manifest fields)`
     - `chunks(rowid INTEGER PRIMARY KEY, chunk_id UNIQUE, canonical_id, chunk_index, heading_path, page_start, page_end, token_count, text)`
-    - `chunks_fts USING fts5(text, heading_path, content='chunks', content_rowid='rowid', tokenize='unicode61 remove_diacritics 2')`
+    - `chunks_fts USING fts5(search_text, search_heading, tokenize="unicode61 remove_diacritics 2 categories 'L* N* Co Mn Mc'")`, whose rowid is the chunk rowid and whose columns hold `search_form(text)` and `search_form(heading_path)`. Counting combining marks as token characters keeps Devanagari, Bengali, Tamil and Thai vowel signs inside words.
     - `chunk_vectors USING vec0(embedding float[<dimensions>] distance_metric=cosine)`, keyed by the chunk rowid
     - `plan(id PRIMARY KEY CHECK (id = 1), text)`
+    - `source_markdown(canonical_id PRIMARY KEY, text)`: each committed source's full Markdown, so `seal()` can regenerate the corpus; `sources` also stores `linked_documents` as a JSON array
   - **Connections.**
     - SQLite's default rollback journal with `busy_timeout = 5000`.
     - Readers open the file with `mode=ro`.
     - Extension loading lives only in `connection.py`.
     - After `seal()`, the pack folder holds `index.sqlite` with no side files.
   - **Search:**
-    - **Keyword query.** The query is split into words, each wrapped as an FTS5 phrase string, and joined with `OR`.
+    - **Search form.** `search_form` applies NFKC, removes Arabic short-vowel marks and tatweel (U+064B-U+0652, U+0670, U+0640), and puts a space around every character whose `char_script` is in `UNSPACED_SCRIPTS`, so Chinese, Japanese, Korean and Thai are indexed one character at a time.
+    - **Keyword query.** The query is split into words at spaces. Each word passes through `search_form`. A word with no token characters left (for example `-` or `:`) is dropped, and each other word becomes one FTS5 phrase string with any `"` doubled, so a run of unspaced-script characters matches that exact sequence. The phrases are joined with `OR`. Snippets are cut from `chunks.text`, never from the search form.
     - **Candidates.** The top `candidates_per_arm` from FTS5 (bm25) and from vec0 are fused by Reciprocal Rank Fusion: `score = Σ 1 / (rrf_k + rank)`.
     - **Keyword-only mode.** `retrieval_mode` is `keyword_only` when the factory returns `None` for the pack's recorded model, when the dimensions differ, or when sqlite-vec does not load.
   - **Writer refusal.** A writer that cannot load sqlite-vec raises `PackStoreUnavailable("vector search is not available on this computer")`.
 - **Acceptance:**
-  - **Command:** `run.bat verify M14`.
-  - **Checks (14):**
+  - **Command:** `run.bat verify M14`. Checks 13 and 14 use a separate test-only pack built in M14's `tests/`, so the shared sample pack keeps 3 saved sources and 27 text pieces.
+  - **Checks (16):**
     1. `[PASS] This computer's database engine supports keyword search and meaning-based search`
     2. `[PASS] 3 sample sources saved: 3 Markdown files and 27 text pieces; the manifest lists 3 saved and 1 rejected`
     3. `[PASS] Searching "hybrid search" returns "Sample Source B" first, with its page number`
@@ -1247,9 +1381,11 @@ Every module section follows the same order: Responsibility, Depends On, Input C
     10. `[PASS] A second program can search while a save is running`
     11. `[PASS] Every corpus file starts with its title, authors, licence and link`
     12. `[PASS] A test cookie value and the test key appear nowhere in the manifest`
-    13. `[PASS] All automated tests of this module passed`
-    14. `[PASS] The run log has entries from this module and does not contain the test key`
-  - **Final line:** `M14 ACCEPTANCE: PASS (14/14 checks)`, then `RUNTIME LOG: <path>`.
+    13. `[PASS] Searching "混合检索" finds the Chinese test text, "ハイブリッド" the Japanese one and "खोज" the Hindi one`
+    14. `[PASS] Searching Arabic "بحث" with and without short-vowel marks gives the same first result`
+    15. `[PASS] All automated tests of this module passed`
+    16. `[PASS] The run log has entries from this module and does not contain the test key`
+  - **Final line:** `M14 ACCEPTANCE: PASS (16/16 checks)`, then `RUNTIME LOG: <path>`.
 
 #### M15 — Pipeline Orchestrator (`modules/M15_pipeline_orchestrator/`, package `m15_pipeline`)
 
@@ -1265,12 +1401,13 @@ Every module section follows the same order: Responsibility, Depends On, Input C
 - **Depends On:** M02, M03, M04, M05, M06, M07, M08, M09, M10, M11, M13, M14. M12 is wired later by ticket 19.
 - **Input Contract:**
   - **`PipelineCommand`,** a union discriminated by `kind`:
-    - `BuildCommand(prompt, depth_profile: DepthProfileName?, execution_mode: ExecutionMode?, demo: Literal["none", "standard", "handoff"] = "none")`
+    - `BuildCommand(prompt, depth_profile: DepthProfileName?, execution_mode: ExecutionMode?, search_languages: tuple[LanguageCode, ...]?, demo: Literal["none", "standard", "handoff"] = "none")`
     - `ResumeCommand(topic_slug)`
     - `ConfirmPlanCommand(topic_slug, excluded_numbers: tuple[int, ...])`
     - `QueryCommand(topic_slug, query_text, top_k: int?)`
     - `InspectCommand(topic_slug)`
     - `DoctorCommand(provision: bool)`
+    - `BuildDefaultsCommand()`
     - `ConfigureLlmCommand(preset: Literal["ollama_local", "openai", "gemini", "openrouter", "custom"], base_url?, model?, api_key: SecretStr?)`
   - **Injected:** `EventSink` (`type EventSink = Callable[[PipelineEvent], None]`) and an `OperatorPrompt` Protocol: `ask(notice: OperatorNotice) -> OperatorDecision`.
     - `OperatorNotice(handoff_id, title, page_url, instruction, timeout_seconds: int)`
@@ -1285,6 +1422,7 @@ Every module section follows the same order: Responsibility, Depends On, Input C
     - `ReviewReady(plan: ReviewPlanView)`
     - `HandoffRequested(notice: OperatorNotice)`
     - `HandoffDeferred(title)`
+    - `WarningRaised(message)`: shown by M16 and M17, for example an extended endpoint's health warning (ticket 19)
     - `RunFinished(summary: BuildSummary)`
   - **Review view:** `ReviewPlanView(topic_slug, items: tuple[ReviewItem, ...])`, where `ReviewItem(number: int, title, role, included: bool, semantic_score: float)`.
   - **`PipelineResult`,** one of:
@@ -1293,20 +1431,22 @@ Every module section follows the same order: Responsibility, Depends On, Input C
     - `InspectResult(summary: PackSummaryView, sources: tuple[SourceView, ...])`
     - `DoctorReport(checks: tuple[DoctorCheck(name: Literal["python_runtime", "sqlite_fulltext", "sqlite_vector", "embedding_model", "ocr_models", "ai_service", "staging_empty"], ok: bool, detail), ...])`
     - `SetupResult(saved: bool, ai_service_reachable: bool)`
+    - `BuildDefaults(search_languages: tuple[LanguageCode, ...], depth_profile: DepthProfileName, execution_mode: ExecutionMode)`, read from M05's `BriefSettings` and M15's `build` section
 - **Rules:**
   - **Per-source sequence:**
     1. Enter `StagingGuard.acquire(target)`.
     2. M13 extracts the leased file, using `engine.count_tokens`.
-    3. Topic check: embed the brief's canonical title plus core themes (query) and the first 3 chunks (passage). If the cosine of the query vector with the mean passage vector is below `min_topic_similarity`, the source is rejected with `REJECTED_OFF_TOPIC`.
+    3. Topic check: embed the brief's canonical title plus core themes (query) and the first 3 chunks (passage). If `engine.relevance` of the cosine between the query vector and the mean passage vector is below `min_topic_similarity`, the source is rejected with `REJECTED_OFF_TOPIC`. For a source whose `PlannedSourceItem.language` is in `topic_check_skip_languages`, the check is skipped and logged as `topic_check_skipped`. Ticket 15's first task measures the relevance of the fixture pairs of checks 6 and 7 with the real model, records them in its agent log, and sets the `min_topic_similarity` default midway between the off-topic value and the lowest on-topic value.
     4. M14 commits the source or records its outcome, using the Source outcome mapping.
     5. Leave the guard; the raw file is deleted.
     6. Check `context.cancel`.
   - **Lease scope.** The lease covers steps 2-4. Resume starts from `committed_ids()` and `recorded_outcomes()`.
   - **Conversions:**
-    - The brief's queries and `harvest.max_candidates_per_provider` become `HarvestQuery`.
-    - `PlannedSourceItem` becomes `AcquisitionTarget`, with each `DownloadLink` becoming a `TargetLink`.
-    - `StagedArtifact`, `ExtractionOutcome` and plan metadata become `SourceCommitRecord`.
+    - The brief's `query_sets` and `harvest.max_candidates_per_provider_language` become `HarvestQuery`, one `LanguageQueries` per `LocalizedQuerySet`.
+    - `PlannedSourceItem` becomes `AcquisitionTarget`, with each `DownloadLink` becoming a `TargetLink`. Its `source_kind`, `language` and `language_from_record` become the `ExtractionRequest`'s `source_kind`, `language_hint` and `hint_from_record`, and `StagedArtifact.resolved_url` becomes its `source_url`.
+    - `StagedArtifact`, `ExtractionOutcome` (including `linked_documents`) and plan metadata (including `language`) become `SourceCommitRecord`.
     - The other outcomes become `SourceOutcomeRecord`.
+    - M11's `DestinationPolicy` carries M06's `user_agent` and, in demo builds, the demo file server's port.
   - **Status rules:**
     - `completed`: the build ended because the budget was met or no included item was left, and no source ended `failed`.
     - `partial_with_errors`: the same end, with at least one `failed` source.
@@ -1317,10 +1457,10 @@ Every module section follows the same order: Responsibility, Depends On, Input C
   - **Deferred sources.** A `ResumeCommand` on a Review-Plan pack retries `deferred_human` sources and calls `OperatorPrompt`.
   - **Demo kit** (shipped in `src/m15_pipeline/demo/`, because `--demo` runs in the real app):
     - **Sources:** 6 packaged candidates, with budget 5 primary and 1 reserve. Item 4 is an HTML login page saved as `.pdf`, and item 6 is the reserve.
-    - **Adapters:** `FakeLlmGateway` answers that fix this order, and `FakeEmbeddingEngine`.
+    - **Adapters:** `FakeLlmGateway` with JSON answers for M05's `BriefDraft` (call 1) and M10's `ScoreBatch` (one per shortlist batch), in that call order, which fix the ranking; and `FakeEmbeddingEngine`.
     - **Files:** a loopback file server started by M15, whose port goes into `DestinationPolicy`.
     - **`handoff` demo:** 2 sources, where source 2 is served through a demo `ExtendedAccessPort` that needs the operator.
-  - **Provisioning.** `DoctorCommand(provision=True)` runs M04 `fetch_model` and M13 `fetch_ocr_models`. Each `DoctorCheck` reports OK or MISSING with a fix, for example "Linux: install libgl1".
+  - **Provisioning.** `DoctorCommand(provision=True)` runs M04 `fetch_model` and M13 `fetch_ocr_models` for the writing systems of `brief.search_languages`. Each `DoctorCheck` reports OK or MISSING with a fix, for example "Linux: install libgl1". The `ocr_models` check uses `ocr_model_status` and lists the writing systems not installed and those with no model.
   - **LLM presets:**
 
   | Preset | Base URL | Model |
@@ -1334,23 +1474,24 @@ Every module section follows the same order: Responsibility, Depends On, Input C
   `ConfigureLlmCommand` writes the M03 `llm` section and the secret through M02.
 - **Acceptance:**
   - **Command:** `run.bat verify M15`. It runs the demo kit, plus one check with the real embedding model.
-  - **Checks (15):**
+  - **Checks (16):**
     1. `[PASS] Full-Auto demo build finished: 5 saved, 1 rejected (web login page), status completed`
     2. `[PASS] The reserve source replaced the rejected one`
     3. `[PASS] Review-Plan demo build paused with 6 sources; after unticking 2, only 4 were downloaded (3 saved, 1 rejected)`
     4. `[PASS] The build was stopped after 2 sources were saved; the resumed build skipped those 2, processed the remaining 4 (3 saved, 1 rejected), and saved no source twice`
     5. `[PASS] Cancelling during the 3rd source ended the build as cancelled, with 2 saved and no raw file left`
     6. `[PASS] With the real embedding model, a cooking text is rejected as off-topic and a RAG paper is accepted`
-    7. `[PASS] Building a pack that already exists is refused with "This pack already exists. Use resume to continue it."`
-    8. `[PASS] In the sign-in demo, Full-Auto defers the source that needs the operator and lists it at the end`
-    9. `[PASS] In the sign-in demo with Review-Plan Mode, the operator prompt is shown, and after "done" the source is saved`
-    10. `[PASS] The run log contains events from every step: plan, harvest, rank, download, extract, store`
-    11. `[PASS] Searching the demo pack for "hybrid search" returns at least 1 result with title and page`
-    12. `[PASS] The health check lists 7 requirements, each marked OK or MISSING`
-    13. `[PASS] All automated tests of this module passed`
-    14. `[PASS] The run log has entries from this module and does not contain the test key`
-    15. `[PASS] The judge's own folder watcher saw at most 1 raw file, and 0 at the end`
-  - **Final line:** `M15 ACCEPTANCE: PASS (15/15 checks)`, then `RUNTIME LOG: <path>`.
+    7. `[PASS] With the real embedding model, a Japanese paper about retrieval-augmented generation is accepted for an English brief`
+    8. `[PASS] Building a pack that already exists is refused with "This pack already exists. Use resume to continue it."`
+    9. `[PASS] In the sign-in demo, Full-Auto defers the source that needs the operator and lists it at the end`
+    10. `[PASS] In the sign-in demo with Review-Plan Mode, the operator prompt is shown, and after "done" the source is saved`
+    11. `[PASS] The run log contains events from every step: plan, harvest, rank, download, extract, store`
+    12. `[PASS] Searching the demo pack for "hybrid search" returns at least 1 result with title and page`
+    13. `[PASS] The health check lists 7 requirements, each marked OK or MISSING`
+    14. `[PASS] All automated tests of this module passed`
+    15. `[PASS] The run log has entries from this module and does not contain the test key`
+    16. `[PASS] The judge's own folder watcher saw at most 1 raw file, and 0 at the end`
+  - **Final line:** `M15 ACCEPTANCE: PASS (16/16 checks)`, then `RUNTIME LOG: <path>`.
 
 #### M16 — Headless CLI (`modules/M16_headless_cli/`, package `m16_cli`)
 
@@ -1358,7 +1499,7 @@ Every module section follows the same order: Responsibility, Depends On, Input C
 - **Depends On:** M02, M15.
 - **Input Contract** (command-line words):
   - `rag-forge init`: asks for the AI preset, the model and the key
-  - `rag-forge build --prompt "<text>" [--depth quick|standard|deep|mariana_deep] [--mode full_auto|review_plan] [--demo standard|handoff]`
+  - `rag-forge build --prompt "<text>" [--depth quick|standard|deep|mariana_deep] [--mode full_auto|review_plan] [--languages en,ja,ru] [--demo standard|handoff]`
   - `rag-forge resume <topic-slug>`
   - `rag-forge confirm <topic-slug> [--uncheck 2,5]`
   - `rag-forge query <topic-slug> "<text>" [--top-k 8]`
@@ -1366,15 +1507,16 @@ Every module section follows the same order: Responsibility, Depends On, Input C
   - `rag-forge doctor [--provision]`
 - **Output Contract:**
   - **Entry function:** `api.main()` serves both `rag-forge` and `rag-forge-m16`.
-  - **Output:** one console line per event, then the `PipelineResult` as numbered text. The last line is `status: <status>`.
+  - **Output:** one console line per event, then the `PipelineResult` as numbered text. A `WarningRaised` event prints `WARNING: <message>`. The last line is `status: <status>`.
   - **Exit codes:** 0 for `completed` or `paused_for_review`, 1 otherwise.
 - **Rules:**
   - **Terminal handoff.** The prompt waits for Enter (`done`) or `s` then Enter (`skip`) until `timeout_seconds`, then returns `timed_out`.
   - **Key entry.** The key is read with `getpass` and never echoed.
   - **Invalid depth.** An invalid `--depth` prints "depth must be quick, standard, deep or mariana_deep".
+  - **Languages.** `--languages` takes comma-separated codes from `SUPPORTED_LANGUAGES`. An unknown code prints "unknown language code: <code>".
 - **Acceptance:**
   - **Command:** `run.bat verify M16`.
-  - **Checks (9):**
+  - **Checks (10):**
     1. `[PASS] "build --demo standard" printed one line per source and ended with "status: completed"`
     2. `[PASS] "build --demo standard --mode review_plan" printed 6 numbered sources and stopped; "confirm --uncheck 2,5" downloaded only 4`
     3. `[PASS] A search of the demo pack for 'hybrid search' printed numbered results with title and page`
@@ -1382,9 +1524,10 @@ Every module section follows the same order: Responsibility, Depends On, Input C
     5. `[PASS] "doctor" printed one OK or MISSING line for each of the 7 requirements`
     6. `[PASS] In the sign-in demo, the terminal asked for the operator, and pressing Enter continued the build`
     7. `[PASS] "build" with the depth "huge" is refused with "depth must be quick, standard, deep or mariana_deep"`
-    8. `[PASS] All automated tests of this module passed`
-    9. `[PASS] The run log has entries from this module and does not contain the test key`
-  - **Final line:** `M16 ACCEPTANCE: PASS (9/9 checks)`, then `RUNTIME LOG: <path>`.
+    8. `[PASS] "build" with the language "xx" is refused with "unknown language code: xx"`
+    9. `[PASS] All automated tests of this module passed`
+    10. `[PASS] The run log has entries from this module and does not contain the test key`
+  - **Final line:** `M16 ACCEPTANCE: PASS (10/10 checks)`, then `RUNTIME LOG: <path>`.
   - **Manual check:** run `run.bat build --demo standard --prompt "Offline Hybrid RAG" --depth quick`. One line appears per source, and the last line reads `status: completed`.
 
 #### M17 — Local Web UI (`modules/M17_local_web_ui/`, package `m17_web_ui`)
@@ -1400,7 +1543,7 @@ Every module section follows the same order: Responsibility, Depends On, Input C
 - **Depends On:** M02, M15 (runtime libraries: fastapi, uvicorn, sse-starlette).
 - **Input Contract:**
   - **Payloads:**
-    - `WebStartBuildPayload(prompt, depth_profile, execution_mode, demo)`
+    - `WebStartBuildPayload(prompt, depth_profile: DepthProfileName?, execution_mode: ExecutionMode?, search_languages: tuple[LanguageCode, ...]?, demo: Literal["none", "standard", "handoff"] = "none")`. The build form shows the Search Languages as checkboxes, prefilled from `GET /api/build-defaults` (M15's `BuildDefaultsCommand`).
     - `WebConfirmPlanPayload(excluded_numbers: tuple[int, ...])`
     - `WebHandoffDecision(action: Literal["done", "skip"])`
     - `WebSetupPayload(preset, base_url?, model?, api_key: SecretStr?)`
@@ -1408,6 +1551,7 @@ Every module section follows the same order: Responsibility, Depends On, Input C
   - **Routes:**
     - `GET /` (static files)
     - `GET /api/packs`
+    - `GET /api/build-defaults`
     - `POST /api/setup`
     - `POST /api/builds`
     - `GET /api/builds/{job_id}/events` (SSE)
@@ -1494,18 +1638,20 @@ Every module section follows the same order: Responsibility, Depends On, Input C
   - **Final line:** `M18 ACCEPTANCE: PASS (10/10 checks)`, then `RUNTIME LOG: <path>`.
   - **Manual check:** run `run.bat mcp-config`. Paste the printed snippet into Claude Desktop's settings, restart Claude Desktop, and ask "List my knowledge packs". Claude names your packs.
 
-### Follow-up ticket 19 — Wire Extended Access into the pipeline (`needs-info`, blocked by 12 and 15)
+### Follow-up ticket 19 — Wire Extended Access into the pipeline (`ready-for-agent`, blocked by 12 and 15)
 
-- **Changes:** M15 declares M12. When `config/extended_sources_config.yaml` is enabled, M15:
+- **Changes:** M15 declares M12. When `m12 api.is_configured(context)` is true, M15:
   - builds M12's adapter with an `OperatorHandoff` that converts to and from `OperatorPrompt`;
-  - runs `check_endpoints` at build start and emits the warnings as `StageChanged("plan")` log entries;
-  - adds `browser` to the doctor checks;
+  - runs `check_endpoints` at build start, passes the reports to `build_extended_access`, and emits each warning as a `WarningRaised` event and a log entry;
+  - adds `"browser"` to the `DoctorCheck.name` literal and to the doctor checks;
   - adds `install_browser` to provisioning.
+
+  Otherwise M15 injects `NoExtendedAccess` and never calls M12 again in that run.
 - **Acceptance:**
-  - **Command:** `run.bat verify M15`, with three more checks.
+  - **Command:** run `run.bat m12 install-browser` once, then `run.bat verify M15`, with three more checks. Check 13 ("7 requirements") runs with the shipped example config, where extended access is not configured, so the browser is not listed there.
   - **New checks:**
     - `[PASS] With extended access configured for the test portal, a source with no open link is downloaded through it`
     - `[PASS] An unreachable extended endpoint gives the warning "Check config/extended_sources_config.yaml" and the build goes on with open sources`
     - `[PASS] The health check also lists the automation browser`
-  - **Final line:** `M15 ACCEPTANCE: PASS (18/18 checks)`.
-  - **Golden list:** the ticket records the new golden SHA-256. When ticket 19 becomes ready-for-agent, the owner copies that line into ticket 15, because the judge reads a module's hash from the ticket with the module's number.
+  - **Final line:** `M15 ACCEPTANCE: PASS (19/19 checks)`.
+  - **Golden list:** the ticket records the new golden SHA-256. When work on ticket 19 starts (after ticket 15 is accepted), the owner copies that line into ticket 15, because the judge reads a module's hash from the ticket with the module's number.

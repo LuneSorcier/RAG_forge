@@ -20,7 +20,7 @@ Sole owner of `.staging/` and of the Staged Artifact Lease (one raw file at a ti
   - **Build lock.** The lock is `filelock.FileLock(paths.locks_dir/"build.lock", timeout=0)`, held for the whole guard. The OS releases it when the process dies.
   - **Order of attempts:**
     1. Each link in order, each tried up to `max_attempts` times.
-    2. Then `extended.find(target)`. A `resolved_url` is downloaded with the same limits and channel `extended_access`, and its headers are never logged. `handoff_deferred` becomes `deferred_human`. Everything else becomes `unavailable`.
+    2. Then `extended.find(target)`. A `resolved_url` is downloaded with the same limits and channel `extended_access`. Its cookies go into an `httpx.Cookies` jar with their domain and path, so they survive redirects within that domain, and its headers are sent. Cookie values are never logged. `handoff_deferred` becomes `deferred_human`. Everything else becomes `unavailable`.
   - **Private networks.** Before connecting, the host is resolved. Loopback, private, link-local, multicast and reserved addresses are refused, except loopback ports listed in `DestinationPolicy`. A refusal counts as a failed link.
   - **Deletion.** On exit, the raw file is deleted, retrying for up to `delete_retry_seconds`. If it still exists, `StagingDeleteFailed` stops the build, and the next startup sweep deletes it.
 
@@ -32,7 +32,7 @@ Sole owner of `.staging/` and of the Staged Artifact Lease (one raw file at a ti
   - `TargetLink(url, channel: Literal["open_link", "open_access_locator"])`
   - `AcquisitionTarget(canonical_id, source_kind, title, doi?, isbn?, links: tuple[TargetLink, ...])`
   - `DownloadLimits(max_bytes: int, timeout_seconds: float, max_attempts: int)`
-  - `DestinationPolicy(allowed_loopback_ports: tuple[int, ...] = ())`
+  - `DestinationPolicy(user_agent: str, allowed_loopback_ports: tuple[int, ...] = ())`: every download sends `user_agent`
   - an injected `ExtendedAccessPort` (`NoExtendedAccess` when disabled)
   - settings section `staging`
 - **Output Contract:** 
@@ -45,7 +45,7 @@ Sole owner of `.staging/` and of the Staged Artifact Lease (one raw file at a ti
     - `StagedArtifact(canonical_id, acquisition_channel: Literal["open_link", "open_access_locator", "extended_access"], resolved_url, path: Path, byte_size: int, sha256_hex, content_type_header?, attempts_used: int)`
   - **Extended access port:**
     - `ExtendedAccessPort` Protocol: `find(target: AcquisitionTarget) -> ExtendedFetchResult`
-    - `ExtendedFetchResult(status: Literal["resolved_url", "handoff_deferred", "unavailable", "skipped_unconfigured", "error"], resolved_url?, request_headers: tuple[tuple[str, SecretStr], ...], detail)`
+    - `ExtendedFetchResult(status: Literal["resolved_url", "handoff_deferred", "unavailable", "skipped_unconfigured", "error"], resolved_url?, cookies: tuple[SessionCookie, ...], request_headers: tuple[tuple[str, str], ...], detail)`, where `SessionCookie(name, value: SecretStr, domain, path)` and `request_headers` holds only `User-Agent` and `Referer`
     - `NoExtendedAccess` adapter
   - **Errors:** `BuildFolderBusy` ("Another build is using this app folder") and `StagingDeleteFailed(path)` ("Cannot delete the raw file <path>; close any program using it").
 

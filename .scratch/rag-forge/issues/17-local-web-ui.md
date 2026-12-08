@@ -34,7 +34,7 @@ A FastAPI server on `127.0.0.1:8765` with zero-build static HTML, JS and CSS (no
 - **Depends On:** M02, M15 (runtime libraries: fastapi, uvicorn, sse-starlette).
 - **Input Contract:** 
   - **Payloads:**
-    - `WebStartBuildPayload(prompt, depth_profile, execution_mode, demo)`
+    - `WebStartBuildPayload(prompt, depth_profile: DepthProfileName?, execution_mode: ExecutionMode?, search_languages: tuple[LanguageCode, ...]?, demo: Literal["none", "standard", "handoff"] = "none")`. The build form shows the Search Languages as checkboxes, prefilled from `GET /api/build-defaults` (M15's `BuildDefaultsCommand`).
     - `WebConfirmPlanPayload(excluded_numbers: tuple[int, ...])`
     - `WebHandoffDecision(action: Literal["done", "skip"])`
     - `WebSetupPayload(preset, base_url?, model?, api_key: SecretStr?)`
@@ -42,6 +42,7 @@ A FastAPI server on `127.0.0.1:8765` with zero-build static HTML, JS and CSS (no
   - **Routes:**
     - `GET /` (static files)
     - `GET /api/packs`
+    - `GET /api/build-defaults`
     - `POST /api/setup`
     - `POST /api/builds`
     - `GET /api/builds/{job_id}/events` (SSE)
