@@ -1,3 +1,4 @@
+import math
 import threading
 import time
 from datetime import UTC, datetime, timedelta
@@ -9,7 +10,19 @@ from m02_runtime.contracts import Cancelled, Clock
 class NegativeSleepError(ValueError):
     @classmethod
     def for_seconds(cls, seconds: float) -> Self:
-        return cls(f"Cannot sleep a negative number of seconds: {seconds}")
+        return cls(f"Cannot sleep a negative or non-finite number of seconds: {seconds}")
+
+
+class NaiveStartError(ValueError):
+    @classmethod
+    def for_start(cls, start: datetime) -> Self:
+        return cls(f"FakeClock needs a timezone-aware start, got {start.isoformat()}")
+
+
+def _checked_seconds(seconds: float) -> float:
+    if not math.isfinite(seconds) or seconds < 0:
+        raise NegativeSleepError.for_seconds(seconds)
+    return seconds
 
 
 class SystemClock(Clock):
@@ -23,12 +36,16 @@ class SystemClock(Clock):
 
     @override
     def sleep(self, seconds: float) -> None:
-        time.sleep(max(seconds, 0.0))
+        time.sleep(_checked_seconds(seconds))
 
 
 class FakeClock(Clock):
     def __init__(self, start: datetime | None = None) -> None:
-        self._start = start if start is not None else datetime(2026, 1, 1, tzinfo=UTC)
+        if start is not None and start.utcoffset() is None:
+            raise NaiveStartError.for_start(start)
+        self._start = (
+            start.astimezone(UTC) if start is not None else datetime(2026, 1, 1, tzinfo=UTC)
+        )
         self._elapsed_seconds = 0.0
 
     @override
@@ -41,9 +58,7 @@ class FakeClock(Clock):
 
     @override
     def sleep(self, seconds: float) -> None:
-        if seconds < 0:
-            raise NegativeSleepError.for_seconds(seconds)
-        self._elapsed_seconds += seconds
+        self._elapsed_seconds += _checked_seconds(seconds)
 
 
 class CancelToken:

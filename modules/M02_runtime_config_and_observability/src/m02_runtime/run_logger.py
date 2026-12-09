@@ -3,6 +3,7 @@ import math
 import secrets
 import threading
 from collections.abc import Iterable
+from datetime import datetime
 from pathlib import Path
 from typing import Self, TextIO
 
@@ -75,7 +76,7 @@ class RunLogger:
         record = {
             "ts_utc": self._timestamp(),
             "run_id": self.run_id,
-            "job_id": self.job_id,
+            "job_id": None if self.job_id is None else self._sink.redact(self.job_id),
             "process": self.process_kind,
             "module_id": self._sink.redact(module_id),
             "level": level,
@@ -107,8 +108,8 @@ class RunLogger:
         return value
 
 
-def _new_run_id(clock: Clock, process_kind: ProcessKind) -> RunId:
-    stamp = clock.now_utc().strftime("%Y%m%dT%H%M%SZ")
+def _new_run_id(opened_at: datetime, process_kind: ProcessKind) -> RunId:
+    stamp = opened_at.strftime("%Y%m%dT%H%M%SZ")
     return RunId(f"{stamp}-{process_kind}-{secrets.token_hex(2)}")
 
 
@@ -118,10 +119,11 @@ def open_run_logger(
     clock: Clock,
     redactions: Iterable[str],
 ) -> RunLogger:
-    date_dir = logs_dir / clock.now_utc().strftime("%Y-%m-%d")
+    opened_at = clock.now_utc()
+    date_dir = logs_dir / opened_at.strftime("%Y-%m-%d")
     date_dir.mkdir(parents=True, exist_ok=True)
     for _ in range(RUN_ID_ATTEMPTS):
-        run_id = _new_run_id(clock, process_kind)
+        run_id = _new_run_id(opened_at, process_kind)
         log_file = date_dir / f"{run_id}.jsonl"
         try:
             handle = log_file.open("x", encoding="utf-8")

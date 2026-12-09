@@ -65,6 +65,6 @@ def write_section(context: RuntimeContext, name: str, value: BaseModel) -> None:
 
 def write_secret(context: RuntimeContext, name: str, value: SecretStr) -> None:
     plain_value = value.get_secret_value()
-    context.logger.redact_value(plain_value)
     write_secret_value(context.paths.secrets_file, name, plain_value)
+    context.logger.redact_value(plain_value)
     context.logger.event(MODULE_ID, "INFO", "secret_saved", {"name": name})

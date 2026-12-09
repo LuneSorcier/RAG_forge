@@ -7,7 +7,7 @@ from ruamel.yaml.comments import CommentedMap
 from ruamel.yaml.error import YAMLError
 
 from m02_runtime.contracts import ConfigInvalid, JsonValue
-from m02_runtime.files import write_text_atomically
+from m02_runtime.files import read_utf8_text, write_text_atomically
 
 SECTION_PART_SHAPE: re.Pattern[str] = re.compile(r"^[a-z][a-z0-9_]*$")
 
@@ -32,7 +32,7 @@ def _yaml_problem(error: YAMLError) -> str:
 def load_yaml_mapping(path: Path, label: str) -> dict[str, JsonValue] | None:
     if not path.is_file():
         return None
-    text = path.read_text(encoding="utf-8-sig")
+    text = read_utf8_text(path, label)
     try:
         raw = YAML(typ="safe", pure=True).load(text)
     except YAMLError as error:
@@ -51,6 +51,10 @@ def split_section_name(name: str) -> tuple[str, ...]:
         raise ConfigInvalid.for_problem(
             "runtime_config", name, "is not a valid section name (use lower_case.parts)"
         )
+    if parts[0] == "schema_version":
+        raise ConfigInvalid.for_problem(
+            "runtime_config", name, "is reserved for the file schema version"
+        )
     return parts
 
 
@@ -58,7 +62,7 @@ def _load_round_trip(path: Path, yaml: YAML) -> CommentedMap:
     if not path.is_file():
         return CommentedMap()
     try:
-        document = yaml.load(path.read_text(encoding="utf-8-sig"))
+        document = yaml.load(read_utf8_text(path, path.stem))
     except YAMLError as error:
         raise ConfigInvalid.for_problem(path.stem, "yaml", _yaml_problem(error)) from error
     if document is None:
@@ -68,6 +72,20 @@ def _load_round_trip(path: Path, yaml: YAML) -> CommentedMap:
             path.stem, "yaml", "must hold named settings at the top level"
         )
     return document
+
+
+def _parent_mapping(document: CommentedMap, parts: tuple[str, ...], label: str) -> CommentedMap:
+    node = document
+    for depth, part in enumerate(parts[:-1]):
+        child = node.get(part)
+        if child is None:
+            child = CommentedMap()
+            node[part] = child
+        elif not isinstance(child, CommentedMap):
+            dotted = ".".join(parts[: depth + 1])
+            raise ConfigInvalid.for_problem(label, dotted, "must hold named settings")
+        node = child
+    return node
 
 
 def write_yaml_section(
@@ -81,14 +99,12 @@ def write_yaml_section(
     document = _load_round_trip(path, yaml)
     if "schema_version" not in document:
         document.insert(0, "schema_version", schema_version)
-    node = document
-    for part in parts[:-1]:
-        child = node.get(part)
-        if not isinstance(child, CommentedMap):
-            child = CommentedMap()
-            node[part] = child
-        node = child
-    node[parts[-1]] = value
+    elif document["schema_version"] != schema_version:
+        found = document["schema_version"]
+        raise ConfigInvalid.for_problem(
+            path.stem, "schema_version", f'must be "{schema_version}", got {found!r}'
+        )
+    _parent_mapping(document, parts, path.stem)[parts[-1]] = value
     buffer = io.StringIO()
     yaml.dump(document, buffer)
     write_text_atomically(path, buffer.getvalue())

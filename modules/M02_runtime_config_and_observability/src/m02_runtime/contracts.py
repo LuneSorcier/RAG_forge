@@ -175,8 +175,8 @@ class ConfigInvalid(builtins.ValueError):
 
 
 class Cancelled(builtins.Exception):
-    def __init__(self) -> None:
-        super().__init__("The run was cancelled")
+    def __init__(self, message: str = "The run was cancelled") -> None:
+        super().__init__(message)
 
 
 class Clock(Protocol):

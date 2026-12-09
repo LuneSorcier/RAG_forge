@@ -8,6 +8,7 @@ from pydantic import BaseModel, SecretStr
 
 from m02_runtime.clocks import CancelToken
 from m02_runtime.contracts import Clock, ConfigInvalid, JsonValue, PortablePaths, RunId
+from m02_runtime.files import read_utf8_text
 from m02_runtime.paths import resolve_config_path
 from m02_runtime.run_logger import RunLogger
 from m02_runtime.secrets_store import read_secret_values
@@ -56,7 +57,7 @@ class RuntimeContext:
         config_file = resolve_config_path(self.paths, path)
         if not config_file.is_file():
             return None
-        return config_file.read_text(encoding="utf-8-sig")
+        return read_utf8_text(config_file, config_file.stem)
 
     def for_job(self, job_kind: str) -> "RuntimeContext":
         if not job_kind.strip():
