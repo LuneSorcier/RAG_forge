@@ -38,18 +38,20 @@ Issues the Integrity Verdict and turns PDF, EPUB, HTML (the main content, for we
 ## Interface
 
 - **Folder:** `modules/M13_content_extractor_ocr_and_chunker/`, package `m13_content_extractor`
-- **Depends On:** M02 (runtime libraries: pypdfium2, selectolax, markdownify, trafilatura, rapidocr, onnxruntime).
+- **Depends On:** M02 (runtime libraries: pypdfium2, selectolax, markdownify, trafilatura, rapidocr, onnxruntime, httpx).
 - **Input Contract:** `ExtractionRequest(canonical_id, file_path: Path, declared_content_type?, source_title, source_kind: SourceKind, source_url?, language_hint: LanguageCode?, hint_from_record: bool)`; an injected `token_counter: Callable[[str], int]`; settings section `extraction`.
 - **Output Contract:** 
   - **Entry functions:**
     - `api.extract(context, request, token_counter) -> ExtractionOutcome`
     - `api.fetch_ocr_models(context, scripts: frozenset[ScriptName]) -> OcrModelReport`
     - `api.ocr_model_status(context, scripts: frozenset[ScriptName]) -> OcrModelReport`: read-only, never downloads
+    - `api.check_ocr_runtime() -> OcrRuntimeStatus(ok: bool, detail?)`: read-only probe verifying the OCR engine and system libraries (such as `libGL` on Linux) can load
     - `OcrModelReport(installed: tuple[ScriptName, ...], not_installed: tuple[ScriptName, ...], unavailable: tuple[ScriptName, ...])`, where `unavailable` means no model exists for that system
   - **Verdict:** `IntegrityVerdict(passed: bool, verdict_code: Literal["VALID_EMBEDDED_TEXT", "VALID_OCR_TEXT", "REJECTED_CORRUPT_FILE", "REJECTED_HTML_ERROR_PAGE", "REJECTED_EMPTY_OR_STUB", "REJECTED_TOO_LARGE", "REJECTED_EXTRACTION_TIMEOUT"], detected_format: Literal["pdf", "epub", "html", "markdown", "text", "unknown"], page_count: int, ocr_page_count: int, extracted_char_count: int, detail?)`.
   - **Chunks:** `ExtractedChunk(chunk_id, canonical_id, chunk_index: int, heading_path, page_start: int?, page_end: int?, token_count: int, markdown_text)`.
   - **Outcome:** `ExtractionOutcome(canonical_id, verdict, full_markdown?, chunks: tuple[ExtractedChunk, ...], linked_documents)`.
   - **Commands:** `rag-forge-m13 fetch-ocr-models [script ...]` (with no argument it fetches every writing system that has a model) and `self-test`.
+  - **Settings model:** `ExtractionSettings`.
 
 ## Acceptance
 
@@ -81,7 +83,7 @@ The ticket passes only when every check below prints `[PASS]` in this order and 
 ## Definition of done
 
 - [ ] First step: run `run.bat gate new-module M13 content_extractor_ocr_and_chunker`.
-- [ ] Before writing code, the check sentences above are committed, one per line in this order, as `modules/M13_content_extractor_ocr_and_chunker/tests/acceptance.golden.txt`. `run.bat verify M13` refuses to run if that file changes.
+- [ ] Before writing code, the exact `[PASS] <sentence>` lines above are committed, one per line in this order with LF line endings and a single trailing LF, as `modules/M13_content_extractor_ocr_and_chunker/tests/acceptance.golden.txt`. `run.bat verify M13` refuses to run if that file changes.
 - [ ] `run.bat gate check M13` ends with `GATE: PASS`.
 - [ ] `run.bat verify M13` ends with `M13 ACCEPTANCE: PASS (19/19 checks)`.
 - [ ] `run.bat verify all` still passes for every earlier module.

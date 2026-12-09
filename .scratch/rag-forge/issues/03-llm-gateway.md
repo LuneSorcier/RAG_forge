@@ -15,6 +15,7 @@ Returns typed, validated structured answers from any OpenAI-compatible endpoint 
   2. The reply is parsed with `model_validate_json` after removing a surrounding code fence.
   3. Each failure (bad JSON or failed validation) counts one attempt, up to `llm.max_attempts`.
   4. The API key comes from `context.secret(llm.api_key_secret)`. A missing key is allowed, for Ollama.
+  5. `ping()` checks reachability of `llm.base_url` (models list) with a short timeout (at most 5 seconds), returning `True` on a 2xx answer and `False` on connection, timeout or auth failure, without logging the API key.
 
 ## Interface
 
@@ -25,9 +26,10 @@ Returns typed, validated structured answers from any OpenAI-compatible endpoint 
   - settings section `llm`
 - **Output Contract:** 
   - **Entry function:** `api.build_gateway(context) -> LlmGateway`.
-  - **Protocol:** `LlmGateway` with `complete[T: BaseModel](request, response_model: type[T]) -> CompletionResult[T]`.
+  - **Protocol:** `LlmGateway` with `complete[T: BaseModel](request, response_model: type[T]) -> CompletionResult[T]` and `ping() -> bool`.
   - **Result:** `CompletionResult[T: BaseModel](value: T, model: str, attempts_used: int)`.
   - **Adapters:** `OpenAiCompatibleGateway` and `FakeLlmGateway(answers: tuple[str, ...])`.
+  - **Commands:** `rag-forge-m03 ping` (opt-in live reachability check; prints `PASS` or `DEGRADED`) and `self-test`.
   - **Settings model:** `LlmSettings`.
   - **Errors:** `LlmUnavailable` and `LlmInvalidOutput`.
 
@@ -49,7 +51,7 @@ The ticket passes only when every check below prints `[PASS]` in this order and 
 ## Definition of done
 
 - [ ] First step: run `run.bat gate new-module M03 llm_gateway`.
-- [ ] Before writing code, the check sentences above are committed, one per line in this order, as `modules/M03_llm_gateway/tests/acceptance.golden.txt`. `run.bat verify M03` refuses to run if that file changes.
+- [ ] Before writing code, the exact `[PASS] <sentence>` lines above are committed, one per line in this order with LF line endings and a single trailing LF, as `modules/M03_llm_gateway/tests/acceptance.golden.txt`. `run.bat verify M03` refuses to run if that file changes.
 - [ ] `run.bat gate check M03` ends with `GATE: PASS`.
 - [ ] `run.bat verify M03` ends with `M03 ACCEPTANCE: PASS (7/7 checks)`.
 - [ ] `run.bat verify all` still passes for every earlier module.

@@ -40,10 +40,10 @@ Sole writer of `knowledge-bases/`.
 - **Folder:** `modules/M14_knowledge_pack_store/`, package `m14_knowledge_store`
 - **Depends On:** M02, M04 (runtime library: sqlite-vec).
 - **Input Contract:** 
-  - **Open request:** `PackOpenRequest(topic_slug, canonical_title, brief_hash)`.
+  - **Open request:** `PackOpenRequest(topic_slug, canonical_title, brief_hash, execution_mode: ExecutionMode = "full_auto")` (persists `execution_mode` in `pack_meta` so `resume` knows the pack's mode).
   - **Records:**
     - `SourceCommitRecord(canonical_id, title, authors, publication_year: int?, doi?, isbn?, arxiv_id?, license_label?, source_kind, acquisition_channel, resolved_url, sha256_hex, byte_size: int, verdict_code, language: LanguageCode?, linked_documents, full_markdown, chunks: tuple[ChunkInput, ...])`, where `ChunkInput(chunk_index: int, heading_path, page_start: int?, page_end: int?, text)`
-    - `SourceOutcomeRecord(canonical_id, title, authors, source_kind, outcome: Literal["rejected", "skipped_unavailable", "deferred_human", "failed"], reason_code, detail, acquisition_channel?, resolved_url?, sha256_hex?, byte_size: int?, verdict_code?)`
+    - `SourceOutcomeRecord(canonical_id, title, authors, source_kind, outcome: Literal["rejected", "skipped_unavailable", "deferred_human", "failed"], reason_code, detail, publication_year: int? = None, doi? = None, isbn? = None, arxiv_id? = None, license_label? = None, language: LanguageCode? = None, acquisition_channel? = None, resolved_url? = None, sha256_hex? = None, byte_size: int? = None, verdict_code? = None)`
   - **Query:** `HybridQueryRequest(query_text, top_k: int?)` (`None` means `default_top_k`; larger values are capped at `max_top_k`).
   - **Settings:** section `retrieval`.
 - **Output Contract:** 
@@ -54,6 +54,7 @@ Sole writer of `knowledge-bases/`.
     - `api.open_pack_reader(context, topic_slug, engine_factory: Callable[[str, int], EmbeddingEngine | None]) -> PackReader`
     - `api.default_engine_factory(context)`: wraps M04 `build_engine`
     - `api.list_packs(context) -> tuple[PackSummary, ...]`
+    - `api.check_sqlite_capabilities() -> SqliteCapabilities(fts5_available: bool, vec_available: bool, detail?)`: read-only probe over an in-memory SQLite connection using `connection.py`
     - `api.write_sample_pack(context, topic_slug)`: 3 committed sources and 1 rejected, built with M04's fake engine, for the M14, M15 and M18 self-tests
   - **`PackWriter`:**
     - `committed_ids() -> frozenset[CanonicalSourceId]`
@@ -69,19 +70,20 @@ Sole writer of `knowledge-bases/`.
     - `get_manifest() -> ProvenanceManifest`
     - `summary() -> PackSummary`
   - **Summaries:**
-    - `PackSummary(topic_slug, canonical_title, source_count: int, chunk_count: int, embedding_model, sealed: bool)`
+    - `PackSummary(topic_slug, canonical_title, source_count: int, chunk_count: int, embedding_model, execution_mode: ExecutionMode, sealed: bool)`
     - `SourceSummary(canonical_id, title, outcome, chunk_count: int)`
     - `OutcomeSummary(canonical_id, outcome)`
   - **Search results:**
     - `HybridSearchHit(chunk_id, canonical_id, source_title, heading_path, page_start: int?, score: float, keyword_rank: int?, semantic_rank: int?, snippet)`
     - `HybridQueryResponse(topic_slug, embedding_model, retrieval_mode: Literal["hybrid", "keyword_only"], hits: tuple[HybridSearchHit, ...])`
+  - **Settings model:** `RetrievalSettings`.
   - **Errors:** `PackStoreUnavailable` and `PackDeleteRefused`.
 
 ## Acceptance
 
 The ticket passes only when every check below prints `[PASS]` in this order and the last line reads `M14 ACCEPTANCE: PASS (16/16 checks)`.
 
-- **Command:** `run.bat verify M14`. Checks 13 and 14 use a separate test-only pack built in M14's `tests/`, so the shared sample pack keeps 3 saved sources and 27 text pieces.
+- **Command:** `run.bat verify M14`. Checks 13 and 14 use a separate test-only pack built inside M14's self-test (in the temporary acceptance folder), so the shared sample pack keeps 3 saved sources and 27 text pieces.
 - **Checks (16):**
   1. `[PASS] This computer's database engine supports keyword search and meaning-based search`
   2. `[PASS] 3 sample sources saved: 3 Markdown files and 27 text pieces; the manifest lists 3 saved and 1 rejected`
@@ -104,7 +106,7 @@ The ticket passes only when every check below prints `[PASS]` in this order and 
 ## Definition of done
 
 - [ ] First step: run `run.bat gate new-module M14 knowledge_pack_store`.
-- [ ] Before writing code, the check sentences above are committed, one per line in this order, as `modules/M14_knowledge_pack_store/tests/acceptance.golden.txt`. `run.bat verify M14` refuses to run if that file changes.
+- [ ] Before writing code, the exact `[PASS] <sentence>` lines above are committed, one per line in this order with LF line endings and a single trailing LF, as `modules/M14_knowledge_pack_store/tests/acceptance.golden.txt`. `run.bat verify M14` refuses to run if that file changes.
 - [ ] `run.bat gate check M14` ends with `GATE: PASS`.
 - [ ] `run.bat verify M14` ends with `M14 ACCEPTANCE: PASS (16/16 checks)`.
 - [ ] `run.bat verify all` still passes for every earlier module.

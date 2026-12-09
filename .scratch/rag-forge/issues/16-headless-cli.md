@@ -23,12 +23,11 @@ The `rag-forge` command. It renders pipeline events as console lines, prompts in
 - **Input Contract** (command-line words):
   - `rag-forge init`: asks for the AI preset, the model and the key
   - `rag-forge build --prompt "<text>" [--depth quick|standard|deep|mariana_deep] [--mode full_auto|review_plan] [--languages en,ja,ru] [--demo standard|handoff]`
-  - `rag-forge resume <topic-slug>`
+  - `rag-forge resume <topic-slug> [--mode full_auto|review_plan]`
   - `rag-forge confirm <topic-slug> [--uncheck 2,5]`
   - `rag-forge query <topic-slug> "<text>" [--top-k 8]`
   - `rag-forge inspect <topic-slug>`
   - `rag-forge doctor [--provision]`
-- **Input Contract:** 
 - **Output Contract:** 
   - **Entry function:** `api.main()` serves both `rag-forge` and `rag-forge-m16`.
   - **Output:** one console line per event, then the `PipelineResult` as numbered text. A `WarningRaised` event prints `WARNING: <message>`. The last line is `status: <status>`.
@@ -56,7 +55,7 @@ The ticket passes only when every check below prints `[PASS]` in this order and 
 ## Definition of done
 
 - [ ] First step: run `run.bat gate new-module M16 headless_cli`.
-- [ ] Before writing code, the check sentences above are committed, one per line in this order, as `modules/M16_headless_cli/tests/acceptance.golden.txt`. `run.bat verify M16` refuses to run if that file changes.
+- [ ] Before writing code, the exact `[PASS] <sentence>` lines above are committed, one per line in this order with LF line endings and a single trailing LF, as `modules/M16_headless_cli/tests/acceptance.golden.txt`. `run.bat verify M16` refuses to run if that file changes.
 - [ ] `run.bat gate check M16` ends with `GATE: PASS`.
 - [ ] `run.bat verify M16` ends with `M16 ACCEPTANCE: PASS (10/10 checks)`.
 - [ ] `run.bat verify all` still passes for every earlier module.

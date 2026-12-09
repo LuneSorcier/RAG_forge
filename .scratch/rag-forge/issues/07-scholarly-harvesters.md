@@ -13,7 +13,7 @@ Provider adapters for OpenAlex, Crossref, Semantic Scholar, PubMed, arXiv, CORE 
 - **Rules:** 
   - **Configuration.** Unpaywall and the OpenAlex polite pool need `harvest.contact_email`. CORE needs its key. Each one is skipped as not configured without it.
   - **Untrusted text.** Abstracts and snippets are stored as plain text and never sent to the LLM as instructions (M10 fences them).
-  - **Languages.** As in M06's provider-language table. M07 holds the fixed table from the 33 codes to PubMed's English language names, and ticket 07's first task records the language codes OpenAlex actually emits.
+  - **Languages.** As in M06's provider-language table. M07 holds the fixed table from the 33 codes to PubMed's English language names (falling back to the prompt language's academic queries if `HarvestQuery` has no English query set), and ticket 07's first task records the language codes OpenAlex actually emits.
 
 ## Interface
 
@@ -25,6 +25,7 @@ Provider adapters for OpenAlex, Crossref, Semantic Scholar, PubMed, arXiv, CORE 
     - `api.scholarly_providers(context) -> tuple[HarvestProvider, ...]`
     - `api.unpaywall_locator(context) -> OpenAccessLocator`
   - **Commands:** `rag-forge-m07 record-fixtures` (a maintainer step that needs internet and keys) and `self-test`.
+  - **Settings model:** `ScholarlyProviderSettings`.
 
 ## Acceptance
 
@@ -49,7 +50,7 @@ The ticket passes only when every check below prints `[PASS]` in this order and 
 ## Definition of done
 
 - [ ] First step: run `run.bat gate new-module M07 scholarly_harvesters`.
-- [ ] Before writing code, the check sentences above are committed, one per line in this order, as `modules/M07_scholarly_harvesters/tests/acceptance.golden.txt`. `run.bat verify M07` refuses to run if that file changes.
+- [ ] Before writing code, the exact `[PASS] <sentence>` lines above are committed, one per line in this order with LF line endings and a single trailing LF, as `modules/M07_scholarly_harvesters/tests/acceptance.golden.txt`. `run.bat verify M07` refuses to run if that file changes.
 - [ ] `run.bat gate check M07` ends with `GATE: PASS`.
 - [ ] `run.bat verify M07` ends with `M07 ACCEPTANCE: PASS (12/12 checks)`.
 - [ ] `run.bat verify all` still passes for every earlier module.

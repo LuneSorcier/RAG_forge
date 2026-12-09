@@ -33,7 +33,7 @@ A raw, unverified bibliographic or web record returned by a Primary Open Source 
 _Avoid_: search hit, document, source item
 
 **Canonical Source Identity**:
-The normalized unique identifier (preferring DOI, then ISBN, then arXiv identifier, then a normalized URL and title fingerprint) used to merge duplicate candidates across providers and track resumable ingestion progress.
+The normalized unique identifier (preferring DOI, then ISBN, then arXiv identifier, then a normalized URL fingerprint excluding title, query string and fragment) used to merge duplicate candidates across providers and track resumable ingestion progress.
 _Avoid_: primary key, record ID, dedup hash
 
 **Acquisition Plan**:

@@ -58,7 +58,7 @@ The code is split into 18 small modules. Each module has its own folder, declare
 
 ## Proposed Architecture
 
-Build order equals module number. A module imports only lower-numbered modules that it declares. M01 checks every module and is imported by none.
+Build order equals module number. A module imports only lower-numbered modules that it declares. M01 checks every module and is imported by none. There are **18 code modules (`M01`–`M18`)** and **19 tickets**: tickets 01–18 build the 18 modules, and follow-up ticket 19 wires `M12` into `M15`.
 
 | ID | Module | Responsibility | Depends On | Ticket |
 |----|--------|----------------|------------|--------|
@@ -147,7 +147,7 @@ M16 CLI and M17 Web UI drive M15. M18 MCP reads M14 directly.
   - Files and SQLite (M02, M11, M14, M15, M18) use temporary folders and real SQLite, never mocks.
   - External services (M03, M06-M09, M12) use fake adapters, local loopback servers and committed recordings.
   - The Web UI (M17) is tested through its HTTP/SSE API against a loopback server, plus a 5-step manual checklist.
-- **Offline after provisioning.** `run.bat m04 fetch-model`, `run.bat m13 fetch-ocr-models` and `run.bat m12 install-browser` (or `run.bat provision` once M15 exists) download once into `.runtime/`. After that, every acceptance run needs no network.
+- **Offline after provisioning.** `run.bat m04 fetch-model`, `run.bat m13 fetch-ocr-models` and `run.bat m12 install-browser` download once into `.runtime/`. Once M16 exists, `run.bat provision` fetches the embedding and OCR models (and, after ticket 19 when extended access is configured, the automation browser). After that, every acceptance run needs no network.
 - **External judge.** Each ticket fixes its list of check sentences before coding. That list is committed as `tests/acceptance.golden.txt`, and the ticket records its SHA-256. `rag-forge-gate accept MNN` then:
   - fails if the golden file changed;
   - runs the module's self-test in a temporary folder that shares the real model cache;
@@ -184,10 +184,10 @@ M16 CLI and M17 Web UI drive M15. M18 MCP reads M14 directly.
 | R-18 | OCR on minimal Linux lacks the system library `libGL` | OCR fails | `doctor` reports it with the install command | M13, M15 |
 | R-19 | Root config files edited by many agents | Merge conflicts and silent rule drift | Per-file ignores and version pins are fixed by ticket 01; later changes need their own ticket; `LOCK_DRIFT` gate rule | M01 |
 | R-20 | Yoruba is not among XLM-R's 100 languages, which multilingual-e5-small (initialised from Multilingual-MiniLM) inherits, and other low-resource languages (Hausa, Amharic, Uzbek, Tagalog) have little training text | Weaker vector ranking and topic checks for those languages | Keyword search is unaffected. The topic check is skipped, and logged as `topic_check_skipped`, for languages in `build.topic_check_skip_languages` (default `["yo"]`). Ticket 04's first task records the model card's language list | M04, M15 |
-| R-21 | Harvest volume grows with languages (Mariana Deep: up to 33 languages × 3 queries × 14 providers) | Long harvest phase; rate limits | Depth-scaled language count; providers declare the languages they cover and skip the rest; per-host spacing; `max_candidates_per_provider_language` | M05, M06 |
+| R-21 | Harvest volume grows with languages (Mariana Deep: up to 33 languages × 3 queries × 13 harvest providers) | Long harvest phase; rate limits | Depth-scaled language count; providers declare the languages they cover and skip the rest; per-host spacing; `max_candidates_per_provider_language` | M05, M06 |
+| R-22 | English results crowd out other languages in ranking | Works that exist only in other languages miss the budget | `ranking.max_language_share` (0.5): no language fills more than half the primary slots while candidates in other languages pass the minimum score | M10 |
 | R-23 | `ddgs` depends on `primp`, an HTTP client that impersonates browser TLS and HTTP/2 fingerprints, which conflicts with the Out of Scope ban on fingerprint-evasion libraries | Policy conflict; possible terms-of-service exposure with the search engines it reads | **Decided by the owner on 2026-12-08:** `ddgs` is kept and enabled by default, as a named exception to the fingerprint-evasion ban that covers only M09's `ddgs` dependency. M12 still uses standard Playwright with no evasion tooling. The operator can remove `"ddgs"` from `providers.web.backends`. Ticket 09 confirms the dependency before pinning | owner, M09 |
 | R-24 | multilingual-e5 places even unrelated texts at cosine 0.7-1.0 | Fixed thresholds filter nothing, or reject good cross-language sources | M04 rescales cosines with a calibrated floor (`relevance`); ticket 04 calibrates `embeddings.cosine_floor` and ticket 15 calibrates `build.min_topic_similarity` on labelled multilingual pairs | M04, M10, M15 |
-| R-22 | English results crowd out other languages in ranking | Works that exist only in other languages miss the budget | `ranking.max_language_share` (0.5): no language fills more than half the primary slots while candidates in other languages pass the minimum score | M10 |
 
 ## Out of Scope
 
@@ -269,19 +269,19 @@ Module numbers are a strict build order: a module may import only lower-numbered
 10. **Acceptance and the external judge (owned by M01).**
     - **Command:** `run.bat verify MNN` runs `rag-forge-gate accept MNN`. `run.bat verify all` runs it for every built module in order, so the owner sees at once when a later change breaks an earlier module.
     - **Golden list:**
-      - Each ticket `.scratch/rag-forge/issues/NN-*.md` lists its check sentences and holds one line `Golden SHA-256: <64 hex>`.
-      - The coding agent commits the sentences, one per line in ticket order, as `modules/MNN_*/tests/acceptance.golden.txt`.
+      - Each ticket `.scratch/rag-forge/issues/NN-*.md` lists its check lines (`[PASS] <sentence>`) and holds one line `Golden SHA-256: <64 hex>`.
+      - The coding agent commits those exact `[PASS] <sentence>` lines, one per line in ticket order with LF line endings and a single trailing LF, as `modules/MNN_*/tests/acceptance.golden.txt`.
       - The hash is SHA-256 of the file's UTF-8 bytes with CRLF replaced by LF.
     - **Judge steps:**
       1. Refuse, before running anything, if the golden file's hash differs from the ticket. Print `[FAIL] The list of checks was changed after the ticket was written — expected <hash>, got <hash>`.
       2. Create a temporary root holding copies of `config/*.example.yaml`, renamed without `.example`, and of `config/selectors.yaml`, plus empty runtime folders. Also create `config/secrets.env`, containing `RAG_FORGE_LLM_API_KEY=sk-TEST-DUMMY-123`.
       3. Run `rag-forge-mNN self-test --root <tmp> --cache-root <real .runtime> --report <tmp>/report.json`. Set `PYTHONUTF8=1` and a 30-minute limit. Every 50 ms, count the files in `<tmp>/.staging`.
       4. Run `pytest -c <repo>/pyproject.toml --rootdir <repo> modules/MNN_*/tests`.
-      5. Build the check list. The self-test report is a JSON array of `{sentence, passed, expected, actual}` in golden order. The judge then appends its own checks:
+      5. Build the check list. The self-test report is a JSON array of `{sentence, passed, expected, actual}` in golden order (`sentence` is the check text without the `[PASS] ` prefix). The judge then appends its own checks:
          - **J1 (every module):** `[PASS] All automated tests of this module passed`.
          - **J2 (every module except M01):** `[PASS] The run log has entries from this module and does not contain the test key`.
          - **J3 (M11, M15 and M17 only):** `[PASS] The judge's own folder watcher saw at most 1 raw file, and 0 at the end`.
-      6. Print one line per check: `[PASS] <sentence>` or `[FAIL] <sentence> — expected <X>, got <Y>`. If the printed sentences differ from the golden list in text or order, also print `[FAIL] The printed checks differ from the golden list — expected "<golden line>", got "<printed line>"`.
+      6. Print one line per check: `[PASS] <sentence>` or `[FAIL] <sentence> — expected <X>, got <Y>`. Compare each check's `<sentence>` against the corresponding golden line with its leading `[PASS] ` stripped; if they differ in text or order, also print `[FAIL] The printed checks differ from the golden list — expected "<golden line>", got "<printed line>"`.
       7. Copy `<tmp>/app-runtime-logs/` into the real `app-runtime-logs/<YYYY-MM-DD>/` and print `RUNTIME LOG: <path>`. Delete `<tmp>`.
       8. Print the final line `MNN ACCEPTANCE: PASS (n/n checks)` or `MNN ACCEPTANCE: FAIL (k/n checks)`. Exit code 0 means PASS and 1 means FAIL. The owner reads only the final line.
     - **Negative checks.** Every golden list contains at least one planted fault with an expected refusal message. The counts in this plan include J1, J2 and J3.
@@ -315,7 +315,7 @@ Module numbers are a strict build order: a module may import only lower-numbered
 
       | Verb | Runs |
       |------|------|
-      | (no verb) | on the first launch, `rag-forge doctor --provision`; then `rag-forge-web`. Before M17 is built, it prints the available verbs |
+      | (no verb) | on the first launch, if M16 is built, `rag-forge doctor --provision`; then `rag-forge-web`. Before M17 is built, it prints the available verbs |
       | `verify MNN`, `verify all` | `rag-forge-gate accept MNN` / `rag-forge-gate accept --all` |
       | `gate` | `rag-forge-gate check` (every rule, every module) |
       | `gate <words>` | `rag-forge-gate <words>`, for example `gate check M05`, `gate tree-hash M05`, `gate new-module M05` |
@@ -437,23 +437,23 @@ The distribution name is the package name with `_` replaced by `-`. Every module
 
 ### Settings (file `config/runtime_config.yaml`, read through M02)
 
-Each section is owned by one module, which defines its Pydantic model and exports it from its `contracts` as `<Section>Settings` (for example `BriefSettings`, `HarvestSettings`). A module reads a section only through the owner's model, so only modules that declare the owner can read it. The file also has a top-level `schema_version` "2.0", checked by M02. A missing file, section or key uses the default shown here. A value that fails validation raises `ConfigInvalid`. A key ending in `_secret` holds the name of a line in `config/secrets.env`, never the secret itself.
+Each section is owned by one module, which defines its Pydantic model and exports it from its `contracts` using the model name listed below. A module reads a section only through the owner's model, so only modules that declare the owner can read it. The file also has a top-level `schema_version` "2.0", checked by M02. A missing file, section or key uses the default shown here. A value that fails validation raises `ConfigInvalid`. A key ending in `_secret` holds the name of a line in `config/secrets.env`, never the secret itself.
 
-| Section | Owner | Keys and defaults |
-|---|---|---|
-| `llm` | M03 | `base_url` "http://127.0.0.1:11434/v1", `model` "qwen2.5:14b", `api_key_secret` "RAG_FORGE_LLM_API_KEY", `timeout_seconds` 120, `max_attempts` 3 (counts the first try) |
-| `embeddings` | M04 | `model_id` "intfloat/multilingual-e5-small", `cosine_floor` 0.70 (calibrated by ticket 04) |
-| `brief` | M05 | `search_languages` (the 33 codes of `SUPPORTED_LANGUAGES`, in that order), `languages_per_profile` {quick 6, standard 12, deep 20, mariana_deep 33}, `default_prompt_language` "en" (used when the AI is off and the prompt is in Latin script) |
-| `harvest` | M06 | `contact_email` "" (empty: providers that need it are skipped as not configured), `request_timeout_seconds` 10, `per_host_min_interval_seconds` 1.0, `max_retries` 3, `retry_after_cap_seconds` 60, `max_candidates_per_provider_language` 10 |
-| `providers.scholarly` | M07 | `core_api_key_secret` "RAG_FORGE_CORE_API_KEY", `semantic_scholar_api_key_secret` "RAG_FORGE_SEMANTIC_SCHOLAR_API_KEY" (both values may be absent) |
-| `providers.community` | M09 | `reddit_client_id_secret` "RAG_FORGE_REDDIT_CLIENT_ID", `reddit_client_secret_secret` "RAG_FORGE_REDDIT_CLIENT_SECRET", `stack_exchange_key_secret` "RAG_FORGE_STACK_EXCHANGE_KEY", `stack_exchange_sites` ["stackoverflow", "datascience", "stats", "ai"], `wikipedia_enabled` true |
-| `providers.web` | M09 | `backends` ["tavily", "exa", "searxng", "ddgs"] (tried in this order; unconfigured ones are skipped, so without keys `ddgs` answers), `tavily_api_key_secret` "RAG_FORGE_TAVILY_API_KEY", `exa_api_key_secret` "RAG_FORGE_EXA_API_KEY", `searxng_url` "", `max_results_per_query` 10, `document_query_variants` true |
-| `ranking` | M10 | `shortlist_factor` 3, `llm_batch_size` 10, `min_semantic_score` 0.35, `max_language_share` 0.5 |
-| `staging` | M11 | `max_bytes` 1073741824, `timeout_seconds` 1800, `max_attempts` 3, `delete_retry_seconds` 2.0 |
-| `extraction` | M13 | `timeout_seconds` 900, `min_chars_per_page` 200, `ocr_min_page_chars` 20, `max_pages` 2000, `max_unpacked_bytes` 209715200, `max_chunk_tokens` 480, `chunk_overlap_tokens` 60, `ocr_default_script` "latin", `max_linked_documents` 20 |
-| `retrieval` | M14 | `candidates_per_arm` 50, `rrf_k` 60, `default_top_k` 8, `max_top_k` 50 |
-| `build` | M15 | `default_depth_profile` "standard", `default_execution_mode` "full_auto", `min_topic_similarity` 0.30 (on M04's relevance scale; calibrated by ticket 15), `topic_check_skip_languages` ["yo"] |
-| `web_ui` | M17 | `port` 8765, `port_attempts` 10, `auto_open_browser` true |
+| Section | Owner | Settings model | Keys and defaults |
+|---|---|---|---|
+| `llm` | M03 | `LlmSettings` | `base_url` "http://127.0.0.1:11434/v1", `model` "qwen2.5:14b", `api_key_secret` "RAG_FORGE_LLM_API_KEY", `timeout_seconds` 120, `max_attempts` 3 (counts the first try) |
+| `embeddings` | M04 | `EmbeddingsSettings` | `model_id` "intfloat/multilingual-e5-small", `cosine_floor` 0.70 (calibrated by ticket 04) |
+| `brief` | M05 | `BriefSettings` | `search_languages` (the 33 codes of `SUPPORTED_LANGUAGES`, in that order), `languages_per_profile` {quick 6, standard 12, deep 20, mariana_deep 33}, `default_prompt_language` "en" (used when the AI is off and the prompt is in Latin script) |
+| `harvest` | M06 | `HarvestSettings` | `contact_email` "" (empty: providers that need it are skipped as not configured), `request_timeout_seconds` 10, `per_host_min_interval_seconds` 1.0, `max_retries` 3, `retry_after_cap_seconds` 60, `max_candidates_per_provider_language` 10 |
+| `providers.scholarly` | M07 | `ScholarlyProviderSettings` | `core_api_key_secret` "RAG_FORGE_CORE_API_KEY", `semantic_scholar_api_key_secret` "RAG_FORGE_SEMANTIC_SCHOLAR_API_KEY" (both values may be absent) |
+| `providers.community` | M09 | `CommunityProviderSettings` | `reddit_client_id_secret` "RAG_FORGE_REDDIT_CLIENT_ID", `reddit_client_secret_secret` "RAG_FORGE_REDDIT_CLIENT_SECRET", `stack_exchange_key_secret` "RAG_FORGE_STACK_EXCHANGE_KEY", `stack_exchange_sites` ["stackoverflow", "datascience", "stats", "ai"], `wikipedia_enabled` true |
+| `providers.web` | M09 | `WebProviderSettings` | `backends` ["tavily", "exa", "searxng", "ddgs"] (tried in this order; unconfigured ones are skipped, so without keys `ddgs` answers), `tavily_api_key_secret` "RAG_FORGE_TAVILY_API_KEY", `exa_api_key_secret` "RAG_FORGE_EXA_API_KEY", `searxng_url` "", `max_results_per_query` 10, `document_query_variants` true |
+| `ranking` | M10 | `RankingSettings` | `shortlist_factor` 3, `llm_batch_size` 10, `min_semantic_score` 0.35, `max_language_share` 0.5 |
+| `staging` | M11 | `StagingSettings` | `max_bytes` 1073741824, `timeout_seconds` 1800, `max_attempts` 3, `delete_retry_seconds` 2.0 |
+| `extraction` | M13 | `ExtractionSettings` | `timeout_seconds` 900, `min_chars_per_page` 200, `ocr_min_page_chars` 20, `max_pages` 2000, `max_unpacked_bytes` 209715200, `max_chunk_tokens` 480, `chunk_overlap_tokens` 60, `ocr_default_script` "latin", `max_linked_documents` 20 |
+| `retrieval` | M14 | `RetrievalSettings` | `candidates_per_arm` 50, `rrf_k` 60, `default_top_k` 8, `max_top_k` 50 |
+| `build` | M15 | `BuildSettings` | `default_depth_profile` "standard", `default_execution_mode` "full_auto", `min_topic_similarity` 0.30 (on M04's relevance scale; calibrated by ticket 15), `topic_check_skip_languages` ["yo"] |
+| `web_ui` | M17 | `WebUiSettings` | `port` 8765, `port_attempts` 10, `auto_open_browser` true |
 
 `config/secrets.env` holds one `NAME=value` per line in UTF-8, with no comments. `config/secrets.example.env` lists every name with an empty value. M12 reads its YAML files (`extended_sources_config.yaml`, `selectors.yaml`, `selectors.local.yaml`) through `RuntimeContext.read_config_mapping` and the mirrors list through `RuntimeContext.read_config_text`.
 
@@ -466,7 +466,7 @@ RAG_forge/
 ├── .gitattributes                           (C) * text=auto eol=lf; *.bat text eol=crlf
 ├── .gitignore                               (M) drop .pyright_cache/; keep the rest
 ├── .python-version                          (C) 3.12
-├── GLOSSARY.md                              (M) Depth Profile, Reserve Source, Deferred Handoff, Search Language, Web Search Backend
+├── GLOSSARY.md                              (M) Depth Profile, Reserve Source, Topic Check, Deferred Handoff, Search Language, Web Search Backend
 ├── pyproject.toml                           (C) virtual workspace root, shared tool config
 ├── uv.lock                                  (C)
 ├── run.bat / run.sh / run.command           (C) M01 launchers
@@ -481,7 +481,7 @@ RAG_forge/
 │   ├── extended_sources_mirrors.txt         (G, optional, operator)
 │   └── selectors.local.yaml                 (G, optional, operator)
 ├── docs/adr/                                (M) 0001-0004 amended; (C) 0005
-├── .scratch/rag-forge/                      (M) spec.md; issues/01-19 replace 01-13; review/
+├── .scratch/rag-forge/                      (M) spec.md; module-table.md; issues/01-19 replace 01-13; review/
 ├── app-runtime-logs/<YYYY-MM-DD>/<run_id>.jsonl   (G)
 ├── .staging/                                (G) at most 1 raw file
 ├── .runtime/                                (G) uv, python, venv, cache, locks, models, ms-playwright, platform.txt
@@ -535,6 +535,8 @@ select = [
 
 [tool.ruff.lint.per-file-ignores]
 "modules/*/tests/**" = ["S101", "S105", "S106", "S603", "PLR2004", "PLR0913", "INP001"]
+"modules/*/src/*/selftest.py" = ["S105", "S106", "S603", "PLR2004"]
+"modules/*/src/*/selftest/**" = ["S105", "S106", "S603", "PLR2004"]
 "modules/M01_quality_gate_and_workspace_guard/src/m01_quality_gate/runner.py" = ["S603"]
 "modules/M12_extended_access_adapter/src/m12_extended_access/browser_install.py" = ["S603"]
 "modules/M06_harvest_core/src/m06_harvest_core/isolation.py" = ["BLE001"]
@@ -580,7 +582,7 @@ addopts = "--import-mode=importlib"
   - It commits `uv.lock`.
   - Changing a pin later needs its own ticket, because new Ruff and mypy releases change which checks run.
 - **`ruff` and the root config.**
-  - The named per-file ignores above are the only exceptions. Those file names are fixed by this plan.
+  - The named per-file ignores above are the only exceptions. Those file names are fixed by this plan. Each module places its `self-test` harness in `selftest.py` or a `selftest/` subpackage so test fixtures, dummy secrets and child-process checks stay isolated from production code.
   - Jitter uses `secrets.SystemRandom().uniform`, not `random`.
   - `EXE` is not selected, because a folder copied to FAT or exFAT media makes every file look executable.
 - **Single type checker: mypy.**
@@ -592,17 +594,18 @@ addopts = "--import-mode=importlib"
 | Library | Used by | Purpose |
 |---|---|---|
 | ruff, mypy, pytest | dev | gate |
+| pydantic | M01-M18 | typed contracts and settings models (every module importing it declares `"pydantic"` in its own `pyproject.toml`) |
 | pathspec (`GitIgnoreSpec`), tomlkit, ruamel.yaml | M01 (runtime) | file discovery, config comment scan |
-| pydantic, ruamel.yaml, anyascii | M02 | models, YAML settings, transliteration for slugs |
+| ruamel.yaml, anyascii | M02 | YAML settings, transliteration for slugs |
 | openai | M03 | OpenAI-compatible client |
 | fastembed, tokenizers | M04 | embeddings, token counts |
-| httpx | M06, M11 | HTTP |
+| httpx | M06, M11, M13 | HTTP (harvest, bounded downloads, OCR model downloads) |
 | ddgs | M09 | keyless web search |
 | filelock | M11 | build lock |
 | playwright | M12 | browser automation |
 | pypdfium2, selectolax, markdownify, trafilatura, rapidocr (3.x), onnxruntime | M13 | PDF, HTML/EPUB, Markdown, web main content, OCR |
 | sqlite-vec | M14 | vector search |
-| fastapi, uvicorn, sse-starlette | M17 | web UI, SSE |
+| fastapi, uvicorn, sse-starlette, anyio | M17 | web UI, SSE, worker-thread queue draining |
 | mcp | M18 | stdio MCP server |
 | hatchling | every module (build backend) | packaging |
 
@@ -644,11 +647,11 @@ A **logic file** is any file ending in `.py`, `.pyi`, `.bat`, `.cmd`, `.ps1`, `.
 | `NO_PY_COMMENT` | any `tokenize.COMMENT` token in `.py` or `.pyi` (this covers `# noqa`, `# type: ignore`, `# pragma` and shebangs) |
 | `NO_PY_STRING_STATEMENT` | any expression statement whose value is a `str` or `bytes` constant or an f-string (docstrings and disguised prose), and any string constant assigned to `_` |
 | `NO_CONFIG_COMMENT` | `.yaml`/`.yml`: any comment that ruamel.yaml attaches in round-trip mode (`.ca.comment`, `.ca.items`, `.ca.end` on every node). `.toml`: any tomlkit `Comment` item or non-empty `Trivia.comment`. `.env`: a line starting with `#` |
-| `NO_SCRIPT_COMMENT` | `.bat`: `REM`, `@REM` or `::` at the start of a line (after optional spaces) or after `&`, `&&` or `\|\|`. `.sh` and `.command`: `#` at the start of a word outside quotes, except a line-1 `#!/usr/bin/env bash` (`$#`, `${#x}` and `${x#y}` are not comments) |
+| `NO_SCRIPT_COMMENT` | `.bat` and `.cmd`: `REM`, `@REM` or `::` at the start of a line (after optional spaces) or after `&`, `&&` or `\|\|`. `.ps1`: `#` outside quotes or `<# ... #>` block comments. `.sh` and `.command`: `#` at the start of a word outside quotes, except a line-1 `#!/usr/bin/env bash` (`$#`, `${#x}` and `${x#y}` are not comments) |
 | `NO_WEB_ASSET_COMMENT` | `<!--` in `.html`; `/*` in `.css`; `//` or `/*` comment tokens in `.js`, found by a lexer that skips strings, template literals and regex literals |
 | `MODULE_LAYOUT` | a folder under `modules/` not matching `^M\d{2}_[a-z0-9_]+$`; a missing `pyproject.toml`, `src/mNN_*/__init__.py`, `py.typed`, `contracts.py`, `api.py`, `tests/acceptance.golden.txt` or `agent-logs/` entry; a non-empty `__init__.py`; a package number different from the folder number; a logic file outside `modules/` other than `run.bat`, `run.sh` and `run.command`; a launcher over 40 lines |
 | `IMPORT_CONTRACT` | an import that is undeclared, points to an equal-or-higher-numbered workspace module (own package excepted), targets a private submodule, or uses a banned dynamic-import call; a `contracts.py` importing anything other than the standard library, `pydantic` and other modules' `contracts`. Import names map to distributions through `importlib.metadata.packages_distributions()`; the standard library is `sys.stdlib_module_names` |
-| `NO_SHARED_MUTABLE_STATE` | `global` or `nonlocal`; `model_config` anywhere; a module-level or class-level assignment whose value is not one of: a literal int, float, str, bytes, bool or None; a tuple or frozenset display of those; `MappingProxyType(...)`, `re.compile(...)`, `NewType(...)` or `frozenset(...)` calls; `__all__` as a tuple; a Pydantic `Field(...)` default inside a model class. Imports, `def`, `class` and PEP 695 `type` statements and type parameters are always allowed. Generics and aliases must use PEP 695 syntax. A runtime folder name (`.staging`, `knowledge-bases`, `app-runtime-logs`, `agent-logs`, `.runtime`) written as a string literal outside M01 and M02 also fails |
+| `NO_SHARED_MUTABLE_STATE` | `global` or `nonlocal`; `model_config` anywhere; a module-level or class-level assignment whose value is not one of: a literal int, float, str, bytes, bool or None; a tuple or frozenset display of those; `MappingProxyType(...)`, `re.compile(...)`, `NewType(...)` or `frozenset(...)` calls; `__all__` as a tuple; a Pydantic `Field(...)` default (including `Field(default=...)` referencing an imported constant and `Field(default_factory=...)`) inside a model class. Imports, `def`, `class` and PEP 695 `type` statements and type parameters are always allowed. Generics and aliases must use PEP 695 syntax. A runtime folder name (`.staging`, `knowledge-bases`, `app-runtime-logs`, `agent-logs`, `.runtime`) written as an exact string literal or as a path prefix (for example `".runtime/"`) outside M01, M02, `tests/` and `selftest` modules also fails |
 | `READABILITY_LIMITS` | a file over 300 lines; a function over 40 lines; a function, class or module constant name shorter than 3 characters (`_` and PEP 695 type parameters excepted) |
 | `AGENT_LOG_CURRENT` | no agent-log entry, a missing heading, a string matching `SECRET_PATTERNS`, or a `Source Tree Hash` that differs from the module's current tree hash |
 | `RUFF_ERROR` | `ruff check` fails |
@@ -662,12 +665,12 @@ A **logic file** is any file ending in `.py`, `.pyi`, `.bat`, `.cmd`, `.ps1`, `.
 
 ### Deliverable 3 — Module Specifications (M01-M18)
 
-Every module section follows the same order: Responsibility, Depends On, Input Contract, Output Contract, Rules, Acceptance. The Output Contract always starts with the entry functions in `api`.
+Every module section follows the same order: Responsibility, Depends On, Input Contract, Output Contract, Rules, Acceptance. The Output Contract always starts with the entry functions in `api`. Every module that defines Pydantic models also declares `"pydantic"` in its own `pyproject.toml` (as in Template 2B); `Depends On` below lists workspace dependencies and each module's additional runtime libraries.
 
 #### M01 — Quality Gate and Workspace Guard (`modules/M01_quality_gate_and_workspace_guard/`, package `m01_quality_gate`)
 
 - **Responsibility:** Bootstraps the portable runtime through the launchers, dispatches launcher verbs, scaffolds new modules, enforces every rule in Deliverable 2C, judges acceptance, and makes clean copies.
-- **Depends On:** none (runtime libraries: pathspec, tomlkit, ruamel.yaml).
+- **Depends On:** none (runtime libraries: pydantic, pathspec, tomlkit, ruamel.yaml).
 - **Input Contract:** `GateRequest(repo_root: Path, module_ids: tuple[str, ...])` (empty means all); `AcceptRequest(repo_root: Path, module_ids: tuple[str, ...])`; `NewModuleRequest(repo_root: Path, module_id: str, slug: str)`.
 - **Output Contract:**
   - **Entry functions:** `api.main()` serves both `rag-forge-gate` and `rag-forge-m01`.
@@ -781,9 +784,10 @@ Every module section follows the same order: Responsibility, Depends On, Input C
   - settings section `llm`
 - **Output Contract:**
   - **Entry function:** `api.build_gateway(context) -> LlmGateway`.
-  - **Protocol:** `LlmGateway` with `complete[T: BaseModel](request, response_model: type[T]) -> CompletionResult[T]`.
+  - **Protocol:** `LlmGateway` with `complete[T: BaseModel](request, response_model: type[T]) -> CompletionResult[T]` and `ping() -> bool`.
   - **Result:** `CompletionResult[T: BaseModel](value: T, model: str, attempts_used: int)`.
   - **Adapters:** `OpenAiCompatibleGateway` and `FakeLlmGateway(answers: tuple[str, ...])`.
+  - **Commands:** `rag-forge-m03 ping` (opt-in live reachability check; prints `PASS` or `DEGRADED`) and `self-test`.
   - **Settings model:** `LlmSettings`.
   - **Errors:** `LlmUnavailable` and `LlmInvalidOutput`.
 - **Rules:**
@@ -791,6 +795,7 @@ Every module section follows the same order: Responsibility, Depends On, Input C
   2. The reply is parsed with `model_validate_json` after removing a surrounding code fence.
   3. Each failure (bad JSON or failed validation) counts one attempt, up to `llm.max_attempts`.
   4. The API key comes from `context.secret(llm.api_key_secret)`. A missing key is allowed, for Ollama.
+  5. `ping()` checks reachability of `llm.base_url` (models list) with a short timeout (at most 5 seconds), returning `True` on a 2xx answer and `False` on connection, timeout or auth failure, without logging the API key.
 - **Acceptance:**
   - **Command:** `run.bat verify M03`. It uses a local fake OpenAI-compatible server, with no internet.
   - **Checks (7):**
@@ -818,6 +823,7 @@ Every module section follows the same order: Responsibility, Depends On, Input C
     - `FastEmbedEngine`
     - `FakeEmbeddingEngine`: each lower-cased word is hashed into one of 384 buckets and the vector is L2-normalised, so cosine similarity measures word overlap
   - **Commands:** `rag-forge-m04 fetch-model` and `self-test`.
+  - **Settings model:** `EmbeddingsSettings`.
   - **Error:** `EmbeddingModelUnavailable(model_id)`.
 - **Rules:**
   - **Model registration:**
@@ -898,7 +904,7 @@ Every module section follows the same order: Responsibility, Depends On, Input C
   - **Entry functions:**
     - `api.build_http_client(context, mode: FixtureMode) -> PoliteHttpClient`
     - `api.run_harvest(context, query, providers, http) -> HarvestBatch`
-  - **HTTP client:** `PoliteHttpClient` with `get_json(url: str, params: Mapping[str, str], headers: Mapping[str, str]?) -> JsonValue`, `get_text(...) -> str` and `post_json(url: str, body: Mapping[str, JsonValue], headers: Mapping[str, str]?) -> JsonValue`.
+  - **HTTP client:** `PoliteHttpClient` with `get_json(url: str, params: Mapping[str, str], headers: Mapping[str, str]?, secret_params: Mapping[str, str]? = None) -> JsonValue`, `get_text(url: str, params: Mapping[str, str], headers: Mapping[str, str]?, secret_params: Mapping[str, str]? = None) -> str`, `post_json(url: str, body: Mapping[str, JsonValue], headers: Mapping[str, str]?) -> JsonValue`, and `post_form(url: str, form: Mapping[str, str], headers: Mapping[str, str]?) -> JsonValue`.
   - **Provider seam:**
     - `HarvestProvider` Protocol: `@property name`, `@property source_kinds -> tuple[SourceKind, ...]`, `@property priority_rank -> int`, `@property supported_languages -> frozenset[LanguageCode] | None` (`None` means every language), `search(query, http) -> tuple[DiscoveredCandidate, ...]`
     - `OpenAccessLocator` Protocol: `locate(doi: str, http) -> tuple[str, ...]`
@@ -917,7 +923,7 @@ Every module section follows the same order: Responsibility, Depends On, Input C
   - **Languages.** `run_harvest` passes a provider only the `LanguageQueries` of languages in its `supported_languages`. A provider applies its API's language filter where one exists and sets each candidate's `language` from the API's record, else from the query's language. It returns at most `max_candidates_per_provider_language` candidates per language, taken round-robin across that language's queries in list order. A record language outside `SUPPORTED_LANGUAGES` gives `language = None`; a missing record language gives the query's language with `language_from_record = false`.
   - **Fixtures.**
     - **Location:** `<module>/tests/fixtures/<provider>/<first 16 hex of sha256("<METHOD>\n<url>\n" + canonical JSON of the sorted params or of the POST body)>.json`.
-    - **Content:** each file holds the response status, headers and body. Request headers are never stored. API keys travel only in request headers, never in a URL, a parameter or a body.
+    - **Content:** each file holds the response status, headers and body. Request headers are never stored. API keys travel in request headers whenever the API supports it; for APIs that accept a key only as a query parameter (such as Stack Exchange), callers pass it via `secret_params`, which is sent on the live wire but excluded from fixture hash keys, recordings, error messages and logs.
     - **Modes:** in `replay` mode, a missing fixture raises `ProviderResponseInvalid`.
   - **Priority ranks:**
 
@@ -943,7 +949,7 @@ Every module section follows the same order: Responsibility, Depends On, Input C
   |---|---|---|---|
   | OpenAlex | academic | all | `language:<code>` for the codes OpenAlex emits (ticket 07 lists them with `group_by=language`); no filter otherwise |
   | Crossref, Semantic Scholar, CORE, DOAJ | academic | all | none |
-  | PubMed | the English academic queries, once per chosen language | all | `<English language name>[la]` from a fixed table in M07 (for example `japanese[la]`); none for English |
+  | PubMed | the English academic queries, once per chosen language (or the prompt language's academic queries when `HarvestQuery` has no English query set) | all | `<English language name>[la]` from a fixed table in M07 (for example `japanese[la]`); none for English |
   | arXiv | academic | en | none |
   | Open Library | book | all | `language:<MARC 21 code>` |
   | Internet Archive | book | all | `language:(<MARC 21 code> OR <English language name>)` |
@@ -977,10 +983,11 @@ Every module section follows the same order: Responsibility, Depends On, Input C
     - `api.scholarly_providers(context) -> tuple[HarvestProvider, ...]`
     - `api.unpaywall_locator(context) -> OpenAccessLocator`
   - **Commands:** `rag-forge-m07 record-fixtures` (a maintainer step that needs internet and keys) and `self-test`.
+  - **Settings model:** `ScholarlyProviderSettings`.
 - **Rules:**
   - **Configuration.** Unpaywall and the OpenAlex polite pool need `harvest.contact_email`. CORE needs its key. Each one is skipped as not configured without it.
   - **Untrusted text.** Abstracts and snippets are stored as plain text and never sent to the LLM as instructions (M10 fences them).
-  - **Languages.** As in M06's provider-language table. M07 holds the fixed table from the 33 codes to PubMed's English language names, and ticket 07's first task records the language codes OpenAlex actually emits.
+  - **Languages.** As in M06's provider-language table. M07 holds the fixed table from the 33 codes to PubMed's English language names (falling back to the prompt language's academic queries if `HarvestQuery` has no English query set), and ticket 07's first task records the language codes OpenAlex actually emits.
 - **Acceptance:**
   - **Command:** `run.bat verify M07`. It replays committed recordings.
   - **Checks (12):**
@@ -1034,9 +1041,10 @@ Every module section follows the same order: Responsibility, Depends On, Input C
     - adapters `TavilyBackend`, `ExaBackend`, `SearxngBackend`, `DdgsBackend` and `FakeWebSearchBackend`
     - error `BackendQuotaExhausted(backend_name)`
   - **Commands:** `rag-forge-m09 record-fixtures` and `self-test`.
+  - **Settings models:** `CommunityProviderSettings` and `WebProviderSettings`.
 - **Rules:**
-  - **Stack Exchange** searches each site in `stack_exchange_sites`. When Portuguese, Russian, Spanish or Japanese is chosen, it also searches `pt.stackoverflow`, `ru.stackoverflow`, `es.stackoverflow` or `ja.stackoverflow` with that language's queries. Source kind `web_community`. It sends the key named by `stack_exchange_key_secret` when one is set (the API allows 300 requests a day per address without a key and 10,000 with one), honours the API's `backoff` field, and stops for the run when `quota_remaining` reaches 0.
-  - **Reddit** uses the OAuth app credentials. Source kind `web_community`.
+  - **Stack Exchange** searches each site in `stack_exchange_sites`. When Portuguese, Russian, Spanish or Japanese is chosen, it also searches `pt.stackoverflow`, `ru.stackoverflow`, `es.stackoverflow` or `ja.stackoverflow` with that language's queries. Source kind `web_community`. It sends the key named by `stack_exchange_key_secret` via `PoliteHttpClient`'s `secret_params` (`key`) when one is set so it never enters recordings or logs (the API allows 300 requests a day per address without a key and 10,000 with one), honours the API's `backoff` field, and stops for the run when `quota_remaining` reaches 0.
+  - **Reddit** obtains an OAuth2 bearer token via `PoliteHttpClient.post_form` (`grant_type=client_credentials` with HTTP Basic auth from `reddit_client_id_secret` and `reddit_client_secret_secret`). Source kind `web_community`.
   - **Wikipedia** (when `wikipedia_enabled`):
     - For each chosen language, it calls the MediaWiki search API of that language's edition (`<code>.wikipedia.org`).
     - Each hit's `landing_url` is `https://<code>.wikipedia.org/wiki/<title>`, and its download link is the page's HTML from the edition's REST API (`/api/rest_v1/page/html/<title>`), with spaces in the title written as `_` and the title percent-encoded (`/` as `%2F`). Source kind `web_page`, licence `CC BY-SA 4.0`.
@@ -1078,17 +1086,18 @@ Every module section follows the same order: Responsibility, Depends On, Input C
 
   It writes no files.
 - **Depends On:** M02, M03, M04, M05, M06.
-- **Input Contract:** `AcquisitionPlanRequest(brief: SemanticResearchBrief, harvest_batch: HarvestBatch, excluded_canonical_ids: tuple[CanonicalSourceId, ...])`; an injected `LlmGateway`, `EmbeddingEngine`, `OpenAccessLocator` and `PoliteHttpClient`; settings section `ranking`.
+- **Input Contract:** `AcquisitionPlanRequest(brief: SemanticResearchBrief, harvest_batch: HarvestBatch, excluded_canonical_ids: tuple[CanonicalSourceId, ...])`; frozen dataclass `PlannerAdapters(llm: LlmGateway, engine: EmbeddingEngine, locator: OpenAccessLocator, http: PoliteHttpClient)`; settings section `ranking`.
 - **Output Contract:**
   - **Entry functions:**
-    - `api.build_plan(context, request, llm, engine, locator, http) -> AcquisitionPlan`
+    - `api.build_plan(context, request, adapters: PlannerAdapters) -> AcquisitionPlan`
     - `api.apply_operator_selection(plan, included_ids: tuple[CanonicalSourceId, ...]) -> AcquisitionPlan`
     - `api.plan_to_json(plan) -> str`
     - `api.plan_from_json(text) -> AcquisitionPlan`
   - **Plan models:**
     - `DownloadLink(url, channel: Literal["open_link", "open_access_locator"])`
     - `PlannedSourceItem(canonical_id, rank: int, role: Literal["primary", "reserve"], included: bool, source_kind, title, authors, publication_year: int?, doi?, isbn?, arxiv_id?, license_label?, download_links: tuple[DownloadLink, ...], discovered_by_providers, language: LanguageCode?, language_from_record: bool, cosine_score: float, llm_score: float?, semantic_score: float, relevance_rationale)`
-    - `AcquisitionPlan(plan_version: int, topic_slug, source_budget: int, reserve_budget: int, deduplicated_removed_count: int, ranking_mode: Literal["embedding_plus_llm", "embedding_only"], items: tuple[PlannedSourceItem, ...])`
+    - `AcquisitionPlan(plan_version: int, topic_slug, canonical_title, core_themes, source_budget: int, reserve_budget: int, deduplicated_removed_count: int, ranking_mode: Literal["embedding_plus_llm", "embedding_only"], items: tuple[PlannedSourceItem, ...])` (`canonical_title` and `core_themes` are copied from `request.brief` so Topic Check works after pause or resume)
+  - **Settings model:** `RankingSettings`.
   - **LLM answer model:** `ScoreBatch(scores: tuple[CandidateScore, ...])`, where `CandidateScore(number: int, score: float, rationale)` and `number` is the candidate's 1-based position in the batch. One call per batch, in shortlist order.
 - **Rules:**
   - **Ranking:**
@@ -1146,6 +1155,7 @@ Every module section follows the same order: Responsibility, Depends On, Input C
     - `ExtendedAccessPort` Protocol: `find(target: AcquisitionTarget) -> ExtendedFetchResult`
     - `ExtendedFetchResult(status: Literal["resolved_url", "handoff_deferred", "unavailable", "skipped_unconfigured", "error"], resolved_url?, cookies: tuple[SessionCookie, ...], request_headers: tuple[tuple[str, str], ...], detail)`, where `SessionCookie(name, value: SecretStr, domain, path)` and `request_headers` holds only `User-Agent` and `Referer`
     - `NoExtendedAccess` adapter
+  - **Settings model:** `StagingSettings`.
   - **Errors:** `BuildFolderBusy` ("Another build is using this app folder") and `StagingDeleteFailed(path)` ("Cannot delete the raw file <path>; close any program using it").
 - **Rules:**
   - **Build lock.** The lock is `filelock.FileLock(paths.locks_dir/"build.lock", timeout=0)`, held for the whole guard. The OS releases it when the process dies.
@@ -1241,18 +1251,20 @@ Every module section follows the same order: Responsibility, Depends On, Input C
 #### M13 — Content Extractor, OCR and Chunker (`modules/M13_content_extractor_ocr_and_chunker/`, package `m13_content_extractor`)
 
 - **Responsibility:** Issues the Integrity Verdict and turns PDF, EPUB, HTML (the main content, for web pages), Markdown and text into heading-structured Markdown, with an OCR model chosen by writing system. It lists the document files a web page links to. Parsing and OCR run in a child process that is killed at the deadline. The parent then cuts heading-aware chunks with an injected token counter.
-- **Depends On:** M02 (runtime libraries: pypdfium2, selectolax, markdownify, trafilatura, rapidocr, onnxruntime).
+- **Depends On:** M02 (runtime libraries: pypdfium2, selectolax, markdownify, trafilatura, rapidocr, onnxruntime, httpx).
 - **Input Contract:** `ExtractionRequest(canonical_id, file_path: Path, declared_content_type?, source_title, source_kind: SourceKind, source_url?, language_hint: LanguageCode?, hint_from_record: bool)`; an injected `token_counter: Callable[[str], int]`; settings section `extraction`.
 - **Output Contract:**
   - **Entry functions:**
     - `api.extract(context, request, token_counter) -> ExtractionOutcome`
     - `api.fetch_ocr_models(context, scripts: frozenset[ScriptName]) -> OcrModelReport`
     - `api.ocr_model_status(context, scripts: frozenset[ScriptName]) -> OcrModelReport`: read-only, never downloads
+    - `api.check_ocr_runtime() -> OcrRuntimeStatus(ok: bool, detail?)`: read-only probe verifying the OCR engine and system libraries (such as `libGL` on Linux) can load
     - `OcrModelReport(installed: tuple[ScriptName, ...], not_installed: tuple[ScriptName, ...], unavailable: tuple[ScriptName, ...])`, where `unavailable` means no model exists for that system
   - **Verdict:** `IntegrityVerdict(passed: bool, verdict_code: Literal["VALID_EMBEDDED_TEXT", "VALID_OCR_TEXT", "REJECTED_CORRUPT_FILE", "REJECTED_HTML_ERROR_PAGE", "REJECTED_EMPTY_OR_STUB", "REJECTED_TOO_LARGE", "REJECTED_EXTRACTION_TIMEOUT"], detected_format: Literal["pdf", "epub", "html", "markdown", "text", "unknown"], page_count: int, ocr_page_count: int, extracted_char_count: int, detail?)`.
   - **Chunks:** `ExtractedChunk(chunk_id, canonical_id, chunk_index: int, heading_path, page_start: int?, page_end: int?, token_count: int, markdown_text)`.
   - **Outcome:** `ExtractionOutcome(canonical_id, verdict, full_markdown?, chunks: tuple[ExtractedChunk, ...], linked_documents)`.
   - **Commands:** `rag-forge-m13 fetch-ocr-models [script ...]` (with no argument it fetches every writing system that has a model) and `self-test`.
+  - **Settings model:** `ExtractionSettings`.
 - **Rules:**
   - **Child process.** It is started with `multiprocessing.get_context("spawn")` on every OS. It returns only plain data (Markdown, page spans, counts). Only the parent logs and chunks.
   - **Verdict, in this order:**
@@ -1310,10 +1322,10 @@ Every module section follows the same order: Responsibility, Depends On, Input C
   - **Retrieval.** It serves Hybrid Retrieval.
 - **Depends On:** M02, M04 (runtime library: sqlite-vec).
 - **Input Contract:**
-  - **Open request:** `PackOpenRequest(topic_slug, canonical_title, brief_hash)`.
+  - **Open request:** `PackOpenRequest(topic_slug, canonical_title, brief_hash, execution_mode: ExecutionMode = "full_auto")` (persists `execution_mode` in `pack_meta` so `resume` knows the pack's mode).
   - **Records:**
     - `SourceCommitRecord(canonical_id, title, authors, publication_year: int?, doi?, isbn?, arxiv_id?, license_label?, source_kind, acquisition_channel, resolved_url, sha256_hex, byte_size: int, verdict_code, language: LanguageCode?, linked_documents, full_markdown, chunks: tuple[ChunkInput, ...])`, where `ChunkInput(chunk_index: int, heading_path, page_start: int?, page_end: int?, text)`
-    - `SourceOutcomeRecord(canonical_id, title, authors, source_kind, outcome: Literal["rejected", "skipped_unavailable", "deferred_human", "failed"], reason_code, detail, acquisition_channel?, resolved_url?, sha256_hex?, byte_size: int?, verdict_code?)`
+    - `SourceOutcomeRecord(canonical_id, title, authors, source_kind, outcome: Literal["rejected", "skipped_unavailable", "deferred_human", "failed"], reason_code, detail, publication_year: int? = None, doi? = None, isbn? = None, arxiv_id? = None, license_label? = None, language: LanguageCode? = None, acquisition_channel? = None, resolved_url? = None, sha256_hex? = None, byte_size: int? = None, verdict_code? = None)`
   - **Query:** `HybridQueryRequest(query_text, top_k: int?)` (`None` means `default_top_k`; larger values are capped at `max_top_k`).
   - **Settings:** section `retrieval`.
 - **Output Contract:**
@@ -1324,6 +1336,7 @@ Every module section follows the same order: Responsibility, Depends On, Input C
     - `api.open_pack_reader(context, topic_slug, engine_factory: Callable[[str, int], EmbeddingEngine | None]) -> PackReader`
     - `api.default_engine_factory(context)`: wraps M04 `build_engine`
     - `api.list_packs(context) -> tuple[PackSummary, ...]`
+    - `api.check_sqlite_capabilities() -> SqliteCapabilities(fts5_available: bool, vec_available: bool, detail?)`: read-only probe over an in-memory SQLite connection using `connection.py`
     - `api.write_sample_pack(context, topic_slug)`: 3 committed sources and 1 rejected, built with M04's fake engine, for the M14, M15 and M18 self-tests
   - **`PackWriter`:**
     - `committed_ids() -> frozenset[CanonicalSourceId]`
@@ -1339,12 +1352,13 @@ Every module section follows the same order: Responsibility, Depends On, Input C
     - `get_manifest() -> ProvenanceManifest`
     - `summary() -> PackSummary`
   - **Summaries:**
-    - `PackSummary(topic_slug, canonical_title, source_count: int, chunk_count: int, embedding_model, sealed: bool)`
+    - `PackSummary(topic_slug, canonical_title, source_count: int, chunk_count: int, embedding_model, execution_mode: ExecutionMode, sealed: bool)`
     - `SourceSummary(canonical_id, title, outcome, chunk_count: int)`
     - `OutcomeSummary(canonical_id, outcome)`
   - **Search results:**
     - `HybridSearchHit(chunk_id, canonical_id, source_title, heading_path, page_start: int?, score: float, keyword_rank: int?, semantic_rank: int?, snippet)`
     - `HybridQueryResponse(topic_slug, embedding_model, retrieval_mode: Literal["hybrid", "keyword_only"], hits: tuple[HybridSearchHit, ...])`
+  - **Settings model:** `RetrievalSettings`.
   - **Errors:** `PackStoreUnavailable` and `PackDeleteRefused`.
 - **Rules:**
   - **Schema** (`pack_format_version` "1"):
@@ -1367,7 +1381,7 @@ Every module section follows the same order: Responsibility, Depends On, Input C
     - **Keyword-only mode.** `retrieval_mode` is `keyword_only` when the factory returns `None` for the pack's recorded model, when the dimensions differ, or when sqlite-vec does not load.
   - **Writer refusal.** A writer that cannot load sqlite-vec raises `PackStoreUnavailable("vector search is not available on this computer")`.
 - **Acceptance:**
-  - **Command:** `run.bat verify M14`. Checks 13 and 14 use a separate test-only pack built in M14's `tests/`, so the shared sample pack keeps 3 saved sources and 27 text pieces.
+  - **Command:** `run.bat verify M14`. Checks 13 and 14 use a separate test-only pack built inside M14's self-test (in the temporary acceptance folder), so the shared sample pack keeps 3 saved sources and 27 text pieces.
   - **Checks (16):**
     1. `[PASS] This computer's database engine supports keyword search and meaning-based search`
     2. `[PASS] 3 sample sources saved: 3 Markdown files and 27 text pieces; the manifest lists 3 saved and 1 rejected`
@@ -1402,10 +1416,11 @@ Every module section follows the same order: Responsibility, Depends On, Input C
 - **Input Contract:**
   - **`PipelineCommand`,** a union discriminated by `kind`:
     - `BuildCommand(prompt, depth_profile: DepthProfileName?, execution_mode: ExecutionMode?, search_languages: tuple[LanguageCode, ...]?, demo: Literal["none", "standard", "handoff"] = "none")`
-    - `ResumeCommand(topic_slug)`
+    - `ResumeCommand(topic_slug, execution_mode: ExecutionMode? = None)` (`None` reuses the pack's stored `execution_mode`; passing `"review_plan"` resumes a Full-Auto pack in Review-Plan Mode and retries `deferred_human` sources)
     - `ConfirmPlanCommand(topic_slug, excluded_numbers: tuple[int, ...])`
     - `QueryCommand(topic_slug, query_text, top_k: int?)`
     - `InspectCommand(topic_slug)`
+    - `ListPacksCommand()`
     - `DoctorCommand(provision: bool)`
     - `BuildDefaultsCommand()`
     - `ConfigureLlmCommand(preset: Literal["ollama_local", "openai", "gemini", "openrouter", "custom"], base_url?, model?, api_key: SecretStr?)`
@@ -1424,19 +1439,24 @@ Every module section follows the same order: Responsibility, Depends On, Input C
     - `HandoffDeferred(title)`
     - `WarningRaised(message)`: shown by M16 and M17, for example an extended endpoint's health warning (ticket 19)
     - `RunFinished(summary: BuildSummary)`
-  - **Review view:** `ReviewPlanView(topic_slug, items: tuple[ReviewItem, ...])`, where `ReviewItem(number: int, title, role, included: bool, semantic_score: float)`.
+  - **Views:**
+    - `ReviewPlanView(topic_slug, items: tuple[ReviewItem, ...])`, where `ReviewItem(number: int, title, role, included: bool, semantic_score: float)`
+    - `PackSummaryView(topic_slug, canonical_title, source_count: int, chunk_count: int, embedding_model, execution_mode: ExecutionMode, sealed: bool)`
+    - `SourceView(canonical_id, title, outcome, chunk_count: int)`
   - **`PipelineResult`,** one of:
     - `BuildSummary(run_id, job_id, topic_slug, status: Literal["completed", "paused_for_review", "partial_with_errors", "cancelled", "failed"], knowledge_pack_relpath, sources_planned, sources_committed, sources_rejected, sources_skipped_unavailable, sources_deferred_human, sources_failed, sources_skipped_already_committed, failure_message?, runtime_log_relpath)` (counts are `int`)
     - `QueryResult(topic_slug, retrieval_mode, hits: tuple[QueryHit(number: int, title, heading_path, page_start: int?, score: float, snippet), ...])`
     - `InspectResult(summary: PackSummaryView, sources: tuple[SourceView, ...])`
+    - `ListPacksResult(packs: tuple[PackSummaryView, ...])`
     - `DoctorReport(checks: tuple[DoctorCheck(name: Literal["python_runtime", "sqlite_fulltext", "sqlite_vector", "embedding_model", "ocr_models", "ai_service", "staging_empty"], ok: bool, detail), ...])`
     - `SetupResult(saved: bool, ai_service_reachable: bool)`
     - `BuildDefaults(search_languages: tuple[LanguageCode, ...], depth_profile: DepthProfileName, execution_mode: ExecutionMode)`, read from M05's `BriefSettings` and M15's `build` section
+  - **Settings model:** `BuildSettings`.
 - **Rules:**
   - **Per-source sequence:**
     1. Enter `StagingGuard.acquire(target)`.
     2. M13 extracts the leased file, using `engine.count_tokens`.
-    3. Topic check: embed the brief's canonical title plus core themes (query) and the first 3 chunks (passage). If `engine.relevance` of the cosine between the query vector and the mean passage vector is below `min_topic_similarity`, the source is rejected with `REJECTED_OFF_TOPIC`. For a source whose `PlannedSourceItem.language` is in `topic_check_skip_languages`, the check is skipped and logged as `topic_check_skipped`. Ticket 15's first task measures the relevance of the fixture pairs of checks 6 and 7 with the real model, records them in its agent log, and sets the `min_topic_similarity` default midway between the off-topic value and the lowest on-topic value.
+    3. Topic check: embed the plan's `canonical_title` plus `core_themes` (query, persisted in `AcquisitionPlan` so it works identically after pause or resume) and the first 3 chunks (passage). If `engine.relevance` of the cosine between the query vector and the mean passage vector is below `min_topic_similarity`, the source is rejected with `REJECTED_OFF_TOPIC`. For a source whose `PlannedSourceItem.language` is in `topic_check_skip_languages`, the check is skipped and logged as `topic_check_skipped`. Ticket 15's first task measures the relevance of the fixture pairs of checks 6 and 7 with the real model, records them in its agent log, and sets the `min_topic_similarity` default midway between the off-topic value and the lowest on-topic value.
     4. M14 commits the source or records its outcome, using the Source outcome mapping.
     5. Leave the guard; the raw file is deleted.
     6. Check `context.cancel`.
@@ -1445,7 +1465,7 @@ Every module section follows the same order: Responsibility, Depends On, Input C
     - The brief's `query_sets` and `harvest.max_candidates_per_provider_language` become `HarvestQuery`, one `LanguageQueries` per `LocalizedQuerySet`.
     - `PlannedSourceItem` becomes `AcquisitionTarget`, with each `DownloadLink` becoming a `TargetLink`. Its `source_kind`, `language` and `language_from_record` become the `ExtractionRequest`'s `source_kind`, `language_hint` and `hint_from_record`, and `StagedArtifact.resolved_url` becomes its `source_url`.
     - `StagedArtifact`, `ExtractionOutcome` (including `linked_documents`) and plan metadata (including `language`) become `SourceCommitRecord`.
-    - The other outcomes become `SourceOutcomeRecord`.
+    - The other outcomes (including bibliographic fields and `language` from `PlannedSourceItem`) become `SourceOutcomeRecord`.
     - M11's `DestinationPolicy` carries M06's `user_agent` and, in demo builds, the demo file server's port.
   - **Status rules:**
     - `completed`: the build ended because the budget was met or no included item was left, and no source ended `failed`.
@@ -1454,13 +1474,13 @@ Every module section follows the same order: Responsibility, Depends On, Input C
     - `failed`: planning, harvest or ranking produced no plan, or `StagingDeleteFailed` or `BuildFolderBusy` stopped the build. `failure_message` says which.
     - `paused_for_review`: Review-Plan Mode is waiting for `ConfirmPlanCommand`.
   - **Existing packs.** A `BuildCommand` whose slug already has a pack is refused with "This pack already exists. Use resume to continue it." Demo builds use the slug `demo-<slug>` and replace any earlier demo pack with that name.
-  - **Deferred sources.** A `ResumeCommand` on a Review-Plan pack retries `deferred_human` sources and calls `OperatorPrompt`.
+  - **Deferred sources.** A `ResumeCommand` running in `review_plan` mode (either saved on the pack or passed via `execution_mode="review_plan"`, including on a pack originally built in Full-Auto Mode) retries `deferred_human` sources and calls `OperatorPrompt`.
   - **Demo kit** (shipped in `src/m15_pipeline/demo/`, because `--demo` runs in the real app):
     - **Sources:** 6 packaged candidates, with budget 5 primary and 1 reserve. Item 4 is an HTML login page saved as `.pdf`, and item 6 is the reserve.
     - **Adapters:** `FakeLlmGateway` with JSON answers for M05's `BriefDraft` (call 1) and M10's `ScoreBatch` (one per shortlist batch), in that call order, which fix the ranking; and `FakeEmbeddingEngine`.
-    - **Files:** a loopback file server started by M15, whose port goes into `DestinationPolicy`.
+    - **Files:** a loopback file server started by M15, whose port goes into `DestinationPolicy`. When `ConfirmPlanCommand` or `ResumeCommand` runs on any `demo-` slug in a new process, M15 automatically re-attaches the demo kit (`FakeEmbeddingEngine`, a fresh loopback file server, and demo URLs re-bound to the active loopback port).
     - **`handoff` demo:** 2 sources, where source 2 is served through a demo `ExtendedAccessPort` that needs the operator.
-  - **Provisioning.** `DoctorCommand(provision=True)` runs M04 `fetch_model` and M13 `fetch_ocr_models` for the writing systems of `brief.search_languages`. Each `DoctorCheck` reports OK or MISSING with a fix, for example "Linux: install libgl1". The `ocr_models` check uses `ocr_model_status` and lists the writing systems not installed and those with no model.
+  - **Provisioning and health checks.** `DoctorCommand(provision=True)` runs M04 `fetch_model` and M13 `fetch_ocr_models` for the writing systems of `brief.search_languages`. `DoctorCommand` checks `sqlite_fulltext` and `sqlite_vector` through M14's `check_sqlite_capabilities()`, `ai_service` (and `ConfigureLlmCommand`'s `ai_service_reachable`) through M03's `LlmGateway.ping()`, and OCR runtime libraries (`libGL` on Linux) through M13's `check_ocr_runtime()`. Each `DoctorCheck` reports OK or MISSING with a fix, for example "Linux: install libgl1". The `ocr_models` check uses `ocr_model_status` and lists the writing systems not installed and those with no model.
   - **LLM presets:**
 
   | Preset | Base URL | Model |
@@ -1473,7 +1493,7 @@ Every module section follows the same order: Responsibility, Depends On, Input C
 
   `ConfigureLlmCommand` writes the M03 `llm` section and the secret through M02.
 - **Acceptance:**
-  - **Command:** `run.bat verify M15`. It runs the demo kit, plus one check with the real embedding model.
+  - **Command:** `run.bat verify M15`. It runs the demo kit, plus two checks with the real embedding model.
   - **Checks (16):**
     1. `[PASS] Full-Auto demo build finished: 5 saved, 1 rejected (web login page), status completed`
     2. `[PASS] The reserve source replaced the rejected one`
@@ -1500,7 +1520,7 @@ Every module section follows the same order: Responsibility, Depends On, Input C
 - **Input Contract** (command-line words):
   - `rag-forge init`: asks for the AI preset, the model and the key
   - `rag-forge build --prompt "<text>" [--depth quick|standard|deep|mariana_deep] [--mode full_auto|review_plan] [--languages en,ja,ru] [--demo standard|handoff]`
-  - `rag-forge resume <topic-slug>`
+  - `rag-forge resume <topic-slug> [--mode full_auto|review_plan]`
   - `rag-forge confirm <topic-slug> [--uncheck 2,5]`
   - `rag-forge query <topic-slug> "<text>" [--top-k 8]`
   - `rag-forge inspect <topic-slug>`
@@ -1540,20 +1560,22 @@ Every module section follows the same order: Responsibility, Depends On, Input C
   - the Visible Browser Handoff prompt;
   - the Cancel button;
   - the search page.
-- **Depends On:** M02, M15 (runtime libraries: fastapi, uvicorn, sse-starlette).
+- **Depends On:** M02, M15 (runtime libraries: fastapi, uvicorn, sse-starlette, anyio).
 - **Input Contract:**
   - **Payloads:**
     - `WebStartBuildPayload(prompt, depth_profile: DepthProfileName?, execution_mode: ExecutionMode?, search_languages: tuple[LanguageCode, ...]?, demo: Literal["none", "standard", "handoff"] = "none")`. The build form shows the Search Languages as checkboxes, prefilled from `GET /api/build-defaults` (M15's `BuildDefaultsCommand`).
+    - `WebResumeBuildPayload(execution_mode: ExecutionMode? = None)`
     - `WebConfirmPlanPayload(excluded_numbers: tuple[int, ...])`
     - `WebHandoffDecision(action: Literal["done", "skip"])`
     - `WebSetupPayload(preset, base_url?, model?, api_key: SecretStr?)`
     - `WebSearchPayload(topic_slug, query_text, top_k: int?)`
   - **Routes:**
     - `GET /` (static files)
-    - `GET /api/packs`
+    - `GET /api/packs` (calls M15 `ListPacksCommand`, returns `ListPacksResult` JSON)
     - `GET /api/build-defaults`
     - `POST /api/setup`
     - `POST /api/builds`
+    - `POST /api/builds/{topic_slug}/resume` (calls M15 `ResumeCommand`, returns `WebBuildJobResponse`)
     - `GET /api/builds/{job_id}/events` (SSE)
     - `POST /api/builds/{job_id}/confirm`
     - `POST /api/builds/{job_id}/cancel`
@@ -1564,7 +1586,8 @@ Every module section follows the same order: Responsibility, Depends On, Input C
     - `api.create_app(context) -> FastAPI`
     - `api.main()` serves both `rag-forge-web` and `rag-forge-m17`
   - **Build response:** `WebBuildJobResponse(job_id, topic_slug, events_url, status: Literal["running", "paused_for_review", "awaiting_handoff", "completed", "cancelled", "failed"])`.
-  - **Events and results:** an SSE stream of `PipelineEvent` JSON, and search results as `QueryResult` JSON.
+  - **Events and results:** an SSE stream of `PipelineEvent` JSON, `ListPacksResult` JSON, and search results as `QueryResult` JSON.
+  - **Settings model:** `WebUiSettings`.
   - **Conflicts:** HTTP 409 with "A build is already running" while a build runs.
   - **Keys:** never returned.
 - **Rules:**
@@ -1648,7 +1671,7 @@ Every module section follows the same order: Responsibility, Depends On, Input C
 
   Otherwise M15 injects `NoExtendedAccess` and never calls M12 again in that run.
 - **Acceptance:**
-  - **Command:** run `run.bat m12 install-browser` once, then `run.bat verify M15`, with three more checks. Check 13 ("7 requirements") runs with the shipped example config, where extended access is not configured, so the browser is not listed there.
+  - **Command:** run `run.bat m12 install-browser` once (required because `provision` only installs Chromium when extended access is configured), then `run.bat verify M15`, with three more checks. Check 13 ("7 requirements") runs with the shipped example config, where extended access is not configured, so the browser is not listed there.
   - **New checks:**
     - `[PASS] With extended access configured for the test portal, a source with no open link is downloaded through it`
     - `[PASS] An unreachable extended endpoint gives the warning "Check config/extended_sources_config.yaml" and the build goes on with open sources`

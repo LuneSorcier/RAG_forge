@@ -56,7 +56,7 @@ The ticket passes only when every check below prints `[PASS]` in this order and 
 ## Definition of done
 
 - [ ] First step: run `run.bat gate new-module M18 local_mcp_query_server`.
-- [ ] Before writing code, the check sentences above are committed, one per line in this order, as `modules/M18_local_mcp_query_server/tests/acceptance.golden.txt`. `run.bat verify M18` refuses to run if that file changes.
+- [ ] Before writing code, the exact `[PASS] <sentence>` lines above are committed, one per line in this order with LF line endings and a single trailing LF, as `modules/M18_local_mcp_query_server/tests/acceptance.golden.txt`. `run.bat verify M18` refuses to run if that file changes.
 - [ ] `run.bat gate check M18` ends with `GATE: PASS`.
 - [ ] `run.bat verify M18` ends with `M18 ACCEPTANCE: PASS (10/10 checks)`.
 - [ ] `run.bat verify all` still passes for every earlier module.

@@ -61,7 +61,7 @@ The ticket passes only when every check below prints `[PASS]` in this order and 
 ## Definition of done
 
 - [ ] First step: run `run.bat gate new-module M05 semantic_query_planner`.
-- [ ] Before writing code, the check sentences above are committed, one per line in this order, as `modules/M05_semantic_query_planner/tests/acceptance.golden.txt`. `run.bat verify M05` refuses to run if that file changes.
+- [ ] Before writing code, the exact `[PASS] <sentence>` lines above are committed, one per line in this order with LF line endings and a single trailing LF, as `modules/M05_semantic_query_planner/tests/acceptance.golden.txt`. `run.bat verify M05` refuses to run if that file changes.
 - [ ] `run.bat gate check M05` ends with `GATE: PASS`.
 - [ ] `run.bat verify M05` ends with `M05 ACCEPTANCE: PASS (10/10 checks)`.
 - [ ] `run.bat verify all` still passes for every earlier module.

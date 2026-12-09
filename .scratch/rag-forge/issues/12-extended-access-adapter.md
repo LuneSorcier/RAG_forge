@@ -84,7 +84,7 @@ The ticket passes only when every check below prints `[PASS]` in this order and 
 ## Definition of done
 
 - [ ] First step: run `run.bat gate new-module M12 extended_access_adapter`.
-- [ ] Before writing code, the check sentences above are committed, one per line in this order, as `modules/M12_extended_access_adapter/tests/acceptance.golden.txt`. `run.bat verify M12` refuses to run if that file changes.
+- [ ] Before writing code, the exact `[PASS] <sentence>` lines above are committed, one per line in this order with LF line endings and a single trailing LF, as `modules/M12_extended_access_adapter/tests/acceptance.golden.txt`. `run.bat verify M12` refuses to run if that file changes.
 - [ ] `run.bat gate check M12` ends with `GATE: PASS`.
 - [ ] `run.bat verify M12` ends with `M12 ACCEPTANCE: PASS (11/11 checks)`.
 - [ ] `run.bat verify all` still passes for every earlier module.

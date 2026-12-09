@@ -33,17 +33,18 @@ Turns a harvest into a ranked Acquisition Plan:
 
 - **Folder:** `modules/M10_dedup_and_acquisition_planner/`, package `m10_acquisition_planner`
 - **Depends On:** M02, M03, M04, M05, M06.
-- **Input Contract:** `AcquisitionPlanRequest(brief: SemanticResearchBrief, harvest_batch: HarvestBatch, excluded_canonical_ids: tuple[CanonicalSourceId, ...])`; an injected `LlmGateway`, `EmbeddingEngine`, `OpenAccessLocator` and `PoliteHttpClient`; settings section `ranking`.
+- **Input Contract:** `AcquisitionPlanRequest(brief: SemanticResearchBrief, harvest_batch: HarvestBatch, excluded_canonical_ids: tuple[CanonicalSourceId, ...])`; frozen dataclass `PlannerAdapters(llm: LlmGateway, engine: EmbeddingEngine, locator: OpenAccessLocator, http: PoliteHttpClient)`; settings section `ranking`.
 - **Output Contract:** 
   - **Entry functions:**
-    - `api.build_plan(context, request, llm, engine, locator, http) -> AcquisitionPlan`
+    - `api.build_plan(context, request, adapters: PlannerAdapters) -> AcquisitionPlan`
     - `api.apply_operator_selection(plan, included_ids: tuple[CanonicalSourceId, ...]) -> AcquisitionPlan`
     - `api.plan_to_json(plan) -> str`
     - `api.plan_from_json(text) -> AcquisitionPlan`
   - **Plan models:**
     - `DownloadLink(url, channel: Literal["open_link", "open_access_locator"])`
     - `PlannedSourceItem(canonical_id, rank: int, role: Literal["primary", "reserve"], included: bool, source_kind, title, authors, publication_year: int?, doi?, isbn?, arxiv_id?, license_label?, download_links: tuple[DownloadLink, ...], discovered_by_providers, language: LanguageCode?, language_from_record: bool, cosine_score: float, llm_score: float?, semantic_score: float, relevance_rationale)`
-    - `AcquisitionPlan(plan_version: int, topic_slug, source_budget: int, reserve_budget: int, deduplicated_removed_count: int, ranking_mode: Literal["embedding_plus_llm", "embedding_only"], items: tuple[PlannedSourceItem, ...])`
+    - `AcquisitionPlan(plan_version: int, topic_slug, canonical_title, core_themes, source_budget: int, reserve_budget: int, deduplicated_removed_count: int, ranking_mode: Literal["embedding_plus_llm", "embedding_only"], items: tuple[PlannedSourceItem, ...])` (`canonical_title` and `core_themes` are copied from `request.brief` so Topic Check works after pause or resume)
+  - **Settings model:** `RankingSettings`.
   - **LLM answer model:** `ScoreBatch(scores: tuple[CandidateScore, ...])`, where `CandidateScore(number: int, score: float, rationale)` and `number` is the candidate's 1-based position in the batch. One call per batch, in shortlist order.
 
 ## Acceptance
@@ -68,7 +69,7 @@ The ticket passes only when every check below prints `[PASS]` in this order and 
 ## Definition of done
 
 - [ ] First step: run `run.bat gate new-module M10 dedup_and_acquisition_planner`.
-- [ ] Before writing code, the check sentences above are committed, one per line in this order, as `modules/M10_dedup_and_acquisition_planner/tests/acceptance.golden.txt`. `run.bat verify M10` refuses to run if that file changes.
+- [ ] Before writing code, the exact `[PASS] <sentence>` lines above are committed, one per line in this order with LF line endings and a single trailing LF, as `modules/M10_dedup_and_acquisition_planner/tests/acceptance.golden.txt`. `run.bat verify M10` refuses to run if that file changes.
 - [ ] `run.bat gate check M10` ends with `GATE: PASS`.
 - [ ] `run.bat verify M10` ends with `M10 ACCEPTANCE: PASS (11/11 checks)`.
 - [ ] `run.bat verify all` still passes for every earlier module.

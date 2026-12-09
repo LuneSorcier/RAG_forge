@@ -18,7 +18,7 @@ Every feature module lives exclusively in `modules/MXX_<slug>/{src,tests,agent-l
 ## Amendment (2026-12-08, architecture audit)
 
 - **Module count:** the gate now covers `M02` through `M18`.
-- **Scan scope:** comments are banned in `.py`, `.pyi`, `.yaml`/`.yml`, `.toml`, `.env`, `.bat`, `.sh`, `.command`, `.html`, `.css` and `.js`. A line-1 `#!/usr/bin/env bash` is allowed in `run.sh` and `run.command`.
+- **Scan scope:** comments are banned in `.py`, `.pyi`, `.yaml`/`.yml`, `.toml`, `.env`, `.bat`, `.cmd`, `.ps1`, `.sh`, `.command`, `.html`, `.css` and `.js`. A line-1 `#!/usr/bin/env bash` is allowed in `run.sh` and `run.command`.
 - **Type checker:** mypy strict is the only one. With no inline suppression allowed, two strict checkers would leave agents stuck wherever they disagree.
 - **Readability limits replace comments:** complexity at most 8, at most 5 arguments, functions at most 40 lines, files at most 300 lines, and a formatter check.
 - **Intent channels:** names, types, `Field(description=...)`, explicit `description=` on MCP tools and web routes, GLOSSARY.md, ADRs, and agent logs.

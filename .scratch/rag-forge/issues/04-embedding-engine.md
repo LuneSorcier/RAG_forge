@@ -38,6 +38,7 @@ Turns text into vectors on the local CPU with fastembed, keeps the model in `pat
     - `FastEmbedEngine`
     - `FakeEmbeddingEngine`: each lower-cased word is hashed into one of 384 buckets and the vector is L2-normalised, so cosine similarity measures word overlap
   - **Commands:** `rag-forge-m04 fetch-model` and `self-test`.
+  - **Settings model:** `EmbeddingsSettings`.
   - **Error:** `EmbeddingModelUnavailable(model_id)`.
 
 ## Acceptance
@@ -61,7 +62,7 @@ The ticket passes only when every check below prints `[PASS]` in this order and 
 ## Definition of done
 
 - [ ] First step: run `run.bat gate new-module M04 embedding_engine`.
-- [ ] Before writing code, the check sentences above are committed, one per line in this order, as `modules/M04_embedding_engine/tests/acceptance.golden.txt`. `run.bat verify M04` refuses to run if that file changes.
+- [ ] Before writing code, the exact `[PASS] <sentence>` lines above are committed, one per line in this order with LF line endings and a single trailing LF, as `modules/M04_embedding_engine/tests/acceptance.golden.txt`. `run.bat verify M04` refuses to run if that file changes.
 - [ ] `run.bat gate check M04` ends with `GATE: PASS`.
 - [ ] `run.bat verify M04` ends with `M04 ACCEPTANCE: PASS (9/9 checks)`.
 - [ ] `run.bat verify all` still passes for every earlier module.

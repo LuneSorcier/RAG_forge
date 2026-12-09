@@ -18,7 +18,7 @@ Wire M12 into the pipeline so that M15 can find download links through configure
 - When M12's `api.is_configured(context)` is true, M15 builds M12's adapter with an `OperatorHandoff` that converts to and from M15's `OperatorPrompt`. Otherwise it injects `NoExtendedAccess` and never calls M12 again in that run.
 - Run `check_endpoints` at build start, pass its reports to `build_extended_access`, and emit each warning as a `WarningRaised` event and a log entry.
 - Add `"browser"` to the `DoctorCheck.name` literal and the doctor checks, and `install_browser` to provisioning.
-- Precondition: run `run.bat m12 install-browser` once before `run.bat verify M15`. Check 13 ("7 requirements") runs with the shipped example config, where extended access is not configured.
+- Precondition: run `run.bat m12 install-browser` once before `run.bat verify M15` (required because `provision` only installs Chromium when extended access is configured). Check 13 ("7 requirements") runs with the shipped example config, where extended access is not configured.
 
 ## Acceptance
 
@@ -49,7 +49,7 @@ The ticket passes only when every check below prints `[PASS]` in this order and 
 
 ## Definition of done
 
-- [ ] Before writing code, `modules/M15_pipeline_orchestrator/tests/acceptance.golden.txt` is replaced by the 19 sentences above, in this order. Their SHA-256 matches the Golden SHA-256 line of this ticket.
+- [ ] Before writing code, `modules/M15_pipeline_orchestrator/tests/acceptance.golden.txt` is replaced by the exact 19 `[PASS] <sentence>` lines above, one per line in this order with LF line endings and a single trailing LF. Their SHA-256 matches the Golden SHA-256 line of this ticket.
 - [ ] `run.bat gate check M15` ends with `GATE: PASS`.
 - [ ] `run.bat verify all` passes for every built module.
 - [ ] A new entry `modules/M15_pipeline_orchestrator/agent-logs/19-<UTC yyyymmddThhmmssZ>.md` has the seven headings and a current Source Tree Hash.

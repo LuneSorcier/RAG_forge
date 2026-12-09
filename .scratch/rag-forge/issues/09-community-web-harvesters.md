@@ -13,8 +13,8 @@ Golden SHA-256: 2fb115a511de7ad0bdfb32c015308aa79aa83f7701e26f8050be0e107a8ec7c4
 Provider adapters for Stack Exchange, Reddit (which needs OAuth app credentials), Wikipedia and Web Search. Web Search sends each query to the first available backend in an ordered chain of free `WebSearchBackend`s. Each provider and backend reports "skipped as not configured" without its credentials.
 
 - **Rules:** 
-  - **Stack Exchange** searches each site in `stack_exchange_sites`. When Portuguese, Russian, Spanish or Japanese is chosen, it also searches `pt.stackoverflow`, `ru.stackoverflow`, `es.stackoverflow` or `ja.stackoverflow` with that language's queries. Source kind `web_community`. It sends the key named by `stack_exchange_key_secret` when one is set (the API allows 300 requests a day per address without a key and 10,000 with one), honours the API's `backoff` field, and stops for the run when `quota_remaining` reaches 0.
-  - **Reddit** uses the OAuth app credentials. Source kind `web_community`.
+  - **Stack Exchange** searches each site in `stack_exchange_sites`. When Portuguese, Russian, Spanish or Japanese is chosen, it also searches `pt.stackoverflow`, `ru.stackoverflow`, `es.stackoverflow` or `ja.stackoverflow` with that language's queries. Source kind `web_community`. It sends the key named by `stack_exchange_key_secret` via `PoliteHttpClient`'s `secret_params` (`key`) when one is set so it never enters recordings or logs (the API allows 300 requests a day per address without a key and 10,000 with one), honours the API's `backoff` field, and stops for the run when `quota_remaining` reaches 0.
+  - **Reddit** obtains an OAuth2 bearer token via `PoliteHttpClient.post_form` (`grant_type=client_credentials` with HTTP Basic auth from `reddit_client_id_secret` and `reddit_client_secret_secret`). Source kind `web_community`.
   - **Wikipedia** (when `wikipedia_enabled`):
     - For each chosen language, it calls the MediaWiki search API of that language's edition (`<code>.wikipedia.org`).
     - Each hit's `landing_url` is `https://<code>.wikipedia.org/wiki/<title>`, and its download link is the page's HTML from the edition's REST API (`/api/rest_v1/page/html/<title>`), with spaces in the title written as `_` and the title percent-encoded (`/` as `%2F`). Source kind `web_page`, licence `CC BY-SA 4.0`.
@@ -42,6 +42,7 @@ Provider adapters for Stack Exchange, Reddit (which needs OAuth app credentials)
     - adapters `TavilyBackend`, `ExaBackend`, `SearxngBackend`, `DdgsBackend` and `FakeWebSearchBackend`
     - error `BackendQuotaExhausted(backend_name)`
   - **Commands:** `rag-forge-m09 record-fixtures` and `self-test`.
+  - **Settings models:** `CommunityProviderSettings` and `WebProviderSettings`.
 
 ## Acceptance
 
@@ -66,7 +67,7 @@ The ticket passes only when every check below prints `[PASS]` in this order and 
 ## Definition of done
 
 - [ ] First step: run `run.bat gate new-module M09 community_web_harvesters`.
-- [ ] Before writing code, the check sentences above are committed, one per line in this order, as `modules/M09_community_web_harvesters/tests/acceptance.golden.txt`. `run.bat verify M09` refuses to run if that file changes.
+- [ ] Before writing code, the exact `[PASS] <sentence>` lines above are committed, one per line in this order with LF line endings and a single trailing LF, as `modules/M09_community_web_harvesters/tests/acceptance.golden.txt`. `run.bat verify M09` refuses to run if that file changes.
 - [ ] `run.bat gate check M09` ends with `GATE: PASS`.
 - [ ] `run.bat verify M09` ends with `M09 ACCEPTANCE: PASS (12/12 checks)`.
 - [ ] `run.bat verify all` still passes for every earlier module.

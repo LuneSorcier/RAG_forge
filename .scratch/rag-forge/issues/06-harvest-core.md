@@ -19,7 +19,7 @@ Defines the harvest provider seam and the Discovered Candidate contract. It runs
   - **Languages.** `run_harvest` passes a provider only the `LanguageQueries` of languages in its `supported_languages`. A provider applies its API's language filter where one exists and sets each candidate's `language` from the API's record, else from the query's language. It returns at most `max_candidates_per_provider_language` candidates per language, taken round-robin across that language's queries in list order. A record language outside `SUPPORTED_LANGUAGES` gives `language = None`; a missing record language gives the query's language with `language_from_record = false`.
   - **Fixtures.**
     - **Location:** `<module>/tests/fixtures/<provider>/<first 16 hex of sha256("<METHOD>\n<url>\n" + canonical JSON of the sorted params or of the POST body)>.json`.
-    - **Content:** each file holds the response status, headers and body. Request headers are never stored. API keys travel only in request headers, never in a URL, a parameter or a body.
+    - **Content:** each file holds the response status, headers and body. Request headers are never stored. API keys travel in request headers whenever the API supports it; for APIs that accept a key only as a query parameter (such as Stack Exchange), callers pass it via `secret_params`, which is sent on the live wire but excluded from fixture hash keys, recordings, error messages and logs.
     - **Modes:** in `replay` mode, a missing fixture raises `ProviderResponseInvalid`.
   - **Priority ranks:**
 
@@ -45,7 +45,7 @@ Defines the harvest provider seam and the Discovered Candidate contract. It runs
   |---|---|---|---|
   | OpenAlex | academic | all | `language:<code>` for the codes OpenAlex emits (ticket 07 lists them with `group_by=language`); no filter otherwise |
   | Crossref, Semantic Scholar, CORE, DOAJ | academic | all | none |
-  | PubMed | the English academic queries, once per chosen language | all | `<English language name>[la]` from a fixed table in M07 (for example `japanese[la]`); none for English |
+  | PubMed | the English academic queries, once per chosen language (or the prompt language's academic queries when `HarvestQuery` has no English query set) | all | `<English language name>[la]` from a fixed table in M07 (for example `japanese[la]`); none for English |
   | arXiv | academic | en | none |
   | Open Library | book | all | `language:<MARC 21 code>` |
   | Internet Archive | book | all | `language:(<MARC 21 code> OR <English language name>)` |
@@ -63,7 +63,7 @@ Defines the harvest provider seam and the Discovered Candidate contract. It runs
   - **Entry functions:**
     - `api.build_http_client(context, mode: FixtureMode) -> PoliteHttpClient`
     - `api.run_harvest(context, query, providers, http) -> HarvestBatch`
-  - **HTTP client:** `PoliteHttpClient` with `get_json(url: str, params: Mapping[str, str], headers: Mapping[str, str]?) -> JsonValue`, `get_text(...) -> str` and `post_json(url: str, body: Mapping[str, JsonValue], headers: Mapping[str, str]?) -> JsonValue`.
+  - **HTTP client:** `PoliteHttpClient` with `get_json(url: str, params: Mapping[str, str], headers: Mapping[str, str]?, secret_params: Mapping[str, str]? = None) -> JsonValue`, `get_text(url: str, params: Mapping[str, str], headers: Mapping[str, str]?, secret_params: Mapping[str, str]? = None) -> str`, `post_json(url: str, body: Mapping[str, JsonValue], headers: Mapping[str, str]?) -> JsonValue`, and `post_form(url: str, form: Mapping[str, str], headers: Mapping[str, str]?) -> JsonValue`.
   - **Provider seam:**
     - `HarvestProvider` Protocol: `@property name`, `@property source_kinds -> tuple[SourceKind, ...]`, `@property priority_rank -> int`, `@property supported_languages -> frozenset[LanguageCode] | None` (`None` means every language), `search(query, http) -> tuple[DiscoveredCandidate, ...]`
     - `OpenAccessLocator` Protocol: `locate(doi: str, http) -> tuple[str, ...]`
@@ -95,7 +95,7 @@ The ticket passes only when every check below prints `[PASS]` in this order and 
 ## Definition of done
 
 - [ ] First step: run `run.bat gate new-module M06 harvest_core`.
-- [ ] Before writing code, the check sentences above are committed, one per line in this order, as `modules/M06_harvest_core/tests/acceptance.golden.txt`. `run.bat verify M06` refuses to run if that file changes.
+- [ ] Before writing code, the exact `[PASS] <sentence>` lines above are committed, one per line in this order with LF line endings and a single trailing LF, as `modules/M06_harvest_core/tests/acceptance.golden.txt`. `run.bat verify M06` refuses to run if that file changes.
 - [ ] `run.bat gate check M06` ends with `GATE: PASS`.
 - [ ] `run.bat verify M06` ends with `M06 ACCEPTANCE: PASS (10/10 checks)`.
 - [ ] `run.bat verify all` still passes for every earlier module.

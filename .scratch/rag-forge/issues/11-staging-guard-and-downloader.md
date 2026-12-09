@@ -47,6 +47,7 @@ Sole owner of `.staging/` and of the Staged Artifact Lease (one raw file at a ti
     - `ExtendedAccessPort` Protocol: `find(target: AcquisitionTarget) -> ExtendedFetchResult`
     - `ExtendedFetchResult(status: Literal["resolved_url", "handoff_deferred", "unavailable", "skipped_unconfigured", "error"], resolved_url?, cookies: tuple[SessionCookie, ...], request_headers: tuple[tuple[str, str], ...], detail)`, where `SessionCookie(name, value: SecretStr, domain, path)` and `request_headers` holds only `User-Agent` and `Referer`
     - `NoExtendedAccess` adapter
+  - **Settings model:** `StagingSettings`.
   - **Errors:** `BuildFolderBusy` ("Another build is using this app folder") and `StagingDeleteFailed(path)` ("Cannot delete the raw file <path>; close any program using it").
 
 ## Acceptance
@@ -73,7 +74,7 @@ The ticket passes only when every check below prints `[PASS]` in this order and 
 ## Definition of done
 
 - [ ] First step: run `run.bat gate new-module M11 staging_guard_and_downloader`.
-- [ ] Before writing code, the check sentences above are committed, one per line in this order, as `modules/M11_staging_guard_and_downloader/tests/acceptance.golden.txt`. `run.bat verify M11` refuses to run if that file changes.
+- [ ] Before writing code, the exact `[PASS] <sentence>` lines above are committed, one per line in this order with LF line endings and a single trailing LF, as `modules/M11_staging_guard_and_downloader/tests/acceptance.golden.txt`. `run.bat verify M11` refuses to run if that file changes.
 - [ ] `run.bat gate check M11` ends with `GATE: PASS`.
 - [ ] `run.bat verify M11` ends with `M11 ACCEPTANCE: PASS (13/13 checks)`.
 - [ ] `run.bat verify all` still passes for every earlier module.

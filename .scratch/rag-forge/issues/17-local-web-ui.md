@@ -31,20 +31,22 @@ A FastAPI server on `127.0.0.1:8765` with zero-build static HTML, JS and CSS (no
 ## Interface
 
 - **Folder:** `modules/M17_local_web_ui/`, package `m17_web_ui`
-- **Depends On:** M02, M15 (runtime libraries: fastapi, uvicorn, sse-starlette).
+- **Depends On:** M02, M15 (runtime libraries: fastapi, uvicorn, sse-starlette, anyio).
 - **Input Contract:** 
   - **Payloads:**
     - `WebStartBuildPayload(prompt, depth_profile: DepthProfileName?, execution_mode: ExecutionMode?, search_languages: tuple[LanguageCode, ...]?, demo: Literal["none", "standard", "handoff"] = "none")`. The build form shows the Search Languages as checkboxes, prefilled from `GET /api/build-defaults` (M15's `BuildDefaultsCommand`).
+    - `WebResumeBuildPayload(execution_mode: ExecutionMode? = None)`
     - `WebConfirmPlanPayload(excluded_numbers: tuple[int, ...])`
     - `WebHandoffDecision(action: Literal["done", "skip"])`
     - `WebSetupPayload(preset, base_url?, model?, api_key: SecretStr?)`
     - `WebSearchPayload(topic_slug, query_text, top_k: int?)`
   - **Routes:**
     - `GET /` (static files)
-    - `GET /api/packs`
+    - `GET /api/packs` (calls M15 `ListPacksCommand`, returns `ListPacksResult` JSON)
     - `GET /api/build-defaults`
     - `POST /api/setup`
     - `POST /api/builds`
+    - `POST /api/builds/{topic_slug}/resume` (calls M15 `ResumeCommand`, returns `WebBuildJobResponse`)
     - `GET /api/builds/{job_id}/events` (SSE)
     - `POST /api/builds/{job_id}/confirm`
     - `POST /api/builds/{job_id}/cancel`
@@ -55,7 +57,8 @@ A FastAPI server on `127.0.0.1:8765` with zero-build static HTML, JS and CSS (no
     - `api.create_app(context) -> FastAPI`
     - `api.main()` serves both `rag-forge-web` and `rag-forge-m17`
   - **Build response:** `WebBuildJobResponse(job_id, topic_slug, events_url, status: Literal["running", "paused_for_review", "awaiting_handoff", "completed", "cancelled", "failed"])`.
-  - **Events and results:** an SSE stream of `PipelineEvent` JSON, and search results as `QueryResult` JSON.
+  - **Events and results:** an SSE stream of `PipelineEvent` JSON, `ListPacksResult` JSON, and search results as `QueryResult` JSON.
+  - **Settings model:** `WebUiSettings`.
   - **Conflicts:** HTTP 409 with "A build is already running" while a build runs.
   - **Keys:** never returned.
 
@@ -88,7 +91,7 @@ The ticket passes only when every check below prints `[PASS]` in this order and 
 ## Definition of done
 
 - [ ] First step: run `run.bat gate new-module M17 local_web_ui`.
-- [ ] Before writing code, the check sentences above are committed, one per line in this order, as `modules/M17_local_web_ui/tests/acceptance.golden.txt`. `run.bat verify M17` refuses to run if that file changes.
+- [ ] Before writing code, the exact `[PASS] <sentence>` lines above are committed, one per line in this order with LF line endings and a single trailing LF, as `modules/M17_local_web_ui/tests/acceptance.golden.txt`. `run.bat verify M17` refuses to run if that file changes.
 - [ ] `run.bat gate check M17` ends with `GATE: PASS`.
 - [ ] `run.bat verify M17` ends with `M17 ACCEPTANCE: PASS (12/12 checks)`.
 - [ ] `run.bat verify all` still passes for every earlier module.

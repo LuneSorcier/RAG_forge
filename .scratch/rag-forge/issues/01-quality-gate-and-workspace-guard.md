@@ -22,7 +22,7 @@ Bootstraps the portable runtime through the launchers, dispatches launcher verbs
 ## Interface
 
 - **Folder:** `modules/M01_quality_gate_and_workspace_guard/`, package `m01_quality_gate`
-- **Depends On:** none (runtime libraries: pathspec, tomlkit, ruamel.yaml).
+- **Depends On:** none (runtime libraries: pydantic, pathspec, tomlkit, ruamel.yaml).
 - **Input Contract:** `GateRequest(repo_root: Path, module_ids: tuple[str, ...])` (empty means all); `AcceptRequest(repo_root: Path, module_ids: tuple[str, ...])`; `NewModuleRequest(repo_root: Path, module_id: str, slug: str)`.
 - **Output Contract:** 
   - **Entry functions:** `api.main()` serves both `rag-forge-gate` and `rag-forge-m01`.
@@ -73,8 +73,8 @@ The ticket passes only when every check below prints `[PASS]` in this order and 
 
 ## Definition of done
 
-- [ ] First step: run `run.bat gate new-module M01 quality_gate_and_workspace_guard` (ticket 01 creates its own folder by hand).
-- [ ] Before writing code, the check sentences above are committed, one per line in this order, as `modules/M01_quality_gate_and_workspace_guard/tests/acceptance.golden.txt`. `run.bat verify M01` refuses to run if that file changes.
+- [ ] First step: create the M01 folder layout by hand matching Deliverable 1 (M01 provides `run.bat gate new-module` for M02-M18).
+- [ ] Before writing code, the exact `[PASS] <sentence>` lines above are committed, one per line in this order with LF line endings and a single trailing LF, as `modules/M01_quality_gate_and_workspace_guard/tests/acceptance.golden.txt`. `run.bat verify M01` refuses to run if that file changes.
 - [ ] `run.bat gate check M01` ends with `GATE: PASS`.
 - [ ] `run.bat verify M01` ends with `M01 ACCEPTANCE: PASS (22/22 checks)`.
 - [ ] `run.bat verify all` still passes for every earlier module.
