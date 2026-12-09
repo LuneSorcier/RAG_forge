@@ -1,0 +1,46 @@
+[tool.uv.workspace]
+members = ["modules/*"]
+
+[tool.uv]
+constraint-dependencies = []
+
+[dependency-groups]
+dev = []
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["modules/*/src"]
+extend-exclude = [".runtime", ".staging", "knowledge-bases", "app-runtime-logs"]
+
+[tool.ruff.lint]
+select = [
+  "E", "F", "W", "I", "N", "UP", "ANN", "ASYNC", "S", "BLE", "FBT", "B", "A", "C4", "C90",
+  "DTZ", "ICN", "INP", "LOG", "G", "PIE", "PT", "PYI", "Q", "RSE", "RET", "SLF",
+  "SIM", "TID", "TC", "ARG", "PTH", "PL", "TRY", "FLY", "PERF", "RUF",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"modules/*/tests/**" = ["S101", "S105", "S106", "S603", "PLR2004", "PLR0913", "INP001"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 8
+
+[tool.ruff.lint.pylint]
+max-args = 5
+max-branches = 8
+max-returns = 4
+max-statements = 30
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unreachable = true
+disallow_any_explicit = true
+disallow_any_unimported = true
+
+[tool.pytest.ini_options]
+addopts = "--import-mode=importlib"

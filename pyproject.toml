@@ -1,0 +1,94 @@
+[tool.uv.workspace]
+members = ["modules/*"]
+
+[tool.uv]
+constraint-dependencies = [
+  "anyascii==0.3.3",
+  "anyio==4.16.0",
+  "ddgs==9.16.1",
+  "fastapi==0.166.0",
+  "fastembed==0.9.1",
+  "filelock==4.4.1",
+  "hatchling==1.33.0",
+  "httpx==0.29.0",
+  "markdownify==1.2.4",
+  "mcp==2.3.0",
+  "onnxruntime==1.32.0",
+  "openai==3.66.0",
+  "pathspec==1.1.1",
+  "playwright==1.65.3",
+  "pydantic==2.14.4",
+  "pypdfium2==5.15.2",
+  "rapidocr==3.10.1",
+  "ruamel.yaml==0.19.1",
+  "selectolax==1.0.2",
+  "sqlite-vec==0.1.9",
+  "sse-starlette==3.7.1",
+  "tokenizers==0.23.3",
+  "tomlkit==0.15.3",
+  "trafilatura==2.4.0",
+  "uvicorn==0.56.0",
+]
+
+[dependency-groups]
+dev = [
+  "ruff==0.17.6",
+  "mypy==2.4.1",
+  "pytest==9.2.0",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["modules/*/src"]
+extend-exclude = [".runtime", ".staging", "knowledge-bases", "app-runtime-logs"]
+
+[tool.ruff.lint]
+select = [
+  "E", "F", "W", "I", "N", "UP", "ANN", "ASYNC", "S", "BLE", "FBT", "B", "A", "C4", "C90",
+  "DTZ", "ICN", "INP", "LOG", "G", "PIE", "PT", "PYI", "Q", "RSE", "RET", "SLF",
+  "SIM", "TID", "TC", "ARG", "PTH", "PL", "TRY", "FLY", "PERF", "RUF",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"modules/*/tests/**" = ["S101", "S105", "S106", "S603", "PLR2004", "PLR0913", "INP001"]
+"modules/*/src/*/selftest.py" = ["S105", "S106", "S603", "PLR2004"]
+"modules/*/src/*/selftest/**" = ["S105", "S106", "S603", "PLR2004"]
+"modules/M01_quality_gate_and_workspace_guard/src/m01_quality_gate/runner.py" = ["S603"]
+"modules/M12_extended_access_adapter/src/m12_extended_access/browser_install.py" = ["S603"]
+"modules/M06_harvest_core/src/m06_harvest_core/isolation.py" = ["BLE001"]
+"modules/M15_pipeline_orchestrator/src/m15_pipeline/source_runner.py" = ["BLE001"]
+"modules/M17_local_web_ui/src/m17_web_ui/jobs.py" = ["BLE001"]
+"modules/M18_local_mcp_query_server/src/m18_mcp_server/tools.py" = ["BLE001"]
+"modules/M14_knowledge_pack_store/src/m14_knowledge_store/connection.py" = ["FBT003"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 8
+
+[tool.ruff.lint.pylint]
+max-args = 5
+max-branches = 8
+max-returns = 4
+max-statements = 30
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+[tool.ruff.lint.flake8-type-checking]
+runtime-evaluated-base-classes = ["pydantic.BaseModel"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+warn_unreachable = true
+disallow_any_explicit = true
+disallow_any_unimported = true
+
+[tool.pydantic-mypy]
+init_typed = true
+init_forbid_extra = true
+warn_required_dynamic_aliases = true
+
+[tool.pytest.ini_options]
+addopts = "--import-mode=importlib"

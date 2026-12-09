@@ -1,0 +1,112 @@
+import hashlib
+import re
+from pathlib import Path
+
+from pathspec import GitIgnoreSpec
+
+ALWAYS_SKIPPED_DIRS: frozenset[str] = frozenset(
+    {
+        ".git",
+        ".runtime",
+        ".staging",
+        "knowledge-bases",
+        "app-runtime-logs",
+        ".venv",
+        "__pycache__",
+        ".pytest_cache",
+        ".ruff_cache",
+        ".mypy_cache",
+    }
+)
+
+MODULE_DIR_PATTERN: re.Pattern[str] = re.compile(r"^M(\d{2})_([a-z0-9_]+)$")
+MODULE_ID_PATTERN: re.Pattern[str] = re.compile(r"^M(\d{2})$")
+
+
+def normalize_lf_bytes(raw_bytes: bytes) -> bytes:
+    return raw_bytes.replace(b"\r\n", b"\n")
+
+
+def load_gitignore_spec(repo_root: Path) -> GitIgnoreSpec:
+    gitignore_path = repo_root / ".gitignore"
+    if not gitignore_path.is_file():
+        return GitIgnoreSpec.from_lines(())
+    lines = gitignore_path.read_text(encoding="utf-8").splitlines()
+    return GitIgnoreSpec.from_lines(lines)
+
+
+def _is_skipped_relative(rel_posix: str, parts: tuple[str, ...], spec: GitIgnoreSpec) -> bool:
+    if any(part in ALWAYS_SKIPPED_DIRS for part in parts):
+        return True
+    if any(part.endswith((".pyc", ".pyo", ".pyd")) for part in parts):
+        return True
+    return spec.match_file(rel_posix)
+
+
+def iter_tracked_files(repo_root: Path) -> tuple[Path, ...]:
+    spec = load_gitignore_spec(repo_root)
+    collected: list[Path] = []
+    for path in sorted(repo_root.rglob("*")):
+        if not path.is_file():
+            continue
+        rel_path = path.relative_to(repo_root)
+        if _is_skipped_relative(rel_path.as_posix(), rel_path.parts, spec):
+            continue
+        collected.append(path)
+    return tuple(collected)
+
+
+def module_number_from_name(folder_name: str) -> int | None:
+    match = MODULE_DIR_PATTERN.match(folder_name)
+    if match is None:
+        return None
+    return int(match.group(1))
+
+
+def list_module_dirs(repo_root: Path) -> tuple[Path, ...]:
+    modules_dir = repo_root / "modules"
+    if not modules_dir.is_dir():
+        return ()
+    dirs = [entry for entry in modules_dir.iterdir() if entry.is_dir()]
+    return tuple(sorted(dirs, key=lambda item: item.name))
+
+
+def find_module_dir(repo_root: Path, module_id: str) -> Path | None:
+    prefix = f"{module_id}_"
+    for module_dir in list_module_dirs(repo_root):
+        if module_dir.name.startswith(prefix):
+            return module_dir
+    return None
+
+
+def find_module_package_dir(module_dir: Path) -> Path | None:
+    src_dir = module_dir / "src"
+    if not src_dir.is_dir():
+        return None
+    candidates = [
+        entry
+        for entry in sorted(src_dir.iterdir(), key=lambda item: item.name)
+        if entry.is_dir() and entry.name.startswith("m")
+    ]
+    return candidates[0] if candidates else None
+
+
+def compute_tree_hash(repo_root: Path, module_dir: Path) -> str:
+    spec = load_gitignore_spec(repo_root)
+    digest = hashlib.sha256()
+    entries: list[tuple[str, Path]] = []
+    for subdir_name in ("src", "tests"):
+        subdir = module_dir / subdir_name
+        if not subdir.is_dir():
+            continue
+        for file_path in subdir.rglob("*"):
+            if not file_path.is_file():
+                continue
+            rel_repo = file_path.relative_to(repo_root)
+            if _is_skipped_relative(rel_repo.as_posix(), rel_repo.parts, spec):
+                continue
+            entries.append((file_path.relative_to(module_dir).as_posix(), file_path))
+    for rel_posix, file_path in sorted(entries, key=lambda item: item[0]):
+        digest.update(f"{rel_posix}\n".encode())
+        digest.update(normalize_lf_bytes(file_path.read_bytes()))
+    return digest.hexdigest()

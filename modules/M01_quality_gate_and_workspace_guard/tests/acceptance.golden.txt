@@ -1,0 +1,22 @@
+[PASS] A comment line in a Python file is rejected
+[PASS] A text-only statement (docstring) in a Python file is rejected
+[PASS] A comment in a settings file (YAML, TOML or .env) is rejected
+[PASS] A comment in a launcher script (.bat or .sh) is rejected
+[PASS] A '#' sign used inside a shell command, not as a comment, is accepted
+[PASS] A comment in a web page, style sheet or script file is rejected
+[PASS] A module folder with a wrong name or a missing part is rejected
+[PASS] Code that uses a module built later in the order is rejected
+[PASS] A changeable value shared at module level is rejected
+[PASS] A file over 300 lines or a function over 40 lines is rejected
+[PASS] An AI work log that no longer matches the module's code is rejected
+[PASS] Code that breaks a style rule is rejected
+[PASS] Code that is not formatted the standard way is rejected
+[PASS] Code with a type mistake is rejected
+[PASS] A module whose automated tests fail is rejected
+[PASS] A lock file that no longer matches the module settings is rejected
+[PASS] A changed list of checks is refused before any check runs
+[PASS] A clean copy of the app contains no secrets file, no extended-source settings, no caches and no packs
+[PASS] Moving the app to another folder or computer type triggers a fresh setup of its Python environment
+[PASS] Asking for a module that is not built yet prints "Not available yet: module M17 is not built"
+[PASS] A clean sample app folder has 0 rule violations
+[PASS] All automated tests of this module passed

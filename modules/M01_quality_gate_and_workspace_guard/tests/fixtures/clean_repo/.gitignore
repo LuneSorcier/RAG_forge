@@ -1,0 +1,15 @@
+config/*.yaml
+!config/*.example.yaml
+!config/selectors.yaml
+config/secrets.env
+config/extended_sources_mirrors.txt
+.staging/
+.runtime/
+app-runtime-logs/
+knowledge-bases/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/

@@ -1,0 +1,28 @@
+version = 1
+revision = 5
+requires-python = "==3.12.*"
+
+[manifest]
+members = [
+    "m01-sample-alpha",
+    "m02-sample-beta",
+]
+
+[manifest.dependency-groups]
+dev = []
+
+[[package]]
+name = "m01-sample-alpha"
+version = "0.1.0"
+source = { editable = "modules/M01_sample_alpha" }
+
+[[package]]
+name = "m02-sample-beta"
+version = "0.1.0"
+source = { editable = "modules/M02_sample_beta" }
+dependencies = [
+    { name = "m01-sample-alpha" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "m01-sample-alpha", editable = "modules/M01_sample_alpha" }]

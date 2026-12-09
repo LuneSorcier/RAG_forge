@@ -1,0 +1,15 @@
+[project]
+name = "m01-sample-alpha"
+version = "0.1.0"
+requires-python = "==3.12.*"
+dependencies = []
+
+[project.scripts]
+rag-forge-m01 = "m01_sample_alpha.api:main"
+
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/m01_sample_alpha"]
