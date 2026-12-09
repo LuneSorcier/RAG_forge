@@ -1,6 +1,7 @@
 import hashlib
 import re
 from pathlib import Path
+from typing import Self
 
 from pathspec import GitIgnoreSpec
 
@@ -21,6 +22,16 @@ ALWAYS_SKIPPED_DIRS: frozenset[str] = frozenset(
 
 MODULE_DIR_PATTERN: re.Pattern[str] = re.compile(r"^M(\d{2})_([a-z0-9_]+)$")
 MODULE_ID_PATTERN: re.Pattern[str] = re.compile(r"^M(\d{2})$")
+
+
+class ModuleResolutionError(ValueError):
+    @classmethod
+    def invalid_id(cls, module_id: str) -> Self:
+        return cls(f"Invalid module id '{module_id}': must match ^M\\d{{2}}$")
+
+    @classmethod
+    def not_built(cls, module_id: str) -> Self:
+        return cls(f"Not available yet: module {module_id} is not built")
 
 
 def normalize_lf_bytes(raw_bytes: bytes) -> bytes:
@@ -77,6 +88,20 @@ def find_module_dir(repo_root: Path, module_id: str) -> Path | None:
         if module_dir.name.startswith(prefix):
             return module_dir
     return None
+
+
+def resolve_module_dir(
+    repo_root: Path,
+    module_id: str,
+    *,
+    require_pyproject: bool = False,
+) -> Path:
+    if MODULE_ID_PATTERN.fullmatch(module_id) is None:
+        raise ModuleResolutionError.invalid_id(module_id)
+    module_dir = find_module_dir(repo_root, module_id)
+    if module_dir is None or (require_pyproject and not (module_dir / "pyproject.toml").is_file()):
+        raise ModuleResolutionError.not_built(module_id)
+    return module_dir
 
 
 def find_module_package_dir(module_dir: Path) -> Path | None:

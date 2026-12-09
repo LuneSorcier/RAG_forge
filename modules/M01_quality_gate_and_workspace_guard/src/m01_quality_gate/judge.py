@@ -6,12 +6,14 @@ import sys
 import tempfile
 from pathlib import Path
 
+from pydantic import ValidationError
+
 from m01_quality_gate.contracts import AcceptanceCheck, AcceptanceReport, AcceptRequest
 from m01_quality_gate.discovery import (
-    find_module_dir,
     list_module_dirs,
     module_number_from_name,
     normalize_lf_bytes,
+    resolve_module_dir,
 )
 from m01_quality_gate.runner import run_pytest_for_module, run_selftest_watched
 
@@ -88,10 +90,14 @@ def _copy_runtime_logs_back(repo_root: Path, tmp_root: Path) -> Path | None:
 def _load_selftest_checks(report_path: Path) -> list[AcceptanceCheck]:
     if not report_path.is_file():
         return []
-    raw_items = json.loads(report_path.read_text(encoding="utf-8"))
-    if not isinstance(raw_items, list):
+    try:
+        raw_items = json.loads(report_path.read_text(encoding="utf-8"))
+        if not isinstance(raw_items, list):
+            return []
+        checks = [AcceptanceCheck.model_validate(item) for item in raw_items]
+    except (json.JSONDecodeError, ValidationError):
         return []
-    return [AcceptanceCheck.model_validate(item) for item in raw_items]
+    return checks
 
 
 def _append_judge_checks(
@@ -235,11 +241,10 @@ def _judge_single_module(repo_root: Path, module_dir: Path) -> AcceptanceReport:
 
 def accept_target_modules(request: AcceptRequest) -> tuple[AcceptanceReport, ...]:
     if request.module_ids:
-        dirs: list[Path] = []
-        for module_id in request.module_ids:
-            mod_dir = find_module_dir(request.repo_root, module_id)
-            if mod_dir is not None:
-                dirs.append(mod_dir)
+        dirs = [
+            resolve_module_dir(request.repo_root, module_id, require_pyproject=True)
+            for module_id in request.module_ids
+        ]
     else:
         dirs = list(list_module_dirs(request.repo_root))
     return tuple(_judge_single_module(request.repo_root, mod_dir) for mod_dir in dirs)

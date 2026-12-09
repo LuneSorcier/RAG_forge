@@ -15,9 +15,9 @@ from m01_quality_gate.contracts import AcceptRequest, NewModuleRequest
 
 def test_create_new_module_scaffolds_deliverable_layout_and_matching_log(tmp_path: Path) -> None:
     created = create_new_module(
-        NewModuleRequest(repo_root=tmp_path, module_id="M05", slug="query_planner")
+        NewModuleRequest(repo_root=tmp_path, module_id="M05", slug="semantic_query_planner")
     )
-    assert created == tmp_path / "modules" / "M05_query_planner"
+    assert created == tmp_path / "modules" / "M05_semantic_query_planner"
     assert (created / "pyproject.toml").is_file()
     assert (created / "src" / "m05_query_planner" / "__init__.py").read_text(encoding="utf-8") == ""
     assert (created / "src" / "m05_query_planner" / "py.typed").is_file()
@@ -85,7 +85,11 @@ def test_dispatch_launch_refuses_unbuilt_module(
 
 def test_accept_modules_refuses_tampered_golden_list(tmp_path: Path) -> None:
     created = create_new_module(
-        NewModuleRequest(repo_root=tmp_path, module_id="M02", slug="runtime_demo")
+        NewModuleRequest(
+            repo_root=tmp_path,
+            module_id="M02",
+            slug="runtime_config_and_observability",
+        )
     )
     ticket_dir = tmp_path / ".scratch" / "rag-forge" / "issues"
     ticket_dir.mkdir(parents=True)

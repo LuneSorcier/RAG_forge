@@ -14,9 +14,10 @@ from m01_quality_gate.contracts import (
     NewModuleRequest,
 )
 from m01_quality_gate.discovery import (
+    ModuleResolutionError,
     compute_tree_hash,
-    find_module_dir,
     iter_tracked_files,
+    resolve_module_dir,
 )
 from m01_quality_gate.import_rules import check_import_contracts
 from m01_quality_gate.judge import accept_target_modules
@@ -31,18 +32,18 @@ from m01_quality_gate.runner import (
 )
 from m01_quality_gate.selftest.harness import run_m01_selftest
 from m01_quality_gate.state_rules import check_shared_mutable_state
-from m01_quality_gate.workspace_ops import emit_runtime_log, run_clean_copy, scaffold_new_module
+from m01_quality_gate.workspace_ops import (
+    WorkspaceCommandError,
+    emit_runtime_log,
+    run_clean_copy,
+    scaffold_new_module,
+)
 
 
 def _resolve_target_dirs(repo_root: Path, module_ids: tuple[str, ...]) -> tuple[Path, ...]:
     if not module_ids:
         return ()
-    found: list[Path] = []
-    for module_id in module_ids:
-        mod_dir = find_module_dir(repo_root, module_id)
-        if mod_dir is not None:
-            found.append(mod_dir)
-    return tuple(found)
+    return tuple(resolve_module_dir(repo_root, module_id) for module_id in module_ids)
 
 
 def check_gate(request: GateRequest) -> GateReport:
@@ -82,9 +83,7 @@ def accept_modules(request: AcceptRequest) -> tuple[AcceptanceReport, ...]:
 
 
 def compute_module_tree_hash(repo_root: Path, module_id: str) -> str:
-    module_dir = find_module_dir(repo_root, module_id)
-    if module_dir is None:
-        raise FileNotFoundError(module_id)
+    module_dir = resolve_module_dir(repo_root, module_id)
     return compute_tree_hash(repo_root, module_dir)
 
 
@@ -125,6 +124,9 @@ def _run_check_cli(repo_root: Path, module_ids: list[str]) -> int:
 
 
 def _run_accept_cli(repo_root: Path, module_ids: list[str], *, run_all: bool) -> int:
+    if not run_all and not module_ids:
+        sys.stdout.write("Specify at least one module id (e.g. M01) or --all\n")
+        return 1
     targets = () if run_all else tuple(module_ids)
     reports = accept_modules(AcceptRequest(repo_root=repo_root, module_ids=targets))
     passed = bool(reports) and all(report.passed for report in reports)
@@ -210,7 +212,15 @@ def _dispatch_cli(repo_root: Path, parsed: argparse.Namespace) -> int:
     return exit_code
 
 
+def _run_cli_safely(repo_root: Path, parsed: argparse.Namespace) -> int:
+    try:
+        return _dispatch_cli(repo_root, parsed)
+    except (ModuleResolutionError, WorkspaceCommandError) as exc:
+        sys.stdout.write(f"{exc}\n")
+        return 1
+
+
 def main() -> None:
     repo_root = Path.cwd().resolve()
     parsed = _build_parser().parse_args(sys.argv[1:])
-    raise SystemExit(_dispatch_cli(repo_root, parsed))
+    raise SystemExit(_run_cli_safely(repo_root, parsed))

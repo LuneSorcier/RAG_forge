@@ -1,20 +1,46 @@
 import json
+import re
 import secrets
 import shutil
 import sys
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
+from types import MappingProxyType
+from typing import Self
 
 from m01_quality_gate.agent_log_rules import redact_secrets
 from m01_quality_gate.contracts import NewModuleRequest
 from m01_quality_gate.discovery import (
     MODULE_ID_PATTERN,
     compute_tree_hash,
+    find_module_dir,
     iter_tracked_files,
 )
 
 HATCHLING_VERSION: str = "1.33.0"
+MODULE_SLUG_PATTERN: re.Pattern[str] = re.compile(r"^[a-z0-9_]+$")
+SPEC_MODULE_NAMES: MappingProxyType[str, tuple[str, str]] = MappingProxyType(
+    {
+        "M02": ("runtime_config_and_observability", "m02_runtime"),
+        "M03": ("llm_gateway", "m03_llm_gateway"),
+        "M04": ("embedding_engine", "m04_embeddings"),
+        "M05": ("semantic_query_planner", "m05_query_planner"),
+        "M06": ("harvest_core", "m06_harvest_core"),
+        "M07": ("scholarly_harvesters", "m07_scholarly"),
+        "M08": ("book_archive_harvesters", "m08_books_archives"),
+        "M09": ("community_web_harvesters", "m09_community_web"),
+        "M10": ("dedup_and_acquisition_planner", "m10_acquisition_planner"),
+        "M11": ("staging_guard_and_downloader", "m11_staging_guard"),
+        "M12": ("extended_access_adapter", "m12_extended_access"),
+        "M13": ("content_extractor_ocr_and_chunker", "m13_content_extractor"),
+        "M14": ("knowledge_pack_store", "m14_knowledge_store"),
+        "M15": ("pipeline_orchestrator", "m15_pipeline"),
+        "M16": ("headless_cli", "m16_cli"),
+        "M17": ("local_web_ui", "m17_web_ui"),
+        "M18": ("local_mcp_query_server", "m18_mcp_server"),
+    }
+)
 CLEAN_COPY_RUNTIME_DIRS: tuple[str, ...] = (
     "app-runtime-logs",
     ".staging",
@@ -26,6 +52,28 @@ SEED_CONTRACTS_BODY: str = (
     'class ModuleStatus(BaseModel, frozen=True, extra="forbid"):\n'
     "    ready: bool = True\n"
 )
+
+
+class WorkspaceCommandError(ValueError):
+    @classmethod
+    def invalid_module_id(cls, module_id: str) -> Self:
+        return cls(f"Invalid module id '{module_id}': must match ^M\\d{{2}}$")
+
+    @classmethod
+    def invalid_slug(cls, slug: str) -> Self:
+        return cls(f"Invalid module slug '{slug}': must match ^[a-z0-9_]+$")
+
+    @classmethod
+    def already_exists(cls, module_id: str, folder: str) -> Self:
+        return cls(f"Module {module_id} already exists: {folder}")
+
+    @classmethod
+    def unsupported_module(cls, module_id: str) -> Self:
+        return cls(f"Unsupported module id '{module_id}': expected M02-M18")
+
+    @classmethod
+    def slug_mismatch(cls, module_id: str, slug: str, expected_slug: str) -> Self:
+        return cls(f"Invalid slug '{slug}' for {module_id}: expected '{expected_slug}'")
 
 
 def _format_utc_stamp() -> str:
@@ -96,13 +144,27 @@ def _write_module_source_files(src_pkg: Path) -> None:
     )
 
 
-def scaffold_new_module(request: NewModuleRequest) -> Path:
-    match = MODULE_ID_PATTERN.match(request.module_id)
+def _validate_new_module(request: NewModuleRequest) -> tuple[str, str, str]:
+    match = MODULE_ID_PATTERN.fullmatch(request.module_id)
     if match is None:
-        raise ValueError(request.module_id)
-    module_num = match.group(1)
-    pkg_name = f"m{module_num}_{request.slug}"
-    dist_name = pkg_name.replace("_", "-")
+        raise WorkspaceCommandError.invalid_module_id(request.module_id)
+    if MODULE_SLUG_PATTERN.fullmatch(request.slug) is None:
+        raise WorkspaceCommandError.invalid_slug(request.slug)
+    existing = find_module_dir(request.repo_root, request.module_id)
+    if existing is not None:
+        rel_folder = existing.relative_to(request.repo_root).as_posix()
+        raise WorkspaceCommandError.already_exists(request.module_id, rel_folder)
+    spec_names = SPEC_MODULE_NAMES.get(request.module_id)
+    if spec_names is None:
+        raise WorkspaceCommandError.unsupported_module(request.module_id)
+    expected_slug, pkg_name = spec_names
+    if request.slug != expected_slug:
+        raise WorkspaceCommandError.slug_mismatch(request.module_id, request.slug, expected_slug)
+    return (match.group(1), pkg_name, pkg_name.replace("_", "-"))
+
+
+def scaffold_new_module(request: NewModuleRequest) -> Path:
+    module_num, pkg_name, dist_name = _validate_new_module(request)
     module_dir = request.repo_root / "modules" / f"{request.module_id}_{request.slug}"
     src_pkg = module_dir / "src" / pkg_name
     tests_dir = module_dir / "tests"
