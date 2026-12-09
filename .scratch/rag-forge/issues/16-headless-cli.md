@@ -8,10 +8,9 @@ Golden SHA-256: 99ae5c0182d70a7e84d0f5a01ee598478acb1c9f65913dd10e273a95d75f53a2
 
 ## What to build
 
-The `rag-forge` command. It renders pipeline events as console lines, prompts in the terminal for Visible Browser Handoff, and turns words into `PipelineCommand`s.
+Provides the `rag-forge` command-line interface translating CLI arguments into M15 `PipelineCommand`s, rendering pipeline events to the console, and prompting in the terminal for Visible Browser Handoff.
 
-- **Rules:** 
-  - **Terminal handoff.** The prompt waits for Enter (`done`) or `s` then Enter (`skip`) until `timeout_seconds`, then returns `timed_out`.
+- **Rules:** - **Terminal handoff.** The prompt waits for Enter (`done`) or `s` then Enter (`skip`) until `timeout_seconds`, then returns `timed_out`.
   - **Key entry.** The key is read with `getpass` and never echoed.
   - **Invalid depth.** An invalid `--depth` prints "depth must be quick, standard, deep or mariana_deep".
   - **Languages.** `--languages` takes comma-separated codes from `SUPPORTED_LANGUAGES`. An unknown code prints "unknown language code: <code>".
@@ -20,7 +19,7 @@ The `rag-forge` command. It renders pipeline events as console lines, prompts in
 
 - **Folder:** `modules/M16_headless_cli/`, package `m16_cli`
 - **Depends On:** M02, M15.
-- **Input Contract** (command-line words):
+- **Input Contract:** `argv: Sequence[str]` parsed into these subcommands:
   - `rag-forge init`: asks for the AI preset, the model and the key
   - `rag-forge build --prompt "<text>" [--depth quick|standard|deep|mariana_deep] [--mode full_auto|review_plan] [--languages en,ja,ru] [--demo standard|handoff]`
   - `rag-forge resume <topic-slug> [--mode full_auto|review_plan]`
@@ -28,10 +27,9 @@ The `rag-forge` command. It renders pipeline events as console lines, prompts in
   - `rag-forge query <topic-slug> "<text>" [--top-k 8]`
   - `rag-forge inspect <topic-slug>`
   - `rag-forge doctor [--provision]`
-- **Output Contract:** 
-  - **Entry function:** `api.main()` serves both `rag-forge` and `rag-forge-m16`.
+- **Output Contract:** - **Entry functions:** `api.run_cli(argv: Sequence[str]) -> Literal[0, 1]` and `api.main() -> None` (serves both `rag-forge` and `rag-forge-m16`).
   - **Output:** one console line per event, then the `PipelineResult` as numbered text. A `WarningRaised` event prints `WARNING: <message>`. The last line is `status: <status>`.
-  - **Exit codes:** 0 for `completed` or `paused_for_review`, 1 otherwise.
+  - **Exit codes (`Literal[0, 1]`):** `0` for `completed` or `paused_for_review`, `1` otherwise.
 
 ## Acceptance
 

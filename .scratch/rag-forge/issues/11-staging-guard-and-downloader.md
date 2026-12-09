@@ -8,16 +8,9 @@ Golden SHA-256: 4f3441db685a445a6a76db03a2a0e60cc60ee024b1e64c3148e5ab4fa0a85549
 
 ## What to build
 
-Sole owner of `.staging/` and of the Staged Artifact Lease (one raw file at a time). It:
-  - holds one build lock per app folder;
-  - deletes leftover files at startup;
-  - downloads with byte, time and attempt limits, computing SHA-256 while streaming;
-  - refuses links to private networks;
-  - owns the `ExtendedAccessPort`;
-  - deletes the raw file on every exit path.
+Owns `.staging/`, the per-folder build lock, SSRF-checked bounded downloads with streaming SHA-256, `ExtendedAccessPort`, and unconditional single-file lease deletion on every exit path.
 
-- **Rules:** 
-  - **Build lock.** The lock is `filelock.FileLock(paths.locks_dir/"build.lock", timeout=0)`, held for the whole guard. The OS releases it when the process dies.
+- **Rules:** - **Build lock.** The lock is `filelock.FileLock(paths.locks_dir/"build.lock", timeout=0)`, held for the whole guard. The OS releases it when the process dies.
   - **Order of attempts:**
     1. Each link in order, each tried up to `max_attempts` times.
     2. Then `extended.find(target)`. A `resolved_url` is downloaded with the same limits and channel `extended_access`. Its cookies go into an `httpx.Cookies` jar with their domain and path, so they survive redirects within that domain, and its headers are sent. Cookie values are never logged. `handoff_deferred` becomes `deferred_human`. Everything else becomes `unavailable`.
@@ -28,27 +21,26 @@ Sole owner of `.staging/` and of the Staged Artifact Lease (one raw file at a ti
 
 - **Folder:** `modules/M11_staging_guard_and_downloader/`, package `m11_staging_guard`
 - **Depends On:** M02 (runtime libraries: httpx, filelock).
-- **Input Contract:** 
-  - `TargetLink(url, channel: Literal["open_link", "open_access_locator"])`
-  - `AcquisitionTarget(canonical_id, source_kind, title, doi?, isbn?, links: tuple[TargetLink, ...])`
+- **Input Contract:** - `TargetLink(url: str, channel: Literal["open_link", "open_access_locator"])`
+  - `AcquisitionTarget(canonical_id: CanonicalSourceId, source_kind: SourceKind, title: str, doi: str | None = None, isbn: str | None = None, links: tuple[TargetLink, ...] = ())`
   - `DownloadLimits(max_bytes: int, timeout_seconds: float, max_attempts: int)`
   - `DestinationPolicy(user_agent: str, allowed_loopback_ports: tuple[int, ...] = ())`: every download sends `user_agent`
   - an injected `ExtendedAccessPort` (`NoExtendedAccess` when disabled)
-  - settings section `staging`
-- **Output Contract:** 
-  - **Entry functions:**
-    - `api.limits_from_settings(context) -> DownloadLimits`
-    - `api.open_staging_guard(context, limits, policy, extended) -> AbstractContextManager[StagingGuard]`: takes the build lock and sweeps leftovers on entry
-  - **Guard:** `StagingGuard.acquire(target) -> AbstractContextManager[StagingOutcome]`.
+  - settings section `staging` (`StagingSettings`)
+- **Output Contract:** - **Entry functions:**
+    - `api.limits_from_settings(context: RuntimeContext) -> DownloadLimits`
+    - `api.open_staging_guard(context: RuntimeContext, limits: DownloadLimits, policy: DestinationPolicy, extended: ExtendedAccessPort) -> AbstractContextManager[StagingGuard]`: takes the build lock and sweeps leftovers on entry
+  - **Guard (`Protocol`):** `StagingGuard.acquire(target: AcquisitionTarget) -> AbstractContextManager[StagingOutcome]`.
   - **Results:**
-    - `StagingOutcome(status: Literal["staged", "exceeded_byte_limit", "timed_out", "unavailable", "deferred_human", "failed"], artifact: StagedArtifact?, failure_reason?)`
-    - `StagedArtifact(canonical_id, acquisition_channel: Literal["open_link", "open_access_locator", "extended_access"], resolved_url, path: Path, byte_size: int, sha256_hex, content_type_header?, attempts_used: int)`
+    - `StagingOutcome(status: Literal["staged", "exceeded_byte_limit", "timed_out", "unavailable", "deferred_human", "failed"], artifact: StagedArtifact | None = None, failure_reason: str | None = None)`
+    - `StagedArtifact(canonical_id: CanonicalSourceId, acquisition_channel: Literal["open_link", "open_access_locator", "extended_access"], resolved_url: str, path: Path, byte_size: int, sha256_hex: str, content_type_header: str | None = None, attempts_used: int)`
   - **Extended access port:**
     - `ExtendedAccessPort` Protocol: `find(target: AcquisitionTarget) -> ExtendedFetchResult`
-    - `ExtendedFetchResult(status: Literal["resolved_url", "handoff_deferred", "unavailable", "skipped_unconfigured", "error"], resolved_url?, cookies: tuple[SessionCookie, ...], request_headers: tuple[tuple[str, str], ...], detail)`, where `SessionCookie(name, value: SecretStr, domain, path)` and `request_headers` holds only `User-Agent` and `Referer`
+    - `SessionCookie(name: str, value: SecretStr, domain: str, path: str)`
+    - `ExtendedFetchResult(status: Literal["resolved_url", "handoff_deferred", "unavailable", "skipped_unconfigured", "error"], resolved_url: str | None = None, cookies: tuple[SessionCookie, ...] = (), request_headers: tuple[tuple[str, str], ...] = (), detail: str)` (`request_headers` holds only `User-Agent` and `Referer`)
     - `NoExtendedAccess` adapter
   - **Settings model:** `StagingSettings`.
-  - **Errors:** `BuildFolderBusy` ("Another build is using this app folder") and `StagingDeleteFailed(path)` ("Cannot delete the raw file <path>; close any program using it").
+  - **Errors:** `BuildFolderBusy(Exception)` (`"Another build is using this app folder"`) and `StagingDeleteFailed(path: Path)` (`"Cannot delete the raw file <path>; close any program using it"`).
 
 ## Acceptance
 

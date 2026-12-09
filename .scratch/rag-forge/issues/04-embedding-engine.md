@@ -10,8 +10,7 @@ Golden SHA-256: 683a68cfb316d7dbc80f4a1b51171a5bc4d607ea9ade0c4932d88b9b0d8de3b4
 
 Turns text into vectors on the local CPU with fastembed, keeps the model in `paths.models_dir/fastembed`, and counts tokens for chunk sizing.
 
-- **Rules:** 
-  - **Model registration:**
+- **Rules:** - **Model registration:**
     - If `TextEmbedding.list_supported_models()` lists the model, use it directly.
     - Otherwise, once per process and only when not yet registered, call `TextEmbedding.add_custom_model(model="intfloat/multilingual-e5-small", pooling=PoolingType.MEAN, normalization=True, sources=ModelSource(hf="intfloat/multilingual-e5-small"), dim=384, model_file="onnx/model.onnx")`.
     - Ticket 04's first task records the ONNX file's SHA-256 in its agent log.
@@ -27,19 +26,18 @@ Turns text into vectors on the local CPU with fastembed, keeps the model in `pat
 
 - **Folder:** `modules/M04_embedding_engine/`, package `m04_embeddings`
 - **Depends On:** M02 (runtime libraries: fastembed, tokenizers).
-- **Input Contract:** `embed(texts: Sequence[str], usage: Literal["query", "passage"])`; `count_tokens(text: str) -> int`; settings section `embeddings`.
-- **Output Contract:** 
-  - **Entry functions:**
-    - `api.build_engine(context, model_id: str?) -> EmbeddingEngine`: never downloads; raises `EmbeddingModelUnavailable` when the model is not on disk
-    - `api.fetch_model(context, model_id: str?) -> None`
-  - **Protocol:** `EmbeddingEngine` with `@property model_id`, `@property dimensions`, `embed(...) -> EmbeddingBatch`, `count_tokens(...)` and `relevance(cosine: float) -> float`.
+- **Input Contract:** `embed(texts: Sequence[str], usage: Literal["query", "passage"]) -> EmbeddingBatch`; `count_tokens(text: str) -> int`; settings section `embeddings` (`EmbeddingsSettings`).
+- **Output Contract:** - **Entry functions:**
+    - `api.build_engine(context: RuntimeContext, model_id: str | None = None) -> EmbeddingEngine`: never downloads; raises `EmbeddingModelUnavailable` when the model is not on disk
+    - `api.fetch_model(context: RuntimeContext, model_id: str | None = None) -> None`
+  - **Protocol:** `EmbeddingEngine` with `@property model_id -> str`, `@property dimensions -> int`, `embed(texts: Sequence[str], usage: Literal["query", "passage"]) -> EmbeddingBatch`, `count_tokens(text: str) -> int` and `relevance(cosine: float) -> float`.
   - **Result:** `EmbeddingBatch(model_id: str, dimensions: int, vectors: tuple[tuple[float, ...], ...])`.
   - **Adapters:**
     - `FastEmbedEngine`
     - `FakeEmbeddingEngine`: each lower-cased word is hashed into one of 384 buckets and the vector is L2-normalised, so cosine similarity measures word overlap
   - **Commands:** `rag-forge-m04 fetch-model` and `self-test`.
   - **Settings model:** `EmbeddingsSettings`.
-  - **Error:** `EmbeddingModelUnavailable(model_id)`.
+  - **Error:** `EmbeddingModelUnavailable(model_id: str)`.
 
 ## Acceptance
 

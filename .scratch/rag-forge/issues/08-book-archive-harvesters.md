@@ -8,19 +8,17 @@ Golden SHA-256: 436d71555c7ce273f35e0090df7e58ae17353da0b543cd94710aa3de29ecd5df
 
 ## What to build
 
-Provider adapters for Open Library and Internet Archive.
+Provides `HarvestProvider` adapters for Open Library and Internet Archive with MARC 21 language filtering.
 
-- **Rules:** 
-  - **Formats.** Internet Archive download links are kept only for files whose format is PDF, EPUB or plain text.
+- **Rules:** - **Formats.** Internet Archive download links are kept only for files whose format is PDF, EPUB or plain text.
   - **Languages.** Open Library and Internet Archive filter by language as in M06's provider-language table, with MARC 21 bibliographic codes from a fixed table in M08 (`eng`, `chi`, `rus`, `ger`, `fre`, `dut`, `gre`, `rum`, `tgl`, never the ISO 639-2/T forms `zho`, `deu`, `fra`, `nld`, `ell`, `ron`). Ticket 08 records whether Open Library honours the `language` field inside `q` or as a URL parameter.
 
 ## Interface
 
 - **Folder:** `modules/M08_book_archive_harvesters/`, package `m08_books_archives`
 - **Depends On:** M02, M06.
-- **Input Contract:** settings section `harvest`; `HarvestQuery`.
-- **Output Contract:** 
-  - **Entry function:** `api.book_archive_providers(context) -> tuple[HarvestProvider, ...]`.
+- **Input Contract:** settings section `harvest` (`HarvestSettings`); `HarvestQuery`.
+- **Output Contract:** - **Entry function:** `api.book_archive_providers(context: RuntimeContext) -> tuple[HarvestProvider, ...]`.
   - **Commands:** `rag-forge-m08 record-fixtures` and `self-test`.
 
 ## Acceptance

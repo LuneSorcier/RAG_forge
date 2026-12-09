@@ -8,17 +8,9 @@ Golden SHA-256: 9c8849768875bed90b88d474b0df2e35e8641132aa5e69d715878e9a195410ea
 
 ## What to build
 
-A FastAPI server on `127.0.0.1:8765` with zero-build static HTML, JS and CSS (no CDN, no comments). It covers:
-  - the first-run setup form;
-  - the build form;
-  - the Review-Plan checklist;
-  - live SSE progress with a raw-file counter;
-  - the Visible Browser Handoff prompt;
-  - the Cancel button;
-  - the search page.
+Serves a loopback-only FastAPI and zero-build static HTML/JS/CSS interface over M15 with live SSE progress, setup, Review-Plan toggling, resume, cancellation, Visible Browser Handoff and search.
 
-- **Rules:** 
-  - **Port.** If 8765 is busy, the next `port_attempts` ports are tried, and the chosen address is printed.
+- **Rules:** - **Port.** If 8765 is busy, the next `port_attempts` ports are tried, and the chosen address is printed.
   - **Per-launch token.** A random token is created at each launch. The browser is opened at `/?token=<token>`, and the page keeps it in `sessionStorage`. Every `POST` must carry header `X-RAG-Forge-Token`, and the SSE URL carries `token=`.
   - **Allowed hosts.** `TrustedHostMiddleware(allowed_hosts=["127.0.0.1", "localhost"])`.
   - **Builds.**
@@ -32,34 +24,33 @@ A FastAPI server on `127.0.0.1:8765` with zero-build static HTML, JS and CSS (no
 
 - **Folder:** `modules/M17_local_web_ui/`, package `m17_web_ui`
 - **Depends On:** M02, M15 (runtime libraries: fastapi, uvicorn, sse-starlette, anyio).
-- **Input Contract:** 
-  - **Payloads:**
-    - `WebStartBuildPayload(prompt, depth_profile: DepthProfileName?, execution_mode: ExecutionMode?, search_languages: tuple[LanguageCode, ...]?, demo: Literal["none", "standard", "handoff"] = "none")`. The build form shows the Search Languages as checkboxes, prefilled from `GET /api/build-defaults` (M15's `BuildDefaultsCommand`).
-    - `WebResumeBuildPayload(execution_mode: ExecutionMode? = None)`
-    - `WebConfirmPlanPayload(excluded_numbers: tuple[int, ...])`
+- **Input Contract:** - **Payloads:**
+    - `WebStartBuildPayload(prompt: str, depth_profile: DepthProfileName | None = None, execution_mode: ExecutionMode | None = None, search_languages: tuple[LanguageCode, ...] | None = None, demo: Literal["none", "standard", "handoff"] = "none")`. The build form shows the Search Languages as checkboxes, prefilled from `GET /api/build-defaults` (M15's `BuildDefaultsCommand`).
+    - `WebResumeBuildPayload(execution_mode: ExecutionMode | None = None)`
+    - `WebConfirmPlanPayload(excluded_numbers: tuple[int, ...] = ())`
     - `WebHandoffDecision(action: Literal["done", "skip"])`
-    - `WebSetupPayload(preset, base_url?, model?, api_key: SecretStr?)`
-    - `WebSearchPayload(topic_slug, query_text, top_k: int?)`
+    - `WebSetupPayload(preset: LlmPreset, base_url: str | None = None, model: str | None = None, api_key: SecretStr | None = None)`
+    - `WebSearchPayload(topic_slug: str, query_text: str, top_k: int | None = None)`
   - **Routes:**
     - `GET /` (static files)
     - `GET /api/packs` (calls M15 `ListPacksCommand`, returns `ListPacksResult` JSON)
-    - `GET /api/build-defaults`
-    - `POST /api/setup`
-    - `POST /api/builds`
-    - `POST /api/builds/{topic_slug}/resume` (calls M15 `ResumeCommand`, returns `WebBuildJobResponse`)
-    - `GET /api/builds/{job_id}/events` (SSE)
-    - `POST /api/builds/{job_id}/confirm`
-    - `POST /api/builds/{job_id}/cancel`
-    - `POST /api/handoffs/{handoff_id}`
-    - `POST /api/search`
-- **Output Contract:** 
-  - **Entry functions:**
-    - `api.create_app(context) -> FastAPI`
-    - `api.main()` serves both `rag-forge-web` and `rag-forge-m17`
-  - **Build response:** `WebBuildJobResponse(job_id, topic_slug, events_url, status: Literal["running", "paused_for_review", "awaiting_handoff", "completed", "cancelled", "failed"])`.
+    - `GET /api/build-defaults` (calls M15 `BuildDefaultsCommand`, returns `BuildDefaults` JSON)
+    - `POST /api/setup` (calls M15 `ConfigureLlmCommand`, returns `SetupResult` JSON)
+    - `POST /api/builds` (starts M15 `BuildCommand`, returns `WebBuildJobResponse` JSON)
+    - `POST /api/builds/{topic_slug}/resume` (starts M15 `ResumeCommand`, returns `WebBuildJobResponse` JSON)
+    - `GET /api/builds/{job_id}/events` (SSE stream of `PipelineEvent` JSON)
+    - `POST /api/builds/{job_id}/confirm` (runs M15 `ConfirmPlanCommand`, returns `WebBuildJobResponse` JSON)
+    - `POST /api/builds/{job_id}/cancel` (cancels active `CancelToken`, returns `WebBuildJobResponse` JSON)
+    - `POST /api/handoffs/{handoff_id}` (delivers `WebHandoffDecision` to awaiting `OperatorPrompt`)
+    - `POST /api/search` (calls M15 `QueryCommand`, returns `QueryResult` JSON)
+  - **Settings:** section `web_ui` (`WebUiSettings`).
+- **Output Contract:** - **Entry functions:**
+    - `api.create_app(context: RuntimeContext) -> FastAPI`
+    - `api.main() -> None` serves both `rag-forge-web` and `rag-forge-m17`
+  - **Build response:** `WebBuildJobResponse(job_id: str, topic_slug: str, events_url: str, status: Literal["running", "paused_for_review", "awaiting_handoff", "completed", "cancelled", "failed"])`.
   - **Events and results:** an SSE stream of `PipelineEvent` JSON, `ListPacksResult` JSON, and search results as `QueryResult` JSON.
   - **Settings model:** `WebUiSettings`.
-  - **Conflicts:** HTTP 409 with "A build is already running" while a build runs.
+  - **Conflicts:** HTTP 409 with `"A build is already running"` while a build runs.
   - **Keys:** never returned.
 
 ## Acceptance

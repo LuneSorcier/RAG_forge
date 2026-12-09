@@ -8,10 +8,9 @@ Golden SHA-256: 3d47373d0ba63a547d67469f15a9663fc659616d3c8fe96308623b71dfb0e1b5
 
 ## What to build
 
-Returns typed, validated structured answers from any OpenAI-compatible endpoint (Ollama `/v1`, OpenAI, Gemini's OpenAI endpoint, OpenRouter). It retries invalid output in one place.
+Returns validated, typed structured answers with centralized retries and reachability checks from any OpenAI-compatible LLM endpoint (Ollama `/v1`, OpenAI, Gemini, or OpenRouter).
 
-- **Rules:** 
-  1. The response model's JSON schema is appended to the system prompt.
+- **Rules:** 1. The response model's JSON schema is appended to the system prompt.
   2. The reply is parsed with `model_validate_json` after removing a surrounding code fence.
   3. Each failure (bad JSON or failed validation) counts one attempt, up to `llm.max_attempts`.
   4. The API key comes from `context.secret(llm.api_key_secret)`. A missing key is allowed, for Ollama.
@@ -21,17 +20,15 @@ Returns typed, validated structured answers from any OpenAI-compatible endpoint 
 
 - **Folder:** `modules/M03_llm_gateway/`, package `m03_llm_gateway`
 - **Depends On:** M02 (runtime library: openai).
-- **Input Contract:** 
-  - `CompletionRequest(system_prompt: str, user_prompt: str, temperature: float = 0.0)`
-  - settings section `llm`
-- **Output Contract:** 
-  - **Entry function:** `api.build_gateway(context) -> LlmGateway`.
-  - **Protocol:** `LlmGateway` with `complete[T: BaseModel](request, response_model: type[T]) -> CompletionResult[T]` and `ping() -> bool`.
+- **Input Contract:** - `CompletionRequest(system_prompt: str, user_prompt: str, temperature: float = 0.0)`
+  - settings section `llm` (`LlmSettings`)
+- **Output Contract:** - **Entry function:** `api.build_gateway(context: RuntimeContext) -> LlmGateway`.
+  - **Protocol:** `LlmGateway` with `complete[T: BaseModel](request: CompletionRequest, response_model: type[T]) -> CompletionResult[T]` and `ping() -> bool`.
   - **Result:** `CompletionResult[T: BaseModel](value: T, model: str, attempts_used: int)`.
   - **Adapters:** `OpenAiCompatibleGateway` and `FakeLlmGateway(answers: tuple[str, ...])`.
   - **Commands:** `rag-forge-m03 ping` (opt-in live reachability check; prints `PASS` or `DEGRADED`) and `self-test`.
   - **Settings model:** `LlmSettings`.
-  - **Errors:** `LlmUnavailable` and `LlmInvalidOutput`.
+  - **Errors:** `LlmUnavailable(message: str)` and `LlmInvalidOutput(message: str, attempts_used: int)`.
 
 ## Acceptance
 

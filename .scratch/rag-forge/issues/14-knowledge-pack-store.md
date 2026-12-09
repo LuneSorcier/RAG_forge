@@ -8,14 +8,9 @@ Golden SHA-256: 2445f07eea94fed1b221deb6fc2f582642098b122c1a1337ec6662c66c898d07
 
 ## What to build
 
-Sole writer of `knowledge-bases/`.
-  - **Source of truth.** `index.sqlite` (SQLite with FTS5 and sqlite-vec) is the single source of truth.
-  - **Exports.** The Markdown corpus, chunk ledger, plan and Provenance Manifest are exports. Only the writer regenerates them, writing each to a temporary file and renaming it into place.
-  - **Commits.** It commits one source per transaction, and records every other outcome.
-  - **Retrieval.** It serves Hybrid Retrieval.
+Sole writer of `knowledge-bases/`, persisting committed sources and outcomes transactionally in single-file SQLite (`FTS5` + `sqlite-vec`), regenerating Markdown/JSONL/manifest exports, and serving Hybrid Retrieval.
 
-- **Rules:** 
-  - **Schema** (`pack_format_version` "1"):
+- **Rules:** - **Schema** (`pack_format_version` "1"):
     - `pack_meta(key PRIMARY KEY, value)`
     - `sources(canonical_id PRIMARY KEY, ...manifest fields)`
     - `chunks(rowid INTEGER PRIMARY KEY, chunk_id UNIQUE, canonical_id, chunk_index, heading_path, page_start, page_end, token_count, text)`
@@ -39,45 +34,52 @@ Sole writer of `knowledge-bases/`.
 
 - **Folder:** `modules/M14_knowledge_pack_store/`, package `m14_knowledge_store`
 - **Depends On:** M02, M04 (runtime library: sqlite-vec).
-- **Input Contract:** 
-  - **Open request:** `PackOpenRequest(topic_slug, canonical_title, brief_hash, execution_mode: ExecutionMode = "full_auto")` (persists `execution_mode` in `pack_meta` so `resume` knows the pack's mode).
+- **Input Contract:** - **Open request:** `PackOpenRequest(topic_slug: str, canonical_title: str, brief_hash: str, execution_mode: ExecutionMode = "full_auto")` (persists `execution_mode` in `pack_meta` so `resume` knows the pack's mode).
   - **Records:**
-    - `SourceCommitRecord(canonical_id, title, authors, publication_year: int?, doi?, isbn?, arxiv_id?, license_label?, source_kind, acquisition_channel, resolved_url, sha256_hex, byte_size: int, verdict_code, language: LanguageCode?, linked_documents, full_markdown, chunks: tuple[ChunkInput, ...])`, where `ChunkInput(chunk_index: int, heading_path, page_start: int?, page_end: int?, text)`
-    - `SourceOutcomeRecord(canonical_id, title, authors, source_kind, outcome: Literal["rejected", "skipped_unavailable", "deferred_human", "failed"], reason_code, detail, publication_year: int? = None, doi? = None, isbn? = None, arxiv_id? = None, license_label? = None, language: LanguageCode? = None, acquisition_channel? = None, resolved_url? = None, sha256_hex? = None, byte_size: int? = None, verdict_code? = None)`
-  - **Query:** `HybridQueryRequest(query_text, top_k: int?)` (`None` means `default_top_k`; larger values are capped at `max_top_k`).
-  - **Settings:** section `retrieval`.
-- **Output Contract:** 
-  - **Entry functions:**
-    - `api.pack_exists(context, topic_slug) -> bool`
-    - `api.open_pack_writer(context, request, engine) -> AbstractContextManager[PackWriter]`
-    - `api.delete_pack(context, topic_slug)`: `demo-` slugs only, otherwise `PackDeleteRefused`
-    - `api.open_pack_reader(context, topic_slug, engine_factory: Callable[[str, int], EmbeddingEngine | None]) -> PackReader`
-    - `api.default_engine_factory(context)`: wraps M04 `build_engine`
-    - `api.list_packs(context) -> tuple[PackSummary, ...]`
-    - `api.check_sqlite_capabilities() -> SqliteCapabilities(fts5_available: bool, vec_available: bool, detail?)`: read-only probe over an in-memory SQLite connection using `connection.py`
-    - `api.write_sample_pack(context, topic_slug)`: 3 committed sources and 1 rejected, built with M04's fake engine, for the M14, M15 and M18 self-tests
-  - **`PackWriter`:**
+    - `ChunkInput(chunk_index: int, heading_path: tuple[str, ...], page_start: int | None, page_end: int | None, text: str)`
+    - `SourceCommitRecord(canonical_id: CanonicalSourceId, title: str, authors: tuple[str, ...], publication_year: int | None, doi: str | None, isbn: str | None, arxiv_id: str | None, license_label: str | None, source_kind: SourceKind, acquisition_channel: Literal["open_link", "open_access_locator", "extended_access"], resolved_url: str, sha256_hex: str, byte_size: int, verdict_code: Literal["VALID_EMBEDDED_TEXT", "VALID_OCR_TEXT"], language: LanguageCode | None, linked_documents: tuple[str, ...], full_markdown: str, chunks: tuple[ChunkInput, ...])`
+    - `SourceOutcomeRecord(canonical_id: CanonicalSourceId, title: str, authors: tuple[str, ...], source_kind: SourceKind, outcome: Literal["rejected", "skipped_unavailable", "deferred_human", "failed"], reason_code: str, detail: str, publication_year: int | None = None, doi: str | None = None, isbn: str | None = None, arxiv_id: str | None = None, license_label: str | None = None, language: LanguageCode | None = None, acquisition_channel: Literal["open_link", "open_access_locator", "extended_access"] | None = None, resolved_url: str | None = None, sha256_hex: str | None = None, byte_size: int | None = None, verdict_code: str | None = None)`
+  - **Query:** `HybridQueryRequest(query_text: str, top_k: int | None = None)` (`None` means `default_top_k`; larger values are capped at `max_top_k`).
+  - **Settings:** section `retrieval` (`RetrievalSettings`).
+- **Output Contract:** - **Entry functions:**
+    - `api.pack_exists(context: RuntimeContext, topic_slug: str) -> bool`
+    - `api.open_pack_writer(context: RuntimeContext, request: PackOpenRequest, engine: EmbeddingEngine) -> AbstractContextManager[PackWriter]`
+    - `api.delete_pack(context: RuntimeContext, topic_slug: str) -> None`: `demo-` slugs only, otherwise `PackDeleteRefused`
+    - `api.open_pack_reader(context: RuntimeContext, topic_slug: str, engine_factory: Callable[[str, int], EmbeddingEngine | None]) -> PackReader`
+    - `api.default_engine_factory(context: RuntimeContext) -> Callable[[str, int], EmbeddingEngine | None]`: wraps M04 `build_engine`
+    - `api.list_packs(context: RuntimeContext) -> tuple[PackSummary, ...]`
+    - `api.check_sqlite_capabilities() -> SqliteCapabilities`: read-only probe over an in-memory SQLite connection using `connection.py`
+    - `api.write_sample_pack(context: RuntimeContext, topic_slug: str) -> PackSummary`: 3 committed sources and 1 rejected, built with M04's fake engine, for the M14, M15 and M18 self-tests
+  - **`PackWriter` (`Protocol`):**
     - `committed_ids() -> frozenset[CanonicalSourceId]`
     - `recorded_outcomes() -> tuple[OutcomeSummary, ...]`
-    - `commit_source(record) -> CommitReceipt(canonical_id, chunk_count: int, corpus_file)`
-    - `record_outcome(record)`
-    - `save_plan_text(text)` and `load_plan_text() -> str | None`
-    - `seal()`: regenerates every export and records `sealed_utc`
-  - **`PackReader`** (read-only):
-    - `search(request) -> HybridQueryResponse`
+    - `commit_source(record: SourceCommitRecord) -> CommitReceipt`
+    - `record_outcome(record: SourceOutcomeRecord) -> None`
+    - `save_plan_text(text: str) -> None` and `load_plan_text() -> str | None`
+    - `seal() -> None`: regenerates every export (writing each to a temporary file and renaming it into place) and records `sealed_utc`
+  - **`PackReader` (`Protocol`, read-only):**
+    - `search(request: HybridQueryRequest) -> HybridQueryResponse`
     - `list_sources() -> tuple[SourceSummary, ...]`
-    - `get_source_markdown(canonical_id) -> str | None`
+    - `get_source_markdown(canonical_id: CanonicalSourceId) -> str | None`
     - `get_manifest() -> ProvenanceManifest`
     - `summary() -> PackSummary`
-  - **Summaries:**
-    - `PackSummary(topic_slug, canonical_title, source_count: int, chunk_count: int, embedding_model, execution_mode: ExecutionMode, sealed: bool)`
-    - `SourceSummary(canonical_id, title, outcome, chunk_count: int)`
-    - `OutcomeSummary(canonical_id, outcome)`
+  - **Receipts, capabilities & summaries:**
+    - `CommitReceipt(canonical_id: CanonicalSourceId, chunk_count: int, corpus_file: str)`
+    - `SqliteCapabilities(fts5_available: bool, vec_available: bool, detail: str | None = None)`
+    - `type PackSourceOutcome = Literal["committed", "rejected", "skipped_unavailable", "deferred_human", "failed"]`
+    - `PackSummary(topic_slug: str, canonical_title: str, source_count: int, chunk_count: int, embedding_model: str, execution_mode: ExecutionMode, sealed: bool)`
+    - `SourceSummary(canonical_id: CanonicalSourceId, title: str, outcome: PackSourceOutcome, chunk_count: int)`
+    - `OutcomeSummary(canonical_id: CanonicalSourceId, outcome: PackSourceOutcome)`
+  - **Manifest & export models:**
+    - `ProvenanceCounts(committed: int, rejected: int, skipped_unavailable: int, deferred_human: int, failed: int)`
+    - `ProvenanceSourceEntry(canonical_id: CanonicalSourceId, title: str, authors: tuple[str, ...], publication_year: int | None, doi: str | None, isbn: str | None, arxiv_id: str | None, license_label: str | None, source_kind: SourceKind, language: LanguageCode | None, outcome: PackSourceOutcome, reason_code: str | None, acquisition_channel: Literal["open_link", "open_access_locator", "extended_access"] | None, resolved_url: str | None, sha256_hex: str | None, byte_size: int | None, verdict_code: str | None, chunk_count: int, corpus_file: str | None, recorded_utc: str)`
+    - `ProvenanceManifest(pack_format_version: Literal["1"], topic_slug: str, canonical_title: str, brief_hash: str, embedding_model: str, embedding_dimensions: int, created_utc: str, sealed_utc: str | None, counts: ProvenanceCounts, sources: tuple[ProvenanceSourceEntry, ...])`
+    - `ChunkLedgerRow(chunk_id: str, canonical_id: CanonicalSourceId, chunk_index: int, heading_path: tuple[str, ...], page_start: int | None, page_end: int | None, token_count: int, text: str)` (one JSON object per line in `chunks.jsonl`)
   - **Search results:**
-    - `HybridSearchHit(chunk_id, canonical_id, source_title, heading_path, page_start: int?, score: float, keyword_rank: int?, semantic_rank: int?, snippet)`
-    - `HybridQueryResponse(topic_slug, embedding_model, retrieval_mode: Literal["hybrid", "keyword_only"], hits: tuple[HybridSearchHit, ...])`
+    - `HybridSearchHit(chunk_id: str, canonical_id: CanonicalSourceId, source_title: str, heading_path: tuple[str, ...], page_start: int | None, score: float, keyword_rank: int | None, semantic_rank: int | None, snippet: str)`
+    - `HybridQueryResponse(topic_slug: str, embedding_model: str, retrieval_mode: Literal["hybrid", "keyword_only"], hits: tuple[HybridSearchHit, ...])`
   - **Settings model:** `RetrievalSettings`.
-  - **Errors:** `PackStoreUnavailable` and `PackDeleteRefused`.
+  - **Errors:** `PackStoreUnavailable(message: str)` and `PackDeleteRefused(topic_slug: str)`.
 
 ## Acceptance
 

@@ -8,10 +8,9 @@ Golden SHA-256: 1c4024b80ee8ef9d6bb7e771909f039c711ee0113e7690a14f68cdca1e1a9c1a
 
 ## What to build
 
-Issues the Integrity Verdict and turns PDF, EPUB, HTML (the main content, for web pages), Markdown and text into heading-structured Markdown, with an OCR model chosen by writing system. It lists the document files a web page links to. Parsing and OCR run in a child process that is killed at the deadline. The parent then cuts heading-aware chunks with an injected token counter.
+Issues the deterministic Integrity Verdict and extracts PDF, EPUB, web HTML, Markdown and text into heading-aware chunks with per-script RapidOCR inside a killable child process.
 
-- **Rules:** 
-  - **Child process.** It is started with `multiprocessing.get_context("spawn")` on every OS. It returns only plain data (Markdown, page spans, counts). Only the parent logs and chunks.
+- **Rules:** - **Child process.** It is started with `multiprocessing.get_context("spawn")` on every OS. It returns only plain data (Markdown, page spans, counts). Only the parent logs and chunks.
   - **Verdict, in this order:**
     1. `REJECTED_TOO_LARGE`: more than `max_pages` pages, or an EPUB whose unpacked size exceeds `max_unpacked_bytes`.
     2. `REJECTED_HTML_ERROR_PAGE`: a file declared or named as PDF or EPUB whose first bytes are HTML.
@@ -39,17 +38,20 @@ Issues the Integrity Verdict and turns PDF, EPUB, HTML (the main content, for we
 
 - **Folder:** `modules/M13_content_extractor_ocr_and_chunker/`, package `m13_content_extractor`
 - **Depends On:** M02 (runtime libraries: pypdfium2, selectolax, markdownify, trafilatura, rapidocr, onnxruntime, httpx).
-- **Input Contract:** `ExtractionRequest(canonical_id, file_path: Path, declared_content_type?, source_title, source_kind: SourceKind, source_url?, language_hint: LanguageCode?, hint_from_record: bool)`; an injected `token_counter: Callable[[str], int]`; settings section `extraction`.
-- **Output Contract:** 
-  - **Entry functions:**
-    - `api.extract(context, request, token_counter) -> ExtractionOutcome`
-    - `api.fetch_ocr_models(context, scripts: frozenset[ScriptName]) -> OcrModelReport`
-    - `api.ocr_model_status(context, scripts: frozenset[ScriptName]) -> OcrModelReport`: read-only, never downloads
-    - `api.check_ocr_runtime() -> OcrRuntimeStatus(ok: bool, detail?)`: read-only probe verifying the OCR engine and system libraries (such as `libGL` on Linux) can load
+- **Input Contract:** `ExtractionRequest(canonical_id: CanonicalSourceId, file_path: Path, declared_content_type: str | None = None, source_title: str, source_kind: SourceKind, source_url: str | None = None, language_hint: LanguageCode | None = None, hint_from_record: bool = False)`; an injected `token_counter: Callable[[str], int]`; settings section `extraction` (`ExtractionSettings`).
+- **Output Contract:** - **Entry functions:**
+    - `api.extract(context: RuntimeContext, request: ExtractionRequest, token_counter: Callable[[str], int]) -> ExtractionOutcome`
+    - `api.fetch_ocr_models(context: RuntimeContext, scripts: frozenset[ScriptName]) -> OcrModelReport`
+    - `api.ocr_model_status(context: RuntimeContext, scripts: frozenset[ScriptName]) -> OcrModelReport`: read-only, never downloads
+    - `api.check_ocr_runtime() -> OcrRuntimeStatus`: read-only probe verifying the OCR engine and system libraries (such as `libGL` on Linux) can load
+  - **OCR status models:**
     - `OcrModelReport(installed: tuple[ScriptName, ...], not_installed: tuple[ScriptName, ...], unavailable: tuple[ScriptName, ...])`, where `unavailable` means no model exists for that system
-  - **Verdict:** `IntegrityVerdict(passed: bool, verdict_code: Literal["VALID_EMBEDDED_TEXT", "VALID_OCR_TEXT", "REJECTED_CORRUPT_FILE", "REJECTED_HTML_ERROR_PAGE", "REJECTED_EMPTY_OR_STUB", "REJECTED_TOO_LARGE", "REJECTED_EXTRACTION_TIMEOUT"], detected_format: Literal["pdf", "epub", "html", "markdown", "text", "unknown"], page_count: int, ocr_page_count: int, extracted_char_count: int, detail?)`.
-  - **Chunks:** `ExtractedChunk(chunk_id, canonical_id, chunk_index: int, heading_path, page_start: int?, page_end: int?, token_count: int, markdown_text)`.
-  - **Outcome:** `ExtractionOutcome(canonical_id, verdict, full_markdown?, chunks: tuple[ExtractedChunk, ...], linked_documents)`.
+    - `OcrRuntimeStatus(ok: bool, detail: str | None = None)`
+  - **Verdict:**
+    - `type VerdictCode = Literal["VALID_EMBEDDED_TEXT", "VALID_OCR_TEXT", "REJECTED_CORRUPT_FILE", "REJECTED_HTML_ERROR_PAGE", "REJECTED_EMPTY_OR_STUB", "REJECTED_TOO_LARGE", "REJECTED_EXTRACTION_TIMEOUT"]`
+    - `IntegrityVerdict(passed: bool, verdict_code: VerdictCode, detected_format: Literal["pdf", "epub", "html", "markdown", "text", "unknown"], page_count: int, ocr_page_count: int, extracted_char_count: int, detail: str | None = None)`
+  - **Chunks:** `ExtractedChunk(chunk_id: str, canonical_id: CanonicalSourceId, chunk_index: int, heading_path: tuple[str, ...], page_start: int | None, page_end: int | None, token_count: int, markdown_text: str)`.
+  - **Outcome:** `ExtractionOutcome(canonical_id: CanonicalSourceId, verdict: IntegrityVerdict, full_markdown: str | None = None, chunks: tuple[ExtractedChunk, ...] = (), linked_documents: tuple[str, ...] = ())`.
   - **Commands:** `rag-forge-m13 fetch-ocr-models [script ...]` (with no argument it fetches every writing system that has a model) and `self-test`.
   - **Settings model:** `ExtractionSettings`.
 

@@ -10,10 +10,9 @@ Golden SHA-256: 2fb115a511de7ad0bdfb32c015308aa79aa83f7701e26f8050be0e107a8ec7c4
 
 ## What to build
 
-Provider adapters for Stack Exchange, Reddit (which needs OAuth app credentials), Wikipedia and Web Search. Web Search sends each query to the first available backend in an ordered chain of free `WebSearchBackend`s. Each provider and backend reports "skipped as not configured" without its credentials.
+Provides `HarvestProvider` adapters for Stack Exchange, Reddit, Wikipedia and an ordered free-tier `WebSearchBackend` chain (`tavily`, `exa`, `searxng`, `ddgs`) with quota fallback.
 
-- **Rules:** 
-  - **Stack Exchange** searches each site in `stack_exchange_sites`. When Portuguese, Russian, Spanish or Japanese is chosen, it also searches `pt.stackoverflow`, `ru.stackoverflow`, `es.stackoverflow` or `ja.stackoverflow` with that language's queries. Source kind `web_community`. It sends the key named by `stack_exchange_key_secret` via `PoliteHttpClient`'s `secret_params` (`key`) when one is set so it never enters recordings or logs (the API allows 300 requests a day per address without a key and 10,000 with one), honours the API's `backoff` field, and stops for the run when `quota_remaining` reaches 0.
+- **Rules:** - **Stack Exchange** searches each site in `stack_exchange_sites`. When Portuguese, Russian, Spanish or Japanese is chosen, it also searches `pt.stackoverflow`, `ru.stackoverflow`, `es.stackoverflow` or `ja.stackoverflow` with that language's queries. Source kind `web_community`. It sends the key named by `stack_exchange_key_secret` via `PoliteHttpClient`'s `secret_params` (`key`) when one is set so it never enters recordings or logs (the API allows 300 requests a day per address without a key and 10,000 with one), honours the API's `backoff` field, and stops for the run when `quota_remaining` reaches 0.
   - **Reddit** obtains an OAuth2 bearer token via `PoliteHttpClient.post_form` (`grant_type=client_credentials` with HTTP Basic auth from `reddit_client_id_secret` and `reddit_client_secret_secret`). Source kind `web_community`.
   - **Wikipedia** (when `wikipedia_enabled`):
     - For each chosen language, it calls the MediaWiki search API of that language's edition (`<code>.wikipedia.org`).
@@ -33,14 +32,13 @@ Provider adapters for Stack Exchange, Reddit (which needs OAuth app credentials)
 
 - **Folder:** `modules/M09_community_web_harvesters/`, package `m09_community_web`
 - **Depends On:** M02, M06 (runtime library: ddgs).
-- **Input Contract:** settings sections `providers.community`, `providers.web` and `harvest`; `HarvestQuery`.
-- **Output Contract:** 
-  - **Entry function:** `api.community_web_providers(context) -> tuple[HarvestProvider, ...]`.
+- **Input Contract:** settings sections `providers.community` (`CommunityProviderSettings`), `providers.web` (`WebProviderSettings`) and `harvest` (`HarvestSettings`); `HarvestQuery`.
+- **Output Contract:** - **Entry function:** `api.community_web_providers(context: RuntimeContext) -> tuple[HarvestProvider, ...]`.
   - **Backend seam:**
-    - `WebSearchBackend` Protocol: `@property name`, `@property supports_operators -> bool`, `search(query: str, language: LanguageCode, max_results: int, http) -> tuple[WebResult, ...]`
-    - `WebResult(url, title, snippet)`
+    - `WebSearchBackend` Protocol: `@property name -> str`, `@property supports_operators -> bool`, `search(query: str, language: LanguageCode, max_results: int, http: PoliteHttpClient) -> tuple[WebResult, ...]`
+    - `WebResult(url: str, title: str, snippet: str)`
     - adapters `TavilyBackend`, `ExaBackend`, `SearxngBackend`, `DdgsBackend` and `FakeWebSearchBackend`
-    - error `BackendQuotaExhausted(backend_name)`
+    - error `BackendQuotaExhausted(backend_name: str)`
   - **Commands:** `rag-forge-m09 record-fixtures` and `self-test`.
   - **Settings models:** `CommunityProviderSettings` and `WebProviderSettings`.
 

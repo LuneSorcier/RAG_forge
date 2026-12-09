@@ -10,15 +10,9 @@ Golden SHA-256: ab264f702b5c71361b4ece7eb001086b0a6ab40f15308b0e6ba6e40bbeffb353
 
 ## What to build
 
-Implements M11's `ExtendedAccessPort` for operator-defined Extended Source Endpoints.
-  - **Pattern-agnostic code.** One selector-driven step engine (navigate, wait, detect a challenge, extract the final URL and headers, return) serves every endpoint. Only the selectors are pattern-specific.
-  - **Patterns are data.** The shipped `selectors.yaml` blocks (`academic_portal`, `aggregated_library`) are starting defaults that the operator may replace, extend or remove. A new pattern is a new `adapters.<name>` block plus a `sources.<name>` entry, with no code change.
-  - **Link, not file.** It returns a download link and the session headers, never a file, so M11 stays the only writer of `.staging/`.
-  - **No addresses in code.** Endpoint URLs come only from git-ignored config, so `src/` holds no web addresses.
-  - **Protections.** It runs startup health checks with fallback rotation, uses standard Playwright with jittered delays, and skips a URL for the rest of the run after 3 consecutive failures.
-  - **Operator handoff.** Visible Browser Handoff goes through an injected `OperatorHandoff`. In Full-Auto Mode M12 never waits: it returns `handoff_deferred`.
+Implements M11's `ExtendedAccessPort` with a pattern-agnostic, selector-driven Playwright step engine, startup endpoint health rotation, and Visible Browser Handoff for operator-configured endpoints, returning only download links and session headers without writing files.
 
-- **Rules:** 
+- **Rules:** - **Pattern-agnostic data.** Only `selectors.yaml` (and `selectors.local.yaml`) holds page-pattern rules (`academic_portal` and `aggregated_library` are neutral starting defaults the operator may replace, extend or remove); adding a pattern needs only YAML and config edits. M12 returns a link and session headers, never writes `.staging/`, uses standard Playwright with jittered delays, and in Full-Auto Mode never waits (returns `handoff_deferred`).
   - **Endpoint choice:**
     - A source is tried when the target has one of its `supported_identifiers`.
     - Matching sources are tried in the order listed under `sources:`.
@@ -44,21 +38,24 @@ Implements M11's `ExtendedAccessPort` for operator-defined Extended Source Endpo
 
 - **Folder:** `modules/M12_extended_access_adapter/`, package `m12_extended_access`
 - **Depends On:** M02, M11 (runtime library: playwright).
-- **Input Contract:** 
-  - **Calls:** `AcquisitionTarget` (from M11) and an `OperatorHandoff` Protocol: `request(notice: HandoffNotice) -> HandoffDecision`.
+- **Input Contract:** - **Calls:** `AcquisitionTarget` (from M11) and an `OperatorHandoff` Protocol: `request(notice: HandoffNotice) -> HandoffDecision`.
   - **Handoff models:**
-    - `HandoffNotice(handoff_id, canonical_id, title, page_url, instruction, timeout_seconds: int)`
+    - `HandoffNotice(handoff_id: str, canonical_id: CanonicalSourceId, title: str, page_url: str, instruction: str, timeout_seconds: int)`
     - `HandoffDecision(action: Literal["done", "skip", "timed_out"])`
-  - **Config files** (existing schema, kept unchanged; the models list every shipped key, because they forbid extra keys):
-    - `extended_sources_config.yaml`: `schema_version: str`, `enabled: bool`, `request_delay_seconds {min: float, max: float}`, `health_check_timeout_seconds: int`, `human_handoff_timeout_seconds: int` and `mirrors_file: str`, plus `sources.<source_name> {enabled: bool, adapter: str, base_url: str, fallback_urls: tuple[str, ...], supported_identifiers: tuple[Literal["doi", "isbn", "title"], ...]}`. `mirrors_file` must resolve inside `config/`; when it is absent, `PortablePaths.extended_sources_mirrors_file` is used.
-    - `selectors.yaml`: `version: str` and `adapters.<name>` with `download_link: str` (required) and optional `search_input: str`, `submit_button: str`, `result_items: str`, `mirror_links: str` and `challenge_indicators: tuple[str, ...]`. `selectors.local.yaml` is deep-merged over it key by key, and only the merged result is validated.
-- **Output Contract:** 
-  - **Entry functions:**
-    - `api.is_configured(context) -> bool`: reads only `extended_sources_config.yaml` and applies the activation rule in the status line
-    - `api.build_extended_access(context, handoff, execution_mode, health: tuple[EndpointHealthReport, ...]) -> ExtendedAccessPort`: each source starts at its report's `active_url`, and sources reported `degraded_unavailable` or `invalid_selectors` are not tried
-    - `api.check_endpoints(context) -> tuple[EndpointHealthReport, ...]`
-    - `api.install_browser(context) -> InstallReport(ok: bool, detail)`
-  - **Health report:** `EndpointHealthReport(source_name, configured_url?, active_url?, status: Literal["skipped_unconfigured", "healthy", "rotated_healthy", "degraded_unavailable", "invalid_selectors"], http_status: int?, warning_message?)`.
+  - **Config models** (matching the shipped YAML schemas; extra keys forbidden):
+    - `RequestDelayRange(min: float, max: float)`
+    - `ExtendedSourceEntry(enabled: bool, adapter: str, base_url: str, fallback_urls: tuple[str, ...] = (), supported_identifiers: tuple[Literal["doi", "isbn", "title"], ...])`
+    - `ExtendedSourcesConfig(schema_version: str, enabled: bool, request_delay_seconds: RequestDelayRange, health_check_timeout_seconds: int, human_handoff_timeout_seconds: int, mirrors_file: str = "config/extended_sources_mirrors.txt", sources: dict[str, ExtendedSourceEntry])` (`mirrors_file` must resolve inside `config/`; when absent, `PortablePaths.extended_sources_mirrors_file` is used)
+    - `AdapterSelectors(download_link: str, search_input: str | None = None, submit_button: str | None = None, result_items: str | None = None, mirror_links: str | None = None, challenge_indicators: tuple[str, ...] = ())`
+    - `SelectorManifest(version: str, adapters: dict[str, AdapterSelectors])` (`selectors.local.yaml` is deep-merged over `selectors.yaml` key by key before validation)
+- **Output Contract:** - **Entry functions:**
+    - `api.is_configured(context: RuntimeContext) -> bool`: reads only `extended_sources_config.yaml` and applies the activation rule in the status line
+    - `api.build_extended_access(context: RuntimeContext, handoff: OperatorHandoff, execution_mode: ExecutionMode, health: tuple[EndpointHealthReport, ...]) -> ExtendedAccessPort`: each source starts at its report's `active_url`, and sources reported `degraded_unavailable` or `invalid_selectors` are not tried
+    - `api.check_endpoints(context: RuntimeContext) -> tuple[EndpointHealthReport, ...]`
+    - `api.install_browser(context: RuntimeContext) -> InstallReport`
+  - **Report models:**
+    - `EndpointHealthReport(source_name: str, configured_url: str | None = None, active_url: str | None = None, status: Literal["skipped_unconfigured", "healthy", "rotated_healthy", "degraded_unavailable", "invalid_selectors"], http_status: int | None = None, warning_message: str | None = None)`
+    - `InstallReport(ok: bool, detail: str)`
   - **Commands:** `rag-forge-m12 install-browser`, `demo-handoff` and `self-test`.
 
 ## Acceptance

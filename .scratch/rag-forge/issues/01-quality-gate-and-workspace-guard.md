@@ -10,8 +10,7 @@ Golden SHA-256: 9041ba32f41a6c06dd8b2e712632f268645afb4093cce1230a1e32dab3c5dfc3
 
 Bootstraps the portable runtime through the launchers, dispatches launcher verbs, scaffolds new modules, enforces every rule in Deliverable 2C, judges acceptance, and makes clean copies.
 
-- **Rules:** 
-  - **Self-test fixture.** M01's self-test runs every rule against a small clean sample repository in `tests/fixtures/clean_repo/`, then plants one violation per rule. It never runs the gate on the real repository, so it cannot call itself.
+- **Rules:** - **Self-test fixture.** M01's self-test runs every rule against a small clean sample repository in `tests/fixtures/clean_repo/`, then plants one violation per rule. It never runs the gate on the real repository, so it cannot call itself.
   - **`new-module`:**
     - creates the folder layout in Deliverable 1;
     - creates the pyproject from template 2B;
@@ -24,8 +23,7 @@ Bootstraps the portable runtime through the launchers, dispatches launcher verbs
 - **Folder:** `modules/M01_quality_gate_and_workspace_guard/`, package `m01_quality_gate`
 - **Depends On:** none (runtime libraries: pydantic, pathspec, tomlkit, ruamel.yaml).
 - **Input Contract:** `GateRequest(repo_root: Path, module_ids: tuple[str, ...])` (empty means all); `AcceptRequest(repo_root: Path, module_ids: tuple[str, ...])`; `NewModuleRequest(repo_root: Path, module_id: str, slug: str)`.
-- **Output Contract:** 
-  - **Entry functions:** `api.main()` serves both `rag-forge-gate` and `rag-forge-m01`.
+- **Output Contract:** - **Entry functions:** `api.main() -> None` serves both `rag-forge-gate` and `rag-forge-m01`.
   - **Commands:**
     - `check [MNN ...]`
     - `accept MNN` / `accept --all`
@@ -34,10 +32,11 @@ Bootstraps the portable runtime through the launchers, dispatches launcher verbs
     - `clean-copy <destination>`
     - `launch <words>`
     - `self-test --root --cache-root --report`
+  - **Rule ID type:** `type GateRuleId = Literal["NO_PY_COMMENT", "NO_PY_STRING_STATEMENT", "NO_CONFIG_COMMENT", "NO_SCRIPT_COMMENT", "NO_WEB_ASSET_COMMENT", "MODULE_LAYOUT", "IMPORT_CONTRACT", "NO_SHARED_MUTABLE_STATE", "READABILITY_LIMITS", "AGENT_LOG_CURRENT", "RUFF_ERROR", "FORMAT_ERROR", "MYPY_ERROR", "TEST_FAILURE", "LOCK_DRIFT"]`.
   - **Report models:**
     - `GateViolation(rule_id: GateRuleId, file_path: str, line_number: int, column_number: int, detail: str)`
     - `GateReport(passed: bool, scanned_file_count: int, violations: tuple[GateViolation, ...])`
-    - `AcceptanceCheck(sentence: str, passed: bool, expected: str?, actual: str?)`
+    - `AcceptanceCheck(sentence: str, passed: bool, expected: str | None = None, actual: str | None = None)`
     - `AcceptanceReport(module_id: str, passed: bool, checks: tuple[AcceptanceCheck, ...])`
 
 ## Acceptance

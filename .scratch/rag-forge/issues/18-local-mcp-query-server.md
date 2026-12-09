@@ -8,14 +8,9 @@ Golden SHA-256: 9cc794679c22dfe6e1a42b9f7b8fd23ef1988753a2aa7b4860520f3ec6833e64
 
 ## What to build
 
-A read-only stdio MCP server over M14's reader, built on the official `mcp` SDK. It:
-  - offers four tools, each with an explicit `description=`;
-  - validates topic slugs;
-  - logs only to file;
-  - prints a client config snippet.
+Exposes M14's read-only Knowledge Pack reader over a stdio MCP server with four slug-validated tools, file-only logging, and a client configuration printer.
 
-- **Rules:** 
-  - **Slugs.** A slug must match `^[a-z0-9-]{1,80}$` and resolve inside `knowledge-bases/`; anything else gets "invalid topic name".
+- **Rules:** - **Slugs.** A slug must match `^[a-z0-9-]{1,80}$` and resolve inside `knowledge-bases/`; anything else gets "invalid topic name".
   - **Reader.** Packs are opened with `open_pack_reader(context, slug, default_engine_factory(context))`.
   - **Untrusted content.** Search and document results set `untrusted_content: true`.
   - **Failures.** Errors are caught in `tools.py` and returned as `ok: false`.
@@ -25,14 +20,13 @@ A read-only stdio MCP server over M14's reader, built on the official `mcp` SDK.
 
 - **Folder:** `modules/M18_local_mcp_query_server/`, package `m18_mcp_server`
 - **Depends On:** M02, M14 (runtime library: mcp).
-- **Input Contract:** `McpSearchPackArgs(topic_slug, query, top_k: int?)`; `McpGetSourceArgs(topic_slug, canonical_id)`; `McpPackArgs(topic_slug)`.
-- **Output Contract:** 
-  - **Entry functions:** `api.create_server(context)` and `api.main()`, which serves both `rag-forge-mcp` and `rag-forge-m18`.
+- **Input Contract:** `McpSearchPackArgs(topic_slug: str, query: str, top_k: int | None = None)`; `McpGetSourceArgs(topic_slug: str, canonical_id: CanonicalSourceId)`; `McpPackArgs(topic_slug: str)`.
+- **Output Contract:** - **Entry functions:** `api.create_server(context: RuntimeContext) -> FastMCP` and `api.main() -> None`, which serves both `rag-forge-mcp` and `rag-forge-m18`.
   - **Commands:** `rag-forge-mcp serve` and `print-client-config`.
   - **Tools:** `list_knowledge_packs`, `search_knowledge_pack`, `get_source_document` and `get_provenance_manifest`.
   - **Models:**
-    - `McpKnowledgePackEntry(topic_slug, source_count: int, chunk_count: int, embedding_model)`
-    - `McpToolResult(ok: bool, tool_name, untrusted_content: bool, data: JsonValue, error_message?)`
+    - `McpKnowledgePackEntry(topic_slug: str, source_count: int, chunk_count: int, embedding_model: str)`
+    - `McpToolResult(ok: bool, tool_name: str, untrusted_content: bool, data: JsonValue, error_message: str | None = None)`
 
 ## Acceptance
 

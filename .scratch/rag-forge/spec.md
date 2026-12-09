@@ -296,6 +296,7 @@ Module numbers are a strict build order: a module may import only lower-numbered
       2. Sets these variables:
          - `PYTHONUTF8=1`
          - `UV_NO_CONFIG=1`
+         - `UV_NO_MODIFY_PATH=1`
          - `UV_PYTHON_PREFERENCE=only-managed`
          - `UV_UNMANAGED_INSTALL=.runtime/uv`
          - `UV_CACHE_DIR=.runtime/cache/uv`
@@ -306,7 +307,7 @@ Module numbers are a strict build order: a module may import only lower-numbered
          - `FASTEMBED_CACHE_PATH=.runtime/models/fastembed`
 
          All are absolute paths built from the launcher's own folder. These variables are only a fallback: every module takes its folders from `PortablePaths`.
-      3. On first run, installs `uv` into `.runtime/uv/` with the official versioned installer (the version is pinned in M01's ticket).
+      3. On first run, installs `uv` (`0.13.12`) into `.runtime/uv/` with the official versioned installer. On Windows, `run.bat` invokes `powershell -ExecutionPolicy Bypass -NoProfile -Command "irm https://astral.sh/uv/0.13.12/install.ps1 | iex"` so default Windows PowerShell execution policies never block installation.
       4. Runs `uv sync --all-packages --frozen`.
       5. Hands every word to `rag-forge-gate launch <words>`.
     - **`launch` (M01 Python code):**
@@ -355,7 +356,7 @@ These definitions belong to the interface of the module named in brackets. Ticke
   | hangul | U+1100-11FF, U+3130-318F, U+A960-A97F, U+AC00-D7FF, U+FFA0-FFDC |
 
   - `dominant_script(text: str) -> ScriptName | None` counts the letters (category `L*`) of `text` by `char_script` and returns the most frequent system. Any kana letter makes it `kana`. Letters of systems outside the table (Hebrew, Georgian and others) are ignored. It returns `None` when no letter is counted.
-  - `type JsonValue = str | int | float | bool | None | list[JsonValue] | dict[str, JsonValue]`
+  - `type JsonValue = str | int | float | bool | list[JsonValue] | dict[str, JsonValue] | None` (`None` is placed last to satisfy Ruff `RUF036`)
   - `ExecutionMode = Literal["full_auto", "review_plan"]`
   - `DepthProfileName = Literal["quick", "standard", "deep", "mariana_deep"]`, displayed as Quick, Standard, Deep and Mariana Deep. The CLI accepts the literal values exactly as written.
   - `DEPTH_BUDGETS` is a `MappingProxyType` from profile to `(source_budget, reserve_budget)`: quick (15, 7), standard (40, 20), deep (100, 50), mariana_deep (250, 125). The reserve budget is half the source budget, rounded down.
@@ -405,10 +406,9 @@ These definitions belong to the interface of the module named in brackets. Ticke
   - `-----BEGIN [A-Z ]*PRIVATE KEY-----`
   - `(?i)(api[_-]?key|secret|token|password)\s*[:=]\s*\S{8,}`
 - **Contract notation.**
-  - Contracts are frozen Pydantic models declared as `class X(BaseModel, frozen=True, extra="forbid")` unless shown as a `Protocol` or a dataclass.
-  - `field?` means the value may be `None`.
-  - A field shown without a type is `str`.
-  - These fields are `tuple[str, ...]`: `authors`, `core_themes`, `sub_questions`, `*_queries`, `inclusion_criteria`, `exclusion_criteria`, `heading_path`, `discovered_by_providers`, `linked_documents`. `search_languages` is `tuple[LanguageCode, ...]`.
+  - Contracts are frozen Pydantic models declared as `class X(BaseModel, frozen=True, extra="forbid")` unless explicitly marked as a `Protocol`, `dataclass(frozen=True)`, `type` alias, or `Exception`.
+  - Every contract field below carries an explicit Python type; `T | None` denotes an optional field (default `None` where shown).
+  - Generics and type aliases use PEP 695 syntax (`type X = ...`, `class C[T: BaseModel](...)`, `def f[T: BaseModel](...)`).
 
 ### Names
 
@@ -437,88 +437,234 @@ The distribution name is the package name with `_` replaced by `-`. Every module
 
 ### Settings (file `config/runtime_config.yaml`, read through M02)
 
-Each section is owned by one module, which defines its Pydantic model and exports it from its `contracts` using the model name listed below. A module reads a section only through the owner's model, so only modules that declare the owner can read it. The file also has a top-level `schema_version` "2.0", checked by M02. A missing file, section or key uses the default shown here. A value that fails validation raises `ConfigInvalid`. A key ending in `_secret` holds the name of a line in `config/secrets.env`, never the secret itself.
+Each section is owned by one module, which defines its frozen Pydantic model (`class <Model>(BaseModel, frozen=True, extra="forbid")`) and exports it from its `contracts` using the exact model name and field types listed below. A module reads a section only through the owner's model, so only modules that declare the owner can read it. The file also has a top-level `schema_version: Literal["2.0"] = "2.0"`, checked by M02. A missing file, section or key uses the default shown here. A value that fails validation raises `ConfigInvalid`. A key ending in `_secret` holds the name of a line in `config/secrets.env`, never the secret itself.
 
-| Section | Owner | Settings model | Keys and defaults |
+| Section | Owner | Settings model | Exact field types and defaults |
 |---|---|---|---|
-| `llm` | M03 | `LlmSettings` | `base_url` "http://127.0.0.1:11434/v1", `model` "qwen2.5:14b", `api_key_secret` "RAG_FORGE_LLM_API_KEY", `timeout_seconds` 120, `max_attempts` 3 (counts the first try) |
-| `embeddings` | M04 | `EmbeddingsSettings` | `model_id` "intfloat/multilingual-e5-small", `cosine_floor` 0.70 (calibrated by ticket 04) |
-| `brief` | M05 | `BriefSettings` | `search_languages` (the 33 codes of `SUPPORTED_LANGUAGES`, in that order), `languages_per_profile` {quick 6, standard 12, deep 20, mariana_deep 33}, `default_prompt_language` "en" (used when the AI is off and the prompt is in Latin script) |
-| `harvest` | M06 | `HarvestSettings` | `contact_email` "" (empty: providers that need it are skipped as not configured), `request_timeout_seconds` 10, `per_host_min_interval_seconds` 1.0, `max_retries` 3, `retry_after_cap_seconds` 60, `max_candidates_per_provider_language` 10 |
-| `providers.scholarly` | M07 | `ScholarlyProviderSettings` | `core_api_key_secret` "RAG_FORGE_CORE_API_KEY", `semantic_scholar_api_key_secret` "RAG_FORGE_SEMANTIC_SCHOLAR_API_KEY" (both values may be absent) |
-| `providers.community` | M09 | `CommunityProviderSettings` | `reddit_client_id_secret` "RAG_FORGE_REDDIT_CLIENT_ID", `reddit_client_secret_secret` "RAG_FORGE_REDDIT_CLIENT_SECRET", `stack_exchange_key_secret` "RAG_FORGE_STACK_EXCHANGE_KEY", `stack_exchange_sites` ["stackoverflow", "datascience", "stats", "ai"], `wikipedia_enabled` true |
-| `providers.web` | M09 | `WebProviderSettings` | `backends` ["tavily", "exa", "searxng", "ddgs"] (tried in this order; unconfigured ones are skipped, so without keys `ddgs` answers), `tavily_api_key_secret` "RAG_FORGE_TAVILY_API_KEY", `exa_api_key_secret` "RAG_FORGE_EXA_API_KEY", `searxng_url` "", `max_results_per_query` 10, `document_query_variants` true |
-| `ranking` | M10 | `RankingSettings` | `shortlist_factor` 3, `llm_batch_size` 10, `min_semantic_score` 0.35, `max_language_share` 0.5 |
-| `staging` | M11 | `StagingSettings` | `max_bytes` 1073741824, `timeout_seconds` 1800, `max_attempts` 3, `delete_retry_seconds` 2.0 |
-| `extraction` | M13 | `ExtractionSettings` | `timeout_seconds` 900, `min_chars_per_page` 200, `ocr_min_page_chars` 20, `max_pages` 2000, `max_unpacked_bytes` 209715200, `max_chunk_tokens` 480, `chunk_overlap_tokens` 60, `ocr_default_script` "latin", `max_linked_documents` 20 |
-| `retrieval` | M14 | `RetrievalSettings` | `candidates_per_arm` 50, `rrf_k` 60, `default_top_k` 8, `max_top_k` 50 |
-| `build` | M15 | `BuildSettings` | `default_depth_profile` "standard", `default_execution_mode` "full_auto", `min_topic_similarity` 0.30 (on M04's relevance scale; calibrated by ticket 15), `topic_check_skip_languages` ["yo"] |
-| `web_ui` | M17 | `WebUiSettings` | `port` 8765, `port_attempts` 10, `auto_open_browser` true |
+| `llm` | M03 | `LlmSettings` | `base_url: str = "http://127.0.0.1:11434/v1"`, `model: str = "qwen2.5:14b"`, `api_key_secret: str = "RAG_FORGE_LLM_API_KEY"`, `timeout_seconds: int = 120`, `max_attempts: int = 3` (counts the first try) |
+| `embeddings` | M04 | `EmbeddingsSettings` | `model_id: str = "intfloat/multilingual-e5-small"`, `cosine_floor: float = 0.70` (calibrated by ticket 04) |
+| `brief` | M05 | `BriefSettings` | `search_languages: tuple[LanguageCode, ...] = Field(default=SUPPORTED_LANGUAGES)`, `languages_per_profile: dict[DepthProfileName, int] = Field(default_factory=...)` (`{"quick": 6, "standard": 12, "deep": 20, "mariana_deep": 33}`), `default_prompt_language: LanguageCode = "en"` |
+| `harvest` | M06 | `HarvestSettings` | `contact_email: str = ""`, `request_timeout_seconds: float = 10.0`, `per_host_min_interval_seconds: float = 1.0`, `max_retries: int = 3`, `retry_after_cap_seconds: float = 60.0`, `max_candidates_per_provider_language: int = 10` |
+| `providers.scholarly` | M07 | `ScholarlyProviderSettings` | `core_api_key_secret: str = "RAG_FORGE_CORE_API_KEY"`, `semantic_scholar_api_key_secret: str = "RAG_FORGE_SEMANTIC_SCHOLAR_API_KEY"` |
+| `providers.community` | M09 | `CommunityProviderSettings` | `reddit_client_id_secret: str = "RAG_FORGE_REDDIT_CLIENT_ID"`, `reddit_client_secret_secret: str = "RAG_FORGE_REDDIT_CLIENT_SECRET"`, `stack_exchange_key_secret: str = "RAG_FORGE_STACK_EXCHANGE_KEY"`, `stack_exchange_sites: tuple[str, ...] = ("stackoverflow", "datascience", "stats", "ai")`, `wikipedia_enabled: bool = True` |
+| `providers.web` | M09 | `WebProviderSettings` | `backends: tuple[Literal["tavily", "exa", "searxng", "ddgs"], ...] = ("tavily", "exa", "searxng", "ddgs")`, `tavily_api_key_secret: str = "RAG_FORGE_TAVILY_API_KEY"`, `exa_api_key_secret: str = "RAG_FORGE_EXA_API_KEY"`, `searxng_url: str = ""`, `max_results_per_query: int = 10`, `document_query_variants: bool = True` |
+| `ranking` | M10 | `RankingSettings` | `shortlist_factor: int = 3`, `llm_batch_size: int = 10`, `min_semantic_score: float = 0.35`, `max_language_share: float = 0.5` |
+| `staging` | M11 | `StagingSettings` | `max_bytes: int = 1073741824`, `timeout_seconds: float = 1800.0`, `max_attempts: int = 3`, `delete_retry_seconds: float = 2.0` |
+| `extraction` | M13 | `ExtractionSettings` | `timeout_seconds: float = 900.0`, `min_chars_per_page: int = 200`, `ocr_min_page_chars: int = 20`, `max_pages: int = 2000`, `max_unpacked_bytes: int = 209715200`, `max_chunk_tokens: int = 480`, `chunk_overlap_tokens: int = 60`, `ocr_default_script: ScriptName = "latin"`, `max_linked_documents: int = 20` |
+| `retrieval` | M14 | `RetrievalSettings` | `candidates_per_arm: int = 50`, `rrf_k: int = 60`, `default_top_k: int = 8`, `max_top_k: int = 50` |
+| `build` | M15 | `BuildSettings` | `default_depth_profile: DepthProfileName = "standard"`, `default_execution_mode: ExecutionMode = "full_auto"`, `min_topic_similarity: float = 0.30` (calibrated by ticket 15), `topic_check_skip_languages: tuple[LanguageCode, ...] = ("yo",)` |
+| `web_ui` | M17 | `WebUiSettings` | `port: int = 8765`, `port_attempts: int = 10`, `auto_open_browser: bool = True` |
 
 `config/secrets.env` holds one `NAME=value` per line in UTF-8, with no comments. `config/secrets.example.env` lists every name with an empty value. M12 reads its YAML files (`extended_sources_config.yaml`, `selectors.yaml`, `selectors.local.yaml`) through `RuntimeContext.read_config_mapping` and the mirrors list through `RuntimeContext.read_config_text`.
 
-### Deliverable 1 — Repository Folder Tree
+### Deliverable 1 — Complete Repository Folder Tree
 
-Marks: (C) create, (M) modify, (K) keep unchanged, (G) git-ignored and created at run time.
+Marks: (C) create in M01/MNN, (K) already committed, (G) git-ignored and created at run time. Every module `M01`–`M18` shares the identical isolated layout (`pyproject.toml`, `src/mNN_<package>/{__init__.py, py.typed, contracts.py, api.py, selftest.py}`, `tests/{acceptance.golden.txt, ...}`, optional `typings/`, and `agent-logs/`).
 
 ```text
 RAG_forge/
-├── .gitattributes                           (C) * text=auto eol=lf; *.bat text eol=crlf
-├── .gitignore                               (M) drop .pyright_cache/; keep the rest
-├── .python-version                          (C) 3.12
-├── GLOSSARY.md                              (M) Depth Profile, Reserve Source, Topic Check, Deferred Handoff, Search Language, Web Search Backend
-├── pyproject.toml                           (C) virtual workspace root, shared tool config
-├── uv.lock                                  (C)
-├── run.bat / run.sh / run.command           (C) M01 launchers
+├── .gitattributes                                             (C) * text=auto eol=lf; *.bat text eol=crlf
+├── .gitignore                                                 (K)
+├── .python-version                                            (C) 3.12
+├── GLOSSARY.md                                                (K) canonical domain vocabulary
+├── pyproject.toml                                             (C) virtual workspace root, shared tool config, pinned constraints
+├── uv.lock                                                    (C) committed workspace lockfile
+├── run.bat                                                    (C) Windows launcher (<=40 lines, CRLF)
+├── run.sh                                                     (C) POSIX launcher (<=40 lines, LF, executable)
+├── run.command                                                (C) macOS Finder launcher (<=40 lines, LF, executable)
 ├── config/
-│   ├── runtime_config.example.yaml          (M) the Settings table above
-│   ├── extended_sources_config.example.yaml (K)
-│   ├── selectors.yaml                       (K) Selector Manifest
-│   ├── secrets.example.env                  (C)
-│   ├── runtime_config.yaml                  (G) written only by M02
-│   ├── secrets.env                          (G) written only by M02
-│   ├── extended_sources_config.yaml         (G, optional, operator)
-│   ├── extended_sources_mirrors.txt         (G, optional, operator)
-│   └── selectors.local.yaml                 (G, optional, operator)
-├── docs/adr/                                (M) 0001-0004 amended; (C) 0005
-├── .scratch/rag-forge/                      (M) spec.md; module-table.md; issues/01-19 replace 01-13; review/
-├── app-runtime-logs/<YYYY-MM-DD>/<run_id>.jsonl   (G)
-├── .staging/                                (G) at most 1 raw file
-├── .runtime/                                (G) uv, python, venv, cache, locks, models, ms-playwright, platform.txt
-├── knowledge-bases/<topic-slug>/            (G) one Knowledge Pack per folder, written only by M14
-│   ├── index.sqlite                         source of truth
-│   ├── acquisition_plan.json                export
-│   ├── chunks.jsonl                         export
-│   ├── source_provenance_manifest.json      export
-│   └── corpus/<file-safe name>.md           export
+│   ├── runtime_config.example.yaml                            (K) defaults matching the Settings table
+│   ├── extended_sources_config.example.yaml                   (K) optional extended access template
+│   ├── selectors.yaml                                         (K) Selector Manifest
+│   ├── secrets.example.env                                    (K) empty secret names
+│   ├── runtime_config.yaml                                    (G) written only by M02
+│   ├── secrets.env                                            (G) written only by M02
+│   ├── extended_sources_config.yaml                           (G, optional, operator)
+│   ├── extended_sources_mirrors.txt                           (G, optional, operator)
+│   └── selectors.local.yaml                                   (G, optional, operator)
+├── docs/
+│   └── adr/
+│       ├── 0001-sqlite-fts5-vec-rapidocr-and-relative-runtime.md          (K)
+│       ├── 0002-zero-comments-and-strict-module-isolation.md              (K)
+│       ├── 0003-decoupled-user-configured-extended-access-plugin.md       (K)
+│       ├── 0004-fastapi-sse-local-ui-and-stdio-mcp-surface.md             (K)
+│       └── 0005-consumer-owned-extended-access-port.md                    (K)
+├── .scratch/
+│   └── rag-forge/
+│       ├── spec.md                                            (K) master specification & detailed plan
+│       ├── module-table.md                                    (K) 18 modules + follow-up ticket 19 summary
+│       ├── review/                                            (K) audit reports and pre-audit snapshots
+│       └── issues/
+│           ├── 01-quality-gate-and-workspace-guard.md         (K)
+│           ├── 02-runtime-config-and-observability.md         (K)
+│           ├── 03-llm-gateway.md                              (K)
+│           ├── 04-embedding-engine.md                         (K)
+│           ├── 05-semantic-query-planner.md                   (K)
+│           ├── 06-harvest-core.md                             (K)
+│           ├── 07-scholarly-harvesters.md                     (K)
+│           ├── 08-book-archive-harvesters.md                  (K)
+│           ├── 09-community-web-harvesters.md                 (K)
+│           ├── 10-dedup-and-acquisition-planner.md            (K)
+│           ├── 11-staging-guard-and-downloader.md             (K)
+│           ├── 12-extended-access-adapter.md                  (K)
+│           ├── 13-content-extractor-ocr-and-chunker.md        (K)
+│           ├── 14-knowledge-pack-store.md                     (K)
+│           ├── 15-pipeline-orchestrator.md                    (K)
+│           ├── 16-headless-cli.md                             (K)
+│           ├── 17-local-web-ui.md                             (K)
+│           ├── 18-local-mcp-query-server.md                   (K)
+│           └── 19-extended-access-wiring.md                   (K)
+├── app-runtime-logs/<YYYY-MM-DD>/<run_id>.jsonl               (G) root end-to-end JSONL runtime logs (M02 only)
+├── .staging/                                                  (G) max 1 raw artifact at any instant (M11 only)
+├── .runtime/                                                  (G) uv/, python/, venv/, cache/, locks/, models/, ms-playwright/, platform.txt
+├── knowledge-bases/<topic-slug>/                              (G) relocatable Knowledge Pack (M14 only)
+│   ├── index.sqlite                                           source of truth (FTS5 + sqlite-vec)
+│   ├── acquisition_plan.json                                  export
+│   ├── chunks.jsonl                                           export
+│   ├── source_provenance_manifest.json                        export
+│   └── corpus/<file-safe name>.md                             export
 └── modules/
-    └── MNN_<slug>/                          (C) one per module, created by run.bat gate new-module MNN
+    ├── M01_quality_gate_and_workspace_guard/                  (C) created by hand in Ticket 01
+    │   ├── pyproject.toml
+    │   ├── src/m01_quality_gate/{__init__.py, py.typed, contracts.py, api.py, runner.py, selftest.py}
+    │   ├── tests/{acceptance.golden.txt, fixtures/clean_repo/}
+    │   └── agent-logs/
+    ├── M02_runtime_config_and_observability/                  (C) scaffolded by run.bat gate new-module M02 ...
+    │   ├── pyproject.toml
+    │   ├── src/m02_runtime/{__init__.py, py.typed, contracts.py, api.py, selftest.py}
+    │   ├── tests/{acceptance.golden.txt}
+    │   └── agent-logs/
+    ├── M03_llm_gateway/                                       (C)
+    │   ├── pyproject.toml
+    │   ├── src/m03_llm_gateway/{__init__.py, py.typed, contracts.py, api.py, selftest.py}
+    │   ├── tests/{acceptance.golden.txt}
+    │   └── agent-logs/
+    ├── M04_embedding_engine/                                  (C)
+    │   ├── pyproject.toml
+    │   ├── src/m04_embeddings/{__init__.py, py.typed, contracts.py, api.py, selftest.py}
+    │   ├── tests/{acceptance.golden.txt}
+    │   ├── typings/
+    │   └── agent-logs/
+    ├── M05_semantic_query_planner/                            (C)
+    │   ├── pyproject.toml
+    │   ├── src/m05_query_planner/{__init__.py, py.typed, contracts.py, api.py, selftest.py}
+    │   ├── tests/{acceptance.golden.txt}
+    │   └── agent-logs/
+    ├── M06_harvest_core/                                      (C)
+    │   ├── pyproject.toml
+    │   ├── src/m06_harvest_core/{__init__.py, py.typed, contracts.py, api.py, isolation.py, selftest.py}
+    │   ├── tests/{acceptance.golden.txt, fixtures/}
+    │   └── agent-logs/
+    ├── M07_scholarly_harvesters/                              (C)
+    │   ├── pyproject.toml
+    │   ├── src/m07_scholarly/{__init__.py, py.typed, contracts.py, api.py, selftest.py}
+    │   ├── tests/{acceptance.golden.txt, fixtures/}
+    │   └── agent-logs/
+    ├── M08_book_archive_harvesters/                           (C)
+    │   ├── pyproject.toml
+    │   ├── src/m08_books_archives/{__init__.py, py.typed, contracts.py, api.py, selftest.py}
+    │   ├── tests/{acceptance.golden.txt, fixtures/}
+    │   └── agent-logs/
+    ├── M09_community_web_harvesters/                          (C)
+    │   ├── pyproject.toml
+    │   ├── src/m09_community_web/{__init__.py, py.typed, contracts.py, api.py, selftest.py}
+    │   ├── tests/{acceptance.golden.txt, fixtures/}
+    │   ├── typings/
+    │   └── agent-logs/
+    ├── M10_dedup_and_acquisition_planner/                     (C)
+    │   ├── pyproject.toml
+    │   ├── src/m10_acquisition_planner/{__init__.py, py.typed, contracts.py, api.py, selftest.py}
+    │   ├── tests/{acceptance.golden.txt, fixtures/}
+    │   └── agent-logs/
+    ├── M11_staging_guard_and_downloader/                      (C)
+    │   ├── pyproject.toml
+    │   ├── src/m11_staging_guard/{__init__.py, py.typed, contracts.py, api.py, selftest.py}
+    │   ├── tests/{acceptance.golden.txt}
+    │   └── agent-logs/
+    ├── M12_extended_access_adapter/                           (C)
+    │   ├── pyproject.toml
+    │   ├── src/m12_extended_access/{__init__.py, py.typed, contracts.py, api.py, browser_install.py, selftest.py}
+    │   ├── tests/{acceptance.golden.txt, fixtures/}
+    │   └── agent-logs/
+    ├── M13_content_extractor_ocr_and_chunker/                 (C)
+    │   ├── pyproject.toml
+    │   ├── src/m13_content_extractor/{__init__.py, py.typed, contracts.py, api.py, selftest.py}
+    │   ├── tests/{acceptance.golden.txt, fixtures/}
+    │   ├── typings/
+    │   └── agent-logs/
+    ├── M14_knowledge_pack_store/                              (C)
+    │   ├── pyproject.toml
+    │   ├── src/m14_knowledge_store/{__init__.py, py.typed, contracts.py, api.py, connection.py, selftest.py}
+    │   ├── tests/{acceptance.golden.txt}
+    │   ├── typings/
+    │   └── agent-logs/
+    ├── M15_pipeline_orchestrator/                             (C)
+    │   ├── pyproject.toml
+    │   ├── src/m15_pipeline/{__init__.py, py.typed, contracts.py, api.py, source_runner.py, demo/, selftest.py}
+    │   ├── tests/{acceptance.golden.txt}
+    │   └── agent-logs/
+    ├── M16_headless_cli/                                      (C)
+    │   ├── pyproject.toml
+    │   ├── src/m16_cli/{__init__.py, py.typed, contracts.py, api.py, selftest.py}
+    │   ├── tests/{acceptance.golden.txt}
+    │   └── agent-logs/
+    ├── M17_local_web_ui/                                      (C)
+    │   ├── pyproject.toml
+    │   ├── src/m17_web_ui/{__init__.py, py.typed, contracts.py, api.py, jobs.py, static/, selftest.py}
+    │   ├── tests/{acceptance.golden.txt}
+    │   └── agent-logs/
+    └── M18_local_mcp_query_server/                            (C)
         ├── pyproject.toml
-        ├── src/mNN_<package>/
-        │   ├── __init__.py                  (empty)
-        │   ├── py.typed                     (empty)
-        │   ├── contracts.py
-        │   └── api.py
-        ├── tests/
-        │   ├── acceptance.golden.txt
-        │   └── fixtures/                    (sample files and recordings)
-        ├── typings/                         (optional .pyi stubs for untyped libraries)
-        └── agent-logs/                      (seed entry written by new-module)
+        ├── src/m18_mcp_server/{__init__.py, py.typed, contracts.py, api.py, tools.py, selftest.py}
+        ├── tests/{acceptance.golden.txt}
+        └── agent-logs/
 ```
 
-### Deliverable 2 — Linter, Type-Check and Zero-Comment Gate Configuration
+### Deliverable 2 — Exact Linter, Type-Check and Zero-Comment Gate Configuration
 
-#### A. Root `pyproject.toml`
+Ruff does not include a built-in rule banning every `#` comment (`ERA` flags only commented-out code, not prose comments), and Node.js tools (ESLint/Biome) are excluded by ADR-0004. Zero-comment enforcement is therefore implemented as **Part A** (Ruff + mypy strict in `pyproject.toml` for self-documenting naming, complexity caps and strict typing) combined with **Part C** (`M01`'s parser-backed `NO_*_COMMENT` rules spanning Python, `.pyi`, YAML, TOML, `.env`, `.bat`/`.cmd`, `.ps1`, `.sh`/`.command`, `.html`, `.css`, and `.js`).
+
+#### A. Root `pyproject.toml` (pins verified conflict-free on CPython 3.12.16 with `uv 0.13.12` on 2026-12-09)
 
 ```toml
 [tool.uv.workspace]
 members = ["modules/*"]
 
 [tool.uv]
-constraint-dependencies = []
+constraint-dependencies = [
+  "anyascii==0.3.3",
+  "anyio==4.16.0",
+  "ddgs==9.16.1",
+  "fastapi==0.166.0",
+  "fastembed==0.9.1",
+  "filelock==4.4.1",
+  "hatchling==1.33.0",
+  "httpx==0.29.0",
+  "markdownify==1.2.4",
+  "mcp==2.3.0",
+  "onnxruntime==1.32.0",
+  "openai==3.66.0",
+  "pathspec==1.1.1",
+  "playwright==1.65.3",
+  "pydantic==2.14.4",
+  "pypdfium2==5.15.2",
+  "rapidocr==3.10.1",
+  "ruamel.yaml==0.19.1",
+  "selectolax==1.0.2",
+  "sqlite-vec==0.1.9",
+  "sse-starlette==3.7.1",
+  "tokenizers==0.23.3",
+  "tomlkit==0.15.3",
+  "trafilatura==2.4.0",
+  "uvicorn==0.56.0",
+]
 
 [dependency-groups]
-dev = []
+dev = [
+  "ruff==0.17.6",
+  "mypy==2.4.1",
+  "pytest==9.2.0",
+]
 
 [tool.ruff]
 target-version = "py312"
@@ -578,8 +724,7 @@ addopts = "--import-mode=importlib"
 ```
 
 - **Pins.**
-  - Ticket 01 fills `dev` and `constraint-dependencies` with exact `==` pins: the newest release of each library in the table below on the day ticket 01 starts.
-  - It commits `uv.lock`.
+  - The exact `==` pins above were verified together on CPython 3.12.16 with `uv 0.13.12` (103 resolved packages, 0 conflicts). Ticket 01 commits `pyproject.toml` and `uv.lock` using these pins (or the newest conflict-free releases on the day Ticket 01 starts).
   - Changing a pin later needs its own ticket, because new Ruff and mypy releases change which checks run.
 - **`ruff` and the root config.**
   - The named per-file ignores above are the only exceptions. Those file names are fixed by this plan. Each module places its `self-test` harness in `selftest.py` or a `selftest/` subpackage so test fixtures, dummy secrets and child-process checks stay isolated from production code.
@@ -629,7 +774,7 @@ m02-runtime = { workspace = true }
 m03-llm-gateway = { workspace = true }
 
 [build-system]
-requires = ["hatchling==<pinned by ticket 01>"]
+requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
@@ -673,7 +818,7 @@ Every module section follows the same order: Responsibility, Depends On, Input C
 - **Depends On:** none (runtime libraries: pydantic, pathspec, tomlkit, ruamel.yaml).
 - **Input Contract:** `GateRequest(repo_root: Path, module_ids: tuple[str, ...])` (empty means all); `AcceptRequest(repo_root: Path, module_ids: tuple[str, ...])`; `NewModuleRequest(repo_root: Path, module_id: str, slug: str)`.
 - **Output Contract:**
-  - **Entry functions:** `api.main()` serves both `rag-forge-gate` and `rag-forge-m01`.
+  - **Entry functions:** `api.main() -> None` serves both `rag-forge-gate` and `rag-forge-m01`.
   - **Commands:**
     - `check [MNN ...]`
     - `accept MNN` / `accept --all`
@@ -682,10 +827,11 @@ Every module section follows the same order: Responsibility, Depends On, Input C
     - `clean-copy <destination>`
     - `launch <words>`
     - `self-test --root --cache-root --report`
+  - **Rule ID type:** `type GateRuleId = Literal["NO_PY_COMMENT", "NO_PY_STRING_STATEMENT", "NO_CONFIG_COMMENT", "NO_SCRIPT_COMMENT", "NO_WEB_ASSET_COMMENT", "MODULE_LAYOUT", "IMPORT_CONTRACT", "NO_SHARED_MUTABLE_STATE", "READABILITY_LIMITS", "AGENT_LOG_CURRENT", "RUFF_ERROR", "FORMAT_ERROR", "MYPY_ERROR", "TEST_FAILURE", "LOCK_DRIFT"]`.
   - **Report models:**
     - `GateViolation(rule_id: GateRuleId, file_path: str, line_number: int, column_number: int, detail: str)`
     - `GateReport(passed: bool, scanned_file_count: int, violations: tuple[GateViolation, ...])`
-    - `AcceptanceCheck(sentence: str, passed: bool, expected: str?, actual: str?)`
+    - `AcceptanceCheck(sentence: str, passed: bool, expected: str | None = None, actual: str | None = None)`
     - `AcceptanceReport(module_id: str, passed: bool, checks: tuple[AcceptanceCheck, ...])`
 - **Rules:**
   - **Self-test fixture.** M01's self-test runs every rule against a small clean sample repository in `tests/fixtures/clean_repo/`, then plants one violation per rule. It never runs the gate on the real repository, so it cannot call itself.
@@ -725,36 +871,30 @@ Every module section follows the same order: Responsibility, Depends On, Input C
 
 #### M02 — Runtime Config and Observability (`modules/M02_runtime_config_and_observability/`, package `m02_runtime`)
 
-- **Responsibility:** Opens a `RuntimeContext` and is the only writer of config and runtime log files. The context provides:
-  - portable paths;
-  - typed settings sections and secrets;
-  - the per-run JSONL logger, with redaction;
-  - the clock;
-  - cancellation;
-  - the shared vocabulary, including languages and writing systems, `slugify`, `char_script` and `dominant_script`.
+- **Responsibility:** Opens an explicit `RuntimeContext` providing portable relative paths, typed config and redacted secret I/O, per-run JSONL logging, clock, cancellation, and shared multilingual vocabulary.
 - **Depends On:** none (runtime libraries: pydantic, ruamel.yaml, anyascii).
-- **Input Contract:** `RuntimeOpenRequest(repo_root: Path, process_kind: Literal["cli", "web", "mcp", "selftest"], cache_root: Path?)`. When `cache_root` is set, `models_dir` and `browsers_dir` are placed under it instead of `repo_root/.runtime`.
+- **Input Contract:** `RuntimeOpenRequest(repo_root: Path, process_kind: Literal["cli", "web", "mcp", "selftest"], cache_root: Path | None = None)`. When `cache_root` is set, `models_dir` and `browsers_dir` are placed under it instead of `repo_root/.runtime`.
 - **Output Contract:**
   - **Entry functions:**
-    - `api.open_runtime(request) -> AbstractContextManager[RuntimeContext]` (closes the log on exit)
-    - `api.write_section(context, name: str, value: BaseModel)`, which rewrites only that section
-    - `api.write_secret(context, name: str, value: SecretStr)`
+    - `api.open_runtime(request: RuntimeOpenRequest) -> AbstractContextManager[RuntimeContext]` (closes the log on exit)
+    - `api.write_section(context: RuntimeContext, name: str, value: BaseModel) -> None`, which rewrites only that section
+    - `api.write_secret(context: RuntimeContext, name: str, value: SecretStr) -> None`
   - **`RuntimeContext`** (frozen dataclass):
-    - fields: `run_id: RunId`, `job_id: str?`, `paths: PortablePaths`, `logger: RunLogger`, `cancel: CancelToken`, `clock: Clock`
+    - fields: `run_id: RunId`, `job_id: str | None`, `paths: PortablePaths`, `logger: RunLogger`, `cancel: CancelToken`, `clock: Clock`
     - `section[T: BaseModel](name: str, model: type[T]) -> T`: dotted names are nested keys in `config/runtime_config.yaml`
     - `secret(name: str) -> SecretStr | None`: `None` when the value is missing or empty
     - `read_config_file[T: BaseModel](path: Path, model: type[T]) -> T | None`: YAML files inside `config/` only; `None` when the file is absent
     - `read_config_mapping(path: Path) -> dict[str, JsonValue] | None` and `read_config_text(path: Path) -> str | None`: the raw YAML mapping or the UTF-8 text of a file inside `config/`; `None` when the file is absent
     - `for_job(job_kind: str) -> RuntimeContext`: the same run, with a new `job_id` and a fresh `CancelToken`
-  - **`PortablePaths`** (frozen dataclass, 15 fields):
-    - `repo_root`
-    - settings files: `config_dir`, `runtime_config_file`, `secrets_file`, `extended_sources_config_file`, `extended_sources_mirrors_file`, `selectors_manifest_file`, `selectors_local_file`
-    - runtime folders: `runtime_dir`, `locks_dir`, `models_dir`, `browsers_dir`, `staging_dir`, `knowledge_bases_dir`, `app_runtime_logs_dir`
-  - **Logging:** `RunLogger.event(module_id: str, level: Literal["INFO", "WARNING", "ERROR"], event: str, payload: Mapping[str, str | int | float | bool | None])`.
-  - **Cancellation:** `CancelToken` with `cancel()`, `is_cancelled() -> bool` and `raise_if_cancelled()` (raises `Cancelled`).
-  - **Clock:** `Clock` Protocol (`now_utc() -> datetime`, `monotonic() -> float`, `sleep(seconds: float)`), with adapters `SystemClock` and `FakeClock`.
+  - **`PortablePaths`** (frozen dataclass, 15 `Path` fields):
+    - `repo_root: Path`
+    - settings files: `config_dir: Path`, `runtime_config_file: Path`, `secrets_file: Path`, `extended_sources_config_file: Path`, `extended_sources_mirrors_file: Path`, `selectors_manifest_file: Path`, `selectors_local_file: Path`
+    - runtime folders: `runtime_dir: Path`, `locks_dir: Path`, `models_dir: Path`, `browsers_dir: Path`, `staging_dir: Path`, `knowledge_bases_dir: Path`, `app_runtime_logs_dir: Path`
+  - **Logging:** `RunLogger.event(module_id: str, level: Literal["INFO", "WARNING", "ERROR"], event: str, payload: Mapping[str, str | int | float | bool | None]) -> None`.
+  - **Cancellation:** `CancelToken` with `cancel() -> None`, `is_cancelled() -> bool` and `raise_if_cancelled() -> None` (raises `Cancelled`).
+  - **Clock:** `Clock` Protocol (`now_utc() -> datetime`, `monotonic() -> float`, `sleep(seconds: float) -> None`), with adapters `SystemClock` and `FakeClock`.
   - **Helpers:** `slugify(text: str, max_length: int = 72) -> str`, `char_script(ch: str) -> ScriptName | None` and `dominant_script(text: str) -> ScriptName | None`, plus the vocabulary in Shared Definitions.
-  - **Errors:** `ConfigInvalid(section, field, message)`, whose message reads `<section>.<field> <problem>`, and `Cancelled`.
+  - **Errors:** `ConfigInvalid(section: str, field: str, message: str)` (message `<section>.<field> <problem>`) and `Cancelled(Exception)`.
 - **Rules:**
   - **Paths:** folder names are fixed in code and are not configurable.
   - **Concurrent processes:** each process writes its own log file, and the `_secret` lookup never logs values.
@@ -777,19 +917,19 @@ Every module section follows the same order: Responsibility, Depends On, Input C
 
 #### M03 — LLM Gateway (`modules/M03_llm_gateway/`, package `m03_llm_gateway`)
 
-- **Responsibility:** Returns typed, validated structured answers from any OpenAI-compatible endpoint (Ollama `/v1`, OpenAI, Gemini's OpenAI endpoint, OpenRouter). It retries invalid output in one place.
+- **Responsibility:** Returns validated, typed structured answers with centralized retries and reachability checks from any OpenAI-compatible LLM endpoint (Ollama `/v1`, OpenAI, Gemini, or OpenRouter).
 - **Depends On:** M02 (runtime library: openai).
 - **Input Contract:**
   - `CompletionRequest(system_prompt: str, user_prompt: str, temperature: float = 0.0)`
-  - settings section `llm`
+  - settings section `llm` (`LlmSettings`)
 - **Output Contract:**
-  - **Entry function:** `api.build_gateway(context) -> LlmGateway`.
-  - **Protocol:** `LlmGateway` with `complete[T: BaseModel](request, response_model: type[T]) -> CompletionResult[T]` and `ping() -> bool`.
+  - **Entry function:** `api.build_gateway(context: RuntimeContext) -> LlmGateway`.
+  - **Protocol:** `LlmGateway` with `complete[T: BaseModel](request: CompletionRequest, response_model: type[T]) -> CompletionResult[T]` and `ping() -> bool`.
   - **Result:** `CompletionResult[T: BaseModel](value: T, model: str, attempts_used: int)`.
   - **Adapters:** `OpenAiCompatibleGateway` and `FakeLlmGateway(answers: tuple[str, ...])`.
   - **Commands:** `rag-forge-m03 ping` (opt-in live reachability check; prints `PASS` or `DEGRADED`) and `self-test`.
   - **Settings model:** `LlmSettings`.
-  - **Errors:** `LlmUnavailable` and `LlmInvalidOutput`.
+  - **Errors:** `LlmUnavailable(message: str)` and `LlmInvalidOutput(message: str, attempts_used: int)`.
 - **Rules:**
   1. The response model's JSON schema is appended to the system prompt.
   2. The reply is parsed with `model_validate_json` after removing a surrounding code fence.
@@ -812,19 +952,19 @@ Every module section follows the same order: Responsibility, Depends On, Input C
 
 - **Responsibility:** Turns text into vectors on the local CPU with fastembed, keeps the model in `paths.models_dir/fastembed`, and counts tokens for chunk sizing.
 - **Depends On:** M02 (runtime libraries: fastembed, tokenizers).
-- **Input Contract:** `embed(texts: Sequence[str], usage: Literal["query", "passage"])`; `count_tokens(text: str) -> int`; settings section `embeddings`.
+- **Input Contract:** `embed(texts: Sequence[str], usage: Literal["query", "passage"]) -> EmbeddingBatch`; `count_tokens(text: str) -> int`; settings section `embeddings` (`EmbeddingsSettings`).
 - **Output Contract:**
   - **Entry functions:**
-    - `api.build_engine(context, model_id: str?) -> EmbeddingEngine`: never downloads; raises `EmbeddingModelUnavailable` when the model is not on disk
-    - `api.fetch_model(context, model_id: str?) -> None`
-  - **Protocol:** `EmbeddingEngine` with `@property model_id`, `@property dimensions`, `embed(...) -> EmbeddingBatch`, `count_tokens(...)` and `relevance(cosine: float) -> float`.
+    - `api.build_engine(context: RuntimeContext, model_id: str | None = None) -> EmbeddingEngine`: never downloads; raises `EmbeddingModelUnavailable` when the model is not on disk
+    - `api.fetch_model(context: RuntimeContext, model_id: str | None = None) -> None`
+  - **Protocol:** `EmbeddingEngine` with `@property model_id -> str`, `@property dimensions -> int`, `embed(texts: Sequence[str], usage: Literal["query", "passage"]) -> EmbeddingBatch`, `count_tokens(text: str) -> int` and `relevance(cosine: float) -> float`.
   - **Result:** `EmbeddingBatch(model_id: str, dimensions: int, vectors: tuple[tuple[float, ...], ...])`.
   - **Adapters:**
     - `FastEmbedEngine`
     - `FakeEmbeddingEngine`: each lower-cased word is hashed into one of 384 buckets and the vector is L2-normalised, so cosine similarity measures word overlap
   - **Commands:** `rag-forge-m04 fetch-model` and `self-test`.
   - **Settings model:** `EmbeddingsSettings`.
-  - **Error:** `EmbeddingModelUnavailable(model_id)`.
+  - **Error:** `EmbeddingModelUnavailable(model_id: str)`.
 - **Rules:**
   - **Model registration:**
     - If `TextEmbedding.list_supported_models()` lists the model, use it directly.
@@ -854,18 +994,19 @@ Every module section follows the same order: Responsibility, Depends On, Input C
 
 #### M05 — Semantic Query Planner (`modules/M05_semantic_query_planner/`, package `m05_query_planner`)
 
-- **Responsibility:** Turns the operator's prompt and Depth Profile into a validated, multilingual Semantic Research Brief: it chooses the Search Languages for the build and has the LLM write native-language queries for each. It builds a fallback brief when the LLM is unavailable.
+- **Responsibility:** Turns an operator prompt and Depth Profile into a validated, multilingual Semantic Research Brief with native-language queries per chosen Search Language and a deterministic fallback when the LLM is unavailable.
 - **Depends On:** M02, M03.
-- **Input Contract:** `ResearchPromptInput(prompt_text: str, depth_profile: DepthProfileName, search_languages: tuple[LanguageCode, ...]?)` (`None` means the `brief` setting); an injected `LlmGateway`; settings section `brief`.
+- **Input Contract:** `ResearchPromptInput(prompt_text: str, depth_profile: DepthProfileName, search_languages: tuple[LanguageCode, ...] | None = None)` (`None` means the `brief` setting); an injected `LlmGateway`; settings section `brief` (`BriefSettings`).
 - **Output Contract:**
-  - **Entry function:** `api.plan_brief(context, request, llm) -> SemanticResearchBrief`.
-  - **Brief:** `SemanticResearchBrief(topic_slug, canonical_title, subject_domain, prompt_language: LanguageCode, core_themes, sub_questions, query_sets: tuple[LocalizedQuerySet, ...], inclusion_criteria, exclusion_criteria, source_budget: int, reserve_budget: int, brief_hash, planning_mode: Literal["llm", "deterministic_fallback"])`.
-  - **Query set:** `LocalizedQuerySet(language: LanguageCode, academic_queries, book_queries, web_queries)`.
+  - **Entry function:** `api.plan_brief(context: RuntimeContext, request: ResearchPromptInput, llm: LlmGateway) -> SemanticResearchBrief`.
+  - **Brief:** `SemanticResearchBrief(topic_slug: str, canonical_title: str, subject_domain: str, prompt_language: LanguageCode, core_themes: tuple[str, ...], sub_questions: tuple[str, ...], query_sets: tuple[LocalizedQuerySet, ...], inclusion_criteria: tuple[str, ...], exclusion_criteria: tuple[str, ...], source_budget: int, reserve_budget: int, brief_hash: str, planning_mode: Literal["llm", "deterministic_fallback"])`.
+  - **Query set:** `LocalizedQuerySet(language: LanguageCode, academic_queries: tuple[str, ...], book_queries: tuple[str, ...], web_queries: tuple[str, ...])`.
   - **LLM answer models** (public, so demo and test fixtures can be written):
-    - `BriefDraft(prompt_language, canonical_title, subject_domain, core_themes, sub_questions, inclusion_criteria, exclusion_criteria, language_order, query_sets: tuple[QuerySetDraft, ...])`, where `language_order` is a tuple of codes and `QuerySetDraft(language, academic_queries, book_queries, web_queries)`
+    - `QuerySetDraft(language: str, academic_queries: tuple[str, ...], book_queries: tuple[str, ...], web_queries: tuple[str, ...])`
+    - `BriefDraft(prompt_language: str, canonical_title: str, subject_domain: str, core_themes: tuple[str, ...], sub_questions: tuple[str, ...], inclusion_criteria: tuple[str, ...], exclusion_criteria: tuple[str, ...], language_order: tuple[str, ...], query_sets: tuple[QuerySetDraft, ...])`
     - `QueryRepair(query_sets: tuple[QuerySetDraft, ...])`
   - **Settings model:** `BriefSettings`.
-  - **Error:** `EmptyPrompt`, with the message "Please type a research topic".
+  - **Error:** `EmptyPrompt(Exception)` with message `"Please type a research topic"`.
 - **Rules:**
   - **Slug and budgets.** `topic_slug = slugify(prompt_text)`. Budgets come from `DEPTH_BUDGETS`.
   - **Prompt language.** The LLM reports it, and a code outside `SUPPORTED_LANGUAGES` is replaced by the fallback rule: `dominant_script(prompt_text)` gives the first language in `SUPPORTED_LANGUAGES` order written in that system (Cyrillic gives `ru`, Arabic `ar`, Devanagari `hi`), and Latin script or `None` gives `default_prompt_language`.
@@ -897,23 +1038,24 @@ Every module section follows the same order: Responsibility, Depends On, Input C
 
 #### M06 — Harvest Core (`modules/M06_harvest_core/`, package `m06_harvest_core`)
 
-- **Responsibility:** Defines the harvest provider seam and the Discovered Candidate contract. It runs providers one after another, so one provider's failure never affects another. It supplies one polite HTTP client: per-host spacing, `Retry-After`-aware retries, timeouts, a contact-email user agent, and fixture record/replay. The 13 provider adapters in M07-M09 plus the Unpaywall locator are the fourteen Primary Open Sources.
+- **Responsibility:** Defines the harvest provider seam, Discovered Candidate contract, failure-isolated sequential runner, and polite record/replay HTTP client shared by all fourteen Primary Open Sources.
 - **Depends On:** M02 (runtime library: httpx).
-- **Input Contract:** `HarvestQuery(topic_slug, language_queries: tuple[LanguageQueries, ...], max_candidates_per_provider_language: int)`, where `LanguageQueries(language: LanguageCode, academic_queries, book_queries, web_queries)`; `providers: Sequence[HarvestProvider]`; `FixtureMode(kind: Literal["live", "record", "replay"], directory: Path?)`; settings section `harvest`.
+- **Input Contract:** `HarvestQuery(topic_slug: str, language_queries: tuple[LanguageQueries, ...], max_candidates_per_provider_language: int)`, where `LanguageQueries(language: LanguageCode, academic_queries: tuple[str, ...], book_queries: tuple[str, ...], web_queries: tuple[str, ...])`; `providers: Sequence[HarvestProvider]`; `FixtureMode(kind: Literal["live", "record", "replay"], directory: Path | None = None)`; settings section `harvest` (`HarvestSettings`).
 - **Output Contract:**
   - **Entry functions:**
-    - `api.build_http_client(context, mode: FixtureMode) -> PoliteHttpClient`
-    - `api.run_harvest(context, query, providers, http) -> HarvestBatch`
-  - **HTTP client:** `PoliteHttpClient` with `get_json(url: str, params: Mapping[str, str], headers: Mapping[str, str]?, secret_params: Mapping[str, str]? = None) -> JsonValue`, `get_text(url: str, params: Mapping[str, str], headers: Mapping[str, str]?, secret_params: Mapping[str, str]? = None) -> str`, `post_json(url: str, body: Mapping[str, JsonValue], headers: Mapping[str, str]?) -> JsonValue`, and `post_form(url: str, form: Mapping[str, str], headers: Mapping[str, str]?) -> JsonValue`.
+    - `api.build_http_client(context: RuntimeContext, mode: FixtureMode) -> PoliteHttpClient`
+    - `api.run_harvest(context: RuntimeContext, query: HarvestQuery, providers: Sequence[HarvestProvider], http: PoliteHttpClient) -> HarvestBatch`
+    - `api.user_agent(context: RuntimeContext) -> str` (`RAG-Forge/1.0 (contact: <harvest.contact_email>)`, or `RAG-Forge/1.0 (local research tool)` when empty)
+  - **HTTP client (`Protocol`):** `PoliteHttpClient` with `get_json(url: str, params: Mapping[str, str], headers: Mapping[str, str] | None = None, secret_params: Mapping[str, str] | None = None) -> JsonValue`, `get_text(url: str, params: Mapping[str, str], headers: Mapping[str, str] | None = None, secret_params: Mapping[str, str] | None = None) -> str`, `post_json(url: str, body: Mapping[str, JsonValue], headers: Mapping[str, str] | None = None) -> JsonValue`, and `post_form(url: str, form: Mapping[str, str], headers: Mapping[str, str] | None = None) -> JsonValue`.
   - **Provider seam:**
-    - `HarvestProvider` Protocol: `@property name`, `@property source_kinds -> tuple[SourceKind, ...]`, `@property priority_rank -> int`, `@property supported_languages -> frozenset[LanguageCode] | None` (`None` means every language), `search(query, http) -> tuple[DiscoveredCandidate, ...]`
-    - `OpenAccessLocator` Protocol: `locate(doi: str, http) -> tuple[str, ...]`
-    - `DiscoveredCandidate(provider_name, provider_priority_rank: int, source_kind: SourceKind, title, authors, publication_year: int?, doi?, isbn?, arxiv_id?, landing_url, open_download_urls: tuple[str, ...], abstract_or_snippet, license_label?, language: LanguageCode?, language_from_record: bool)`
+    - `HarvestProvider` Protocol: `@property name -> str`, `@property source_kinds -> tuple[SourceKind, ...]`, `@property priority_rank -> int`, `@property supported_languages -> frozenset[LanguageCode] | None` (`None` means every language), `search(query: HarvestQuery, http: PoliteHttpClient) -> tuple[DiscoveredCandidate, ...]`
+    - `OpenAccessLocator` Protocol: `locate(doi: str, http: PoliteHttpClient) -> tuple[str, ...]`
+    - `DiscoveredCandidate(provider_name: str, provider_priority_rank: int, source_kind: SourceKind, title: str, authors: tuple[str, ...], publication_year: int | None, doi: str | None, isbn: str | None, arxiv_id: str | None, landing_url: str, open_download_urls: tuple[str, ...], abstract_or_snippet: str, license_label: str | None, language: LanguageCode | None, language_from_record: bool)`
   - **Results:**
-    - `ProviderStatus(provider_name, status: Literal["ok", "rate_limited", "timeout", "error", "skipped_unconfigured"], candidate_count: int, message?)`
-    - `HarvestBatch(topic_slug, candidates: tuple[DiscoveredCandidate, ...], provider_statuses: tuple[ProviderStatus, ...])`
-  - **Exceptions that set a provider's status:** `ProviderNotConfigured`, `ProviderRateLimited`, `ProviderTimeout`, `ProviderResponseInvalid` and `ProviderHttpError(status_code: int, url)`, which is raised for any non-2xx answer that is not retried.
-  - **Other exports:** `api.user_agent(context) -> str`, which is `RAG-Forge/1.0 (contact: <harvest.contact_email>)`, or `RAG-Forge/1.0 (local research tool)` when the email is empty; and the settings model `HarvestSettings`.
+    - `ProviderStatus(provider_name: str, status: Literal["ok", "rate_limited", "timeout", "error", "skipped_unconfigured"], candidate_count: int, message: str | None = None)`
+    - `HarvestBatch(topic_slug: str, candidates: tuple[DiscoveredCandidate, ...], provider_statuses: tuple[ProviderStatus, ...])`
+  - **Settings model:** `HarvestSettings`.
+  - **Exceptions that set a provider's status:** `ProviderNotConfigured(message: str)`, `ProviderRateLimited(message: str)`, `ProviderTimeout(message: str)`, `ProviderResponseInvalid(message: str)` and `ProviderHttpError(status_code: int, url: str)`, raised for any non-2xx answer that is not retried.
 - **Rules:**
   - **Requests:**
     - A request waits until `per_host_min_interval_seconds` has passed since the last request to that host.
@@ -975,13 +1117,13 @@ Every module section follows the same order: Responsibility, Depends On, Input C
 
 #### M07 — Scholarly Harvesters (`modules/M07_scholarly_harvesters/`, package `m07_scholarly`)
 
-- **Responsibility:** Provider adapters for OpenAlex, Crossref, Semantic Scholar, PubMed, arXiv, CORE and DOAJ, plus Unpaywall as the `OpenAccessLocator`, which turns a DOI into an open copy.
+- **Responsibility:** Provides `HarvestProvider` adapters for OpenAlex, Crossref, Semantic Scholar, PubMed, arXiv, CORE and DOAJ plus the Unpaywall `OpenAccessLocator`.
 - **Depends On:** M02, M06.
-- **Input Contract:** settings sections `providers.scholarly` and `harvest` (for `contact_email`); `HarvestQuery`.
+- **Input Contract:** settings sections `providers.scholarly` (`ScholarlyProviderSettings`) and `harvest` (`HarvestSettings`, for `contact_email`); `HarvestQuery`.
 - **Output Contract:**
   - **Entry functions:**
-    - `api.scholarly_providers(context) -> tuple[HarvestProvider, ...]`
-    - `api.unpaywall_locator(context) -> OpenAccessLocator`
+    - `api.scholarly_providers(context: RuntimeContext) -> tuple[HarvestProvider, ...]`
+    - `api.unpaywall_locator(context: RuntimeContext) -> OpenAccessLocator`
   - **Commands:** `rag-forge-m07 record-fixtures` (a maintainer step that needs internet and keys) and `self-test`.
   - **Settings model:** `ScholarlyProviderSettings`.
 - **Rules:**
@@ -1007,11 +1149,11 @@ Every module section follows the same order: Responsibility, Depends On, Input C
 
 #### M08 — Book and Archive Harvesters (`modules/M08_book_archive_harvesters/`, package `m08_books_archives`)
 
-- **Responsibility:** Provider adapters for Open Library and Internet Archive.
+- **Responsibility:** Provides `HarvestProvider` adapters for Open Library and Internet Archive with MARC 21 language filtering.
 - **Depends On:** M02, M06.
-- **Input Contract:** settings section `harvest`; `HarvestQuery`.
+- **Input Contract:** settings section `harvest` (`HarvestSettings`); `HarvestQuery`.
 - **Output Contract:**
-  - **Entry function:** `api.book_archive_providers(context) -> tuple[HarvestProvider, ...]`.
+  - **Entry function:** `api.book_archive_providers(context: RuntimeContext) -> tuple[HarvestProvider, ...]`.
   - **Commands:** `rag-forge-m08 record-fixtures` and `self-test`.
 - **Rules:**
   - **Formats.** Internet Archive download links are kept only for files whose format is PDF, EPUB or plain text.
@@ -1030,16 +1172,16 @@ Every module section follows the same order: Responsibility, Depends On, Input C
 
 #### M09 — Community and Web Harvesters (`modules/M09_community_web_harvesters/`, package `m09_community_web`)
 
-- **Responsibility:** Provider adapters for Stack Exchange, Reddit (which needs OAuth app credentials), Wikipedia and Web Search. Web Search sends each query to the first available backend in an ordered chain of free `WebSearchBackend`s. Each provider and backend reports "skipped as not configured" without its credentials.
+- **Responsibility:** Provides `HarvestProvider` adapters for Stack Exchange, Reddit, Wikipedia and an ordered free-tier `WebSearchBackend` chain (`tavily`, `exa`, `searxng`, `ddgs`) with quota fallback.
 - **Depends On:** M02, M06 (runtime library: ddgs).
-- **Input Contract:** settings sections `providers.community`, `providers.web` and `harvest`; `HarvestQuery`.
+- **Input Contract:** settings sections `providers.community` (`CommunityProviderSettings`), `providers.web` (`WebProviderSettings`) and `harvest` (`HarvestSettings`); `HarvestQuery`.
 - **Output Contract:**
-  - **Entry function:** `api.community_web_providers(context) -> tuple[HarvestProvider, ...]`.
+  - **Entry function:** `api.community_web_providers(context: RuntimeContext) -> tuple[HarvestProvider, ...]`.
   - **Backend seam:**
-    - `WebSearchBackend` Protocol: `@property name`, `@property supports_operators -> bool`, `search(query: str, language: LanguageCode, max_results: int, http) -> tuple[WebResult, ...]`
-    - `WebResult(url, title, snippet)`
+    - `WebSearchBackend` Protocol: `@property name -> str`, `@property supports_operators -> bool`, `search(query: str, language: LanguageCode, max_results: int, http: PoliteHttpClient) -> tuple[WebResult, ...]`
+    - `WebResult(url: str, title: str, snippet: str)`
     - adapters `TavilyBackend`, `ExaBackend`, `SearxngBackend`, `DdgsBackend` and `FakeWebSearchBackend`
-    - error `BackendQuotaExhausted(backend_name)`
+    - error `BackendQuotaExhausted(backend_name: str)`
   - **Commands:** `rag-forge-m09 record-fixtures` and `self-test`.
   - **Settings models:** `CommunityProviderSettings` and `WebProviderSettings`.
 - **Rules:**
@@ -1077,28 +1219,21 @@ Every module section follows the same order: Responsibility, Depends On, Input C
 
 #### M10 — Dedup and Acquisition Planner (`modules/M10_dedup_and_acquisition_planner/`, package `m10_acquisition_planner`)
 
-- **Responsibility:** Turns a harvest into a ranked Acquisition Plan:
-  - collapses duplicates by Canonical Source Identity;
-  - fills missing open links through the locator;
-  - ranks the candidates;
-  - trims them to budget plus reserves;
-  - serializes the plan to and from text.
-
-  It writes no files.
+- **Responsibility:** Deduplicates harvested candidates by Canonical Source Identity, enriches missing open links, ranks and budgets primary plus reserve items with language share caps, and serializes the Acquisition Plan without writing files.
 - **Depends On:** M02, M03, M04, M05, M06.
-- **Input Contract:** `AcquisitionPlanRequest(brief: SemanticResearchBrief, harvest_batch: HarvestBatch, excluded_canonical_ids: tuple[CanonicalSourceId, ...])`; frozen dataclass `PlannerAdapters(llm: LlmGateway, engine: EmbeddingEngine, locator: OpenAccessLocator, http: PoliteHttpClient)`; settings section `ranking`.
+- **Input Contract:** `AcquisitionPlanRequest(brief: SemanticResearchBrief, harvest_batch: HarvestBatch, excluded_canonical_ids: tuple[CanonicalSourceId, ...])`; frozen dataclass `PlannerAdapters(llm: LlmGateway, engine: EmbeddingEngine, locator: OpenAccessLocator, http: PoliteHttpClient)`; settings section `ranking` (`RankingSettings`).
 - **Output Contract:**
   - **Entry functions:**
-    - `api.build_plan(context, request, adapters: PlannerAdapters) -> AcquisitionPlan`
-    - `api.apply_operator_selection(plan, included_ids: tuple[CanonicalSourceId, ...]) -> AcquisitionPlan`
-    - `api.plan_to_json(plan) -> str`
-    - `api.plan_from_json(text) -> AcquisitionPlan`
+    - `api.build_plan(context: RuntimeContext, request: AcquisitionPlanRequest, adapters: PlannerAdapters) -> AcquisitionPlan`
+    - `api.apply_operator_selection(plan: AcquisitionPlan, included_ids: tuple[CanonicalSourceId, ...]) -> AcquisitionPlan`
+    - `api.plan_to_json(plan: AcquisitionPlan) -> str`
+    - `api.plan_from_json(text: str) -> AcquisitionPlan`
   - **Plan models:**
-    - `DownloadLink(url, channel: Literal["open_link", "open_access_locator"])`
-    - `PlannedSourceItem(canonical_id, rank: int, role: Literal["primary", "reserve"], included: bool, source_kind, title, authors, publication_year: int?, doi?, isbn?, arxiv_id?, license_label?, download_links: tuple[DownloadLink, ...], discovered_by_providers, language: LanguageCode?, language_from_record: bool, cosine_score: float, llm_score: float?, semantic_score: float, relevance_rationale)`
-    - `AcquisitionPlan(plan_version: int, topic_slug, canonical_title, core_themes, source_budget: int, reserve_budget: int, deduplicated_removed_count: int, ranking_mode: Literal["embedding_plus_llm", "embedding_only"], items: tuple[PlannedSourceItem, ...])` (`canonical_title` and `core_themes` are copied from `request.brief` so Topic Check works after pause or resume)
+    - `DownloadLink(url: str, channel: Literal["open_link", "open_access_locator"])`
+    - `PlannedSourceItem(canonical_id: CanonicalSourceId, rank: int, role: Literal["primary", "reserve"], included: bool, source_kind: SourceKind, title: str, authors: tuple[str, ...], publication_year: int | None, doi: str | None, isbn: str | None, arxiv_id: str | None, license_label: str | None, download_links: tuple[DownloadLink, ...], discovered_by_providers: tuple[str, ...], language: LanguageCode | None, language_from_record: bool, cosine_score: float, llm_score: float | None, semantic_score: float, relevance_rationale: str)`
+    - `AcquisitionPlan(plan_version: int, topic_slug: str, canonical_title: str, core_themes: tuple[str, ...], source_budget: int, reserve_budget: int, deduplicated_removed_count: int, ranking_mode: Literal["embedding_plus_llm", "embedding_only"], items: tuple[PlannedSourceItem, ...])` (`canonical_title` and `core_themes` are copied from `request.brief` so Topic Check works after pause or resume)
   - **Settings model:** `RankingSettings`.
-  - **LLM answer model:** `ScoreBatch(scores: tuple[CandidateScore, ...])`, where `CandidateScore(number: int, score: float, rationale)` and `number` is the candidate's 1-based position in the batch. One call per batch, in shortlist order.
+  - **LLM answer model:** `ScoreBatch(scores: tuple[CandidateScore, ...])`, where `CandidateScore(number: int, score: float, rationale: str)` and `number` is the candidate's 1-based position in the batch. One call per batch, in shortlist order.
 - **Rules:**
   - **Ranking:**
     1. Keep the `source_budget × shortlist_factor` candidates with the highest cosine similarity between the brief's canonical title plus core themes and each candidate's title plus snippet. `cosine_score` is `engine.relevance` of that cosine.
@@ -1128,35 +1263,30 @@ Every module section follows the same order: Responsibility, Depends On, Input C
 
 #### M11 — Staging Guard and Downloader (`modules/M11_staging_guard_and_downloader/`, package `m11_staging_guard`)
 
-- **Responsibility:** Sole owner of `.staging/` and of the Staged Artifact Lease (one raw file at a time). It:
-  - holds one build lock per app folder;
-  - deletes leftover files at startup;
-  - downloads with byte, time and attempt limits, computing SHA-256 while streaming;
-  - refuses links to private networks;
-  - owns the `ExtendedAccessPort`;
-  - deletes the raw file on every exit path.
+- **Responsibility:** Owns `.staging/`, the per-folder build lock, SSRF-checked bounded downloads with streaming SHA-256, `ExtendedAccessPort`, and unconditional single-file lease deletion on every exit path.
 - **Depends On:** M02 (runtime libraries: httpx, filelock).
 - **Input Contract:**
-  - `TargetLink(url, channel: Literal["open_link", "open_access_locator"])`
-  - `AcquisitionTarget(canonical_id, source_kind, title, doi?, isbn?, links: tuple[TargetLink, ...])`
+  - `TargetLink(url: str, channel: Literal["open_link", "open_access_locator"])`
+  - `AcquisitionTarget(canonical_id: CanonicalSourceId, source_kind: SourceKind, title: str, doi: str | None = None, isbn: str | None = None, links: tuple[TargetLink, ...] = ())`
   - `DownloadLimits(max_bytes: int, timeout_seconds: float, max_attempts: int)`
   - `DestinationPolicy(user_agent: str, allowed_loopback_ports: tuple[int, ...] = ())`: every download sends `user_agent`
   - an injected `ExtendedAccessPort` (`NoExtendedAccess` when disabled)
-  - settings section `staging`
+  - settings section `staging` (`StagingSettings`)
 - **Output Contract:**
   - **Entry functions:**
-    - `api.limits_from_settings(context) -> DownloadLimits`
-    - `api.open_staging_guard(context, limits, policy, extended) -> AbstractContextManager[StagingGuard]`: takes the build lock and sweeps leftovers on entry
-  - **Guard:** `StagingGuard.acquire(target) -> AbstractContextManager[StagingOutcome]`.
+    - `api.limits_from_settings(context: RuntimeContext) -> DownloadLimits`
+    - `api.open_staging_guard(context: RuntimeContext, limits: DownloadLimits, policy: DestinationPolicy, extended: ExtendedAccessPort) -> AbstractContextManager[StagingGuard]`: takes the build lock and sweeps leftovers on entry
+  - **Guard (`Protocol`):** `StagingGuard.acquire(target: AcquisitionTarget) -> AbstractContextManager[StagingOutcome]`.
   - **Results:**
-    - `StagingOutcome(status: Literal["staged", "exceeded_byte_limit", "timed_out", "unavailable", "deferred_human", "failed"], artifact: StagedArtifact?, failure_reason?)`
-    - `StagedArtifact(canonical_id, acquisition_channel: Literal["open_link", "open_access_locator", "extended_access"], resolved_url, path: Path, byte_size: int, sha256_hex, content_type_header?, attempts_used: int)`
+    - `StagingOutcome(status: Literal["staged", "exceeded_byte_limit", "timed_out", "unavailable", "deferred_human", "failed"], artifact: StagedArtifact | None = None, failure_reason: str | None = None)`
+    - `StagedArtifact(canonical_id: CanonicalSourceId, acquisition_channel: Literal["open_link", "open_access_locator", "extended_access"], resolved_url: str, path: Path, byte_size: int, sha256_hex: str, content_type_header: str | None = None, attempts_used: int)`
   - **Extended access port:**
     - `ExtendedAccessPort` Protocol: `find(target: AcquisitionTarget) -> ExtendedFetchResult`
-    - `ExtendedFetchResult(status: Literal["resolved_url", "handoff_deferred", "unavailable", "skipped_unconfigured", "error"], resolved_url?, cookies: tuple[SessionCookie, ...], request_headers: tuple[tuple[str, str], ...], detail)`, where `SessionCookie(name, value: SecretStr, domain, path)` and `request_headers` holds only `User-Agent` and `Referer`
+    - `SessionCookie(name: str, value: SecretStr, domain: str, path: str)`
+    - `ExtendedFetchResult(status: Literal["resolved_url", "handoff_deferred", "unavailable", "skipped_unconfigured", "error"], resolved_url: str | None = None, cookies: tuple[SessionCookie, ...] = (), request_headers: tuple[tuple[str, str], ...] = (), detail: str)` (`request_headers` holds only `User-Agent` and `Referer`)
     - `NoExtendedAccess` adapter
   - **Settings model:** `StagingSettings`.
-  - **Errors:** `BuildFolderBusy` ("Another build is using this app folder") and `StagingDeleteFailed(path)` ("Cannot delete the raw file <path>; close any program using it").
+  - **Errors:** `BuildFolderBusy(Exception)` (`"Another build is using this app folder"`) and `StagingDeleteFailed(path: Path)` (`"Cannot delete the raw file <path>; close any program using it"`).
 - **Rules:**
   - **Build lock.** The lock is `filelock.FileLock(paths.locks_dir/"build.lock", timeout=0)`, held for the whole guard. The OS releases it when the process dies.
   - **Order of attempts:**
@@ -1186,31 +1316,31 @@ Every module section follows the same order: Responsibility, Depends On, Input C
 
 **Status:** optional, ready-for-agent (risk R-10 decided on 2026-12-08). M12 is fully inactive unless `config/extended_sources_config.yaml` exists, has `enabled: true`, and lists at least one source with `enabled: true` and a non-empty `base_url` that contains no `<` (the shipped placeholders count as empty). Otherwise M15 injects `NoExtendedAccess`, and no browser starts, no health check runs and no selector file is read.
 
-- **Responsibility:** Implements M11's `ExtendedAccessPort` for operator-defined Extended Source Endpoints.
-  - **Pattern-agnostic code.** One selector-driven step engine (navigate, wait, detect a challenge, extract the final URL and headers, return) serves every endpoint. Only the selectors are pattern-specific.
-  - **Patterns are data.** The shipped `selectors.yaml` blocks (`academic_portal`, `aggregated_library`) are starting defaults that the operator may replace, extend or remove. A new pattern is a new `adapters.<name>` block plus a `sources.<name>` entry, with no code change.
-  - **Link, not file.** It returns a download link and the session headers, never a file, so M11 stays the only writer of `.staging/`.
-  - **No addresses in code.** Endpoint URLs come only from git-ignored config, so `src/` holds no web addresses.
-  - **Protections.** It runs startup health checks with fallback rotation, uses standard Playwright with jittered delays, and skips a URL for the rest of the run after 3 consecutive failures.
-  - **Operator handoff.** Visible Browser Handoff goes through an injected `OperatorHandoff`. In Full-Auto Mode M12 never waits: it returns `handoff_deferred`.
+- **Responsibility:** Implements M11's `ExtendedAccessPort` with a pattern-agnostic, selector-driven Playwright step engine, startup endpoint health rotation, and Visible Browser Handoff for operator-configured endpoints, returning only download links and session headers without writing files.
 - **Depends On:** M02, M11 (runtime library: playwright).
 - **Input Contract:**
   - **Calls:** `AcquisitionTarget` (from M11) and an `OperatorHandoff` Protocol: `request(notice: HandoffNotice) -> HandoffDecision`.
   - **Handoff models:**
-    - `HandoffNotice(handoff_id, canonical_id, title, page_url, instruction, timeout_seconds: int)`
+    - `HandoffNotice(handoff_id: str, canonical_id: CanonicalSourceId, title: str, page_url: str, instruction: str, timeout_seconds: int)`
     - `HandoffDecision(action: Literal["done", "skip", "timed_out"])`
-  - **Config files** (existing schema, kept unchanged; the models list every shipped key, because they forbid extra keys):
-    - `extended_sources_config.yaml`: `schema_version: str`, `enabled: bool`, `request_delay_seconds {min: float, max: float}`, `health_check_timeout_seconds: int`, `human_handoff_timeout_seconds: int` and `mirrors_file: str`, plus `sources.<source_name> {enabled: bool, adapter: str, base_url: str, fallback_urls: tuple[str, ...], supported_identifiers: tuple[Literal["doi", "isbn", "title"], ...]}`. `mirrors_file` must resolve inside `config/`; when it is absent, `PortablePaths.extended_sources_mirrors_file` is used.
-    - `selectors.yaml`: `version: str` and `adapters.<name>` with `download_link: str` (required) and optional `search_input: str`, `submit_button: str`, `result_items: str`, `mirror_links: str` and `challenge_indicators: tuple[str, ...]`. `selectors.local.yaml` is deep-merged over it key by key, and only the merged result is validated.
+  - **Config models** (matching the shipped YAML schemas; extra keys forbidden):
+    - `RequestDelayRange(min: float, max: float)`
+    - `ExtendedSourceEntry(enabled: bool, adapter: str, base_url: str, fallback_urls: tuple[str, ...] = (), supported_identifiers: tuple[Literal["doi", "isbn", "title"], ...])`
+    - `ExtendedSourcesConfig(schema_version: str, enabled: bool, request_delay_seconds: RequestDelayRange, health_check_timeout_seconds: int, human_handoff_timeout_seconds: int, mirrors_file: str = "config/extended_sources_mirrors.txt", sources: dict[str, ExtendedSourceEntry])` (`mirrors_file` must resolve inside `config/`; when absent, `PortablePaths.extended_sources_mirrors_file` is used)
+    - `AdapterSelectors(download_link: str, search_input: str | None = None, submit_button: str | None = None, result_items: str | None = None, mirror_links: str | None = None, challenge_indicators: tuple[str, ...] = ())`
+    - `SelectorManifest(version: str, adapters: dict[str, AdapterSelectors])` (`selectors.local.yaml` is deep-merged over `selectors.yaml` key by key before validation)
 - **Output Contract:**
   - **Entry functions:**
-    - `api.is_configured(context) -> bool`: reads only `extended_sources_config.yaml` and applies the activation rule in the status line
-    - `api.build_extended_access(context, handoff, execution_mode, health: tuple[EndpointHealthReport, ...]) -> ExtendedAccessPort`: each source starts at its report's `active_url`, and sources reported `degraded_unavailable` or `invalid_selectors` are not tried
-    - `api.check_endpoints(context) -> tuple[EndpointHealthReport, ...]`
-    - `api.install_browser(context) -> InstallReport(ok: bool, detail)`
-  - **Health report:** `EndpointHealthReport(source_name, configured_url?, active_url?, status: Literal["skipped_unconfigured", "healthy", "rotated_healthy", "degraded_unavailable", "invalid_selectors"], http_status: int?, warning_message?)`.
+    - `api.is_configured(context: RuntimeContext) -> bool`: reads only `extended_sources_config.yaml` and applies the activation rule in the status line
+    - `api.build_extended_access(context: RuntimeContext, handoff: OperatorHandoff, execution_mode: ExecutionMode, health: tuple[EndpointHealthReport, ...]) -> ExtendedAccessPort`: each source starts at its report's `active_url`, and sources reported `degraded_unavailable` or `invalid_selectors` are not tried
+    - `api.check_endpoints(context: RuntimeContext) -> tuple[EndpointHealthReport, ...]`
+    - `api.install_browser(context: RuntimeContext) -> InstallReport`
+  - **Report models:**
+    - `EndpointHealthReport(source_name: str, configured_url: str | None = None, active_url: str | None = None, status: Literal["skipped_unconfigured", "healthy", "rotated_healthy", "degraded_unavailable", "invalid_selectors"], http_status: int | None = None, warning_message: str | None = None)`
+    - `InstallReport(ok: bool, detail: str)`
   - **Commands:** `rag-forge-m12 install-browser`, `demo-handoff` and `self-test`.
 - **Rules:**
+  - **Pattern-agnostic data.** Only `selectors.yaml` (and `selectors.local.yaml`) holds page-pattern rules (`academic_portal` and `aggregated_library` are neutral starting defaults the operator may replace, extend or remove); adding a pattern needs only YAML and config edits. M12 returns a link and session headers, never writes `.staging/`, uses standard Playwright with jittered delays, and in Full-Auto Mode never waits (returns `handoff_deferred`).
   - **Endpoint choice:**
     - A source is tried when the target has one of its `supported_identifiers`.
     - Matching sources are tried in the order listed under `sources:`.
@@ -1250,19 +1380,23 @@ Every module section follows the same order: Responsibility, Depends On, Input C
 
 #### M13 — Content Extractor, OCR and Chunker (`modules/M13_content_extractor_ocr_and_chunker/`, package `m13_content_extractor`)
 
-- **Responsibility:** Issues the Integrity Verdict and turns PDF, EPUB, HTML (the main content, for web pages), Markdown and text into heading-structured Markdown, with an OCR model chosen by writing system. It lists the document files a web page links to. Parsing and OCR run in a child process that is killed at the deadline. The parent then cuts heading-aware chunks with an injected token counter.
+- **Responsibility:** Issues the deterministic Integrity Verdict and extracts PDF, EPUB, web HTML, Markdown and text into heading-aware chunks with per-script RapidOCR inside a killable child process.
 - **Depends On:** M02 (runtime libraries: pypdfium2, selectolax, markdownify, trafilatura, rapidocr, onnxruntime, httpx).
-- **Input Contract:** `ExtractionRequest(canonical_id, file_path: Path, declared_content_type?, source_title, source_kind: SourceKind, source_url?, language_hint: LanguageCode?, hint_from_record: bool)`; an injected `token_counter: Callable[[str], int]`; settings section `extraction`.
+- **Input Contract:** `ExtractionRequest(canonical_id: CanonicalSourceId, file_path: Path, declared_content_type: str | None = None, source_title: str, source_kind: SourceKind, source_url: str | None = None, language_hint: LanguageCode | None = None, hint_from_record: bool = False)`; an injected `token_counter: Callable[[str], int]`; settings section `extraction` (`ExtractionSettings`).
 - **Output Contract:**
   - **Entry functions:**
-    - `api.extract(context, request, token_counter) -> ExtractionOutcome`
-    - `api.fetch_ocr_models(context, scripts: frozenset[ScriptName]) -> OcrModelReport`
-    - `api.ocr_model_status(context, scripts: frozenset[ScriptName]) -> OcrModelReport`: read-only, never downloads
-    - `api.check_ocr_runtime() -> OcrRuntimeStatus(ok: bool, detail?)`: read-only probe verifying the OCR engine and system libraries (such as `libGL` on Linux) can load
+    - `api.extract(context: RuntimeContext, request: ExtractionRequest, token_counter: Callable[[str], int]) -> ExtractionOutcome`
+    - `api.fetch_ocr_models(context: RuntimeContext, scripts: frozenset[ScriptName]) -> OcrModelReport`
+    - `api.ocr_model_status(context: RuntimeContext, scripts: frozenset[ScriptName]) -> OcrModelReport`: read-only, never downloads
+    - `api.check_ocr_runtime() -> OcrRuntimeStatus`: read-only probe verifying the OCR engine and system libraries (such as `libGL` on Linux) can load
+  - **OCR status models:**
     - `OcrModelReport(installed: tuple[ScriptName, ...], not_installed: tuple[ScriptName, ...], unavailable: tuple[ScriptName, ...])`, where `unavailable` means no model exists for that system
-  - **Verdict:** `IntegrityVerdict(passed: bool, verdict_code: Literal["VALID_EMBEDDED_TEXT", "VALID_OCR_TEXT", "REJECTED_CORRUPT_FILE", "REJECTED_HTML_ERROR_PAGE", "REJECTED_EMPTY_OR_STUB", "REJECTED_TOO_LARGE", "REJECTED_EXTRACTION_TIMEOUT"], detected_format: Literal["pdf", "epub", "html", "markdown", "text", "unknown"], page_count: int, ocr_page_count: int, extracted_char_count: int, detail?)`.
-  - **Chunks:** `ExtractedChunk(chunk_id, canonical_id, chunk_index: int, heading_path, page_start: int?, page_end: int?, token_count: int, markdown_text)`.
-  - **Outcome:** `ExtractionOutcome(canonical_id, verdict, full_markdown?, chunks: tuple[ExtractedChunk, ...], linked_documents)`.
+    - `OcrRuntimeStatus(ok: bool, detail: str | None = None)`
+  - **Verdict:**
+    - `type VerdictCode = Literal["VALID_EMBEDDED_TEXT", "VALID_OCR_TEXT", "REJECTED_CORRUPT_FILE", "REJECTED_HTML_ERROR_PAGE", "REJECTED_EMPTY_OR_STUB", "REJECTED_TOO_LARGE", "REJECTED_EXTRACTION_TIMEOUT"]`
+    - `IntegrityVerdict(passed: bool, verdict_code: VerdictCode, detected_format: Literal["pdf", "epub", "html", "markdown", "text", "unknown"], page_count: int, ocr_page_count: int, extracted_char_count: int, detail: str | None = None)`
+  - **Chunks:** `ExtractedChunk(chunk_id: str, canonical_id: CanonicalSourceId, chunk_index: int, heading_path: tuple[str, ...], page_start: int | None, page_end: int | None, token_count: int, markdown_text: str)`.
+  - **Outcome:** `ExtractionOutcome(canonical_id: CanonicalSourceId, verdict: IntegrityVerdict, full_markdown: str | None = None, chunks: tuple[ExtractedChunk, ...] = (), linked_documents: tuple[str, ...] = ())`.
   - **Commands:** `rag-forge-m13 fetch-ocr-models [script ...]` (with no argument it fetches every writing system that has a model) and `self-test`.
   - **Settings model:** `ExtractionSettings`.
 - **Rules:**
@@ -1315,51 +1449,56 @@ Every module section follows the same order: Responsibility, Depends On, Input C
 
 #### M14 — Knowledge Pack Store (`modules/M14_knowledge_pack_store/`, package `m14_knowledge_store`)
 
-- **Responsibility:** Sole writer of `knowledge-bases/`.
-  - **Source of truth.** `index.sqlite` (SQLite with FTS5 and sqlite-vec) is the single source of truth.
-  - **Exports.** The Markdown corpus, chunk ledger, plan and Provenance Manifest are exports. Only the writer regenerates them, writing each to a temporary file and renaming it into place.
-  - **Commits.** It commits one source per transaction, and records every other outcome.
-  - **Retrieval.** It serves Hybrid Retrieval.
+- **Responsibility:** Sole writer of `knowledge-bases/`, persisting committed sources and outcomes transactionally in single-file SQLite (`FTS5` + `sqlite-vec`), regenerating Markdown/JSONL/manifest exports, and serving Hybrid Retrieval.
 - **Depends On:** M02, M04 (runtime library: sqlite-vec).
 - **Input Contract:**
-  - **Open request:** `PackOpenRequest(topic_slug, canonical_title, brief_hash, execution_mode: ExecutionMode = "full_auto")` (persists `execution_mode` in `pack_meta` so `resume` knows the pack's mode).
+  - **Open request:** `PackOpenRequest(topic_slug: str, canonical_title: str, brief_hash: str, execution_mode: ExecutionMode = "full_auto")` (persists `execution_mode` in `pack_meta` so `resume` knows the pack's mode).
   - **Records:**
-    - `SourceCommitRecord(canonical_id, title, authors, publication_year: int?, doi?, isbn?, arxiv_id?, license_label?, source_kind, acquisition_channel, resolved_url, sha256_hex, byte_size: int, verdict_code, language: LanguageCode?, linked_documents, full_markdown, chunks: tuple[ChunkInput, ...])`, where `ChunkInput(chunk_index: int, heading_path, page_start: int?, page_end: int?, text)`
-    - `SourceOutcomeRecord(canonical_id, title, authors, source_kind, outcome: Literal["rejected", "skipped_unavailable", "deferred_human", "failed"], reason_code, detail, publication_year: int? = None, doi? = None, isbn? = None, arxiv_id? = None, license_label? = None, language: LanguageCode? = None, acquisition_channel? = None, resolved_url? = None, sha256_hex? = None, byte_size: int? = None, verdict_code? = None)`
-  - **Query:** `HybridQueryRequest(query_text, top_k: int?)` (`None` means `default_top_k`; larger values are capped at `max_top_k`).
-  - **Settings:** section `retrieval`.
+    - `ChunkInput(chunk_index: int, heading_path: tuple[str, ...], page_start: int | None, page_end: int | None, text: str)`
+    - `SourceCommitRecord(canonical_id: CanonicalSourceId, title: str, authors: tuple[str, ...], publication_year: int | None, doi: str | None, isbn: str | None, arxiv_id: str | None, license_label: str | None, source_kind: SourceKind, acquisition_channel: Literal["open_link", "open_access_locator", "extended_access"], resolved_url: str, sha256_hex: str, byte_size: int, verdict_code: Literal["VALID_EMBEDDED_TEXT", "VALID_OCR_TEXT"], language: LanguageCode | None, linked_documents: tuple[str, ...], full_markdown: str, chunks: tuple[ChunkInput, ...])`
+    - `SourceOutcomeRecord(canonical_id: CanonicalSourceId, title: str, authors: tuple[str, ...], source_kind: SourceKind, outcome: Literal["rejected", "skipped_unavailable", "deferred_human", "failed"], reason_code: str, detail: str, publication_year: int | None = None, doi: str | None = None, isbn: str | None = None, arxiv_id: str | None = None, license_label: str | None = None, language: LanguageCode | None = None, acquisition_channel: Literal["open_link", "open_access_locator", "extended_access"] | None = None, resolved_url: str | None = None, sha256_hex: str | None = None, byte_size: int | None = None, verdict_code: str | None = None)`
+  - **Query:** `HybridQueryRequest(query_text: str, top_k: int | None = None)` (`None` means `default_top_k`; larger values are capped at `max_top_k`).
+  - **Settings:** section `retrieval` (`RetrievalSettings`).
 - **Output Contract:**
   - **Entry functions:**
-    - `api.pack_exists(context, topic_slug) -> bool`
-    - `api.open_pack_writer(context, request, engine) -> AbstractContextManager[PackWriter]`
-    - `api.delete_pack(context, topic_slug)`: `demo-` slugs only, otherwise `PackDeleteRefused`
-    - `api.open_pack_reader(context, topic_slug, engine_factory: Callable[[str, int], EmbeddingEngine | None]) -> PackReader`
-    - `api.default_engine_factory(context)`: wraps M04 `build_engine`
-    - `api.list_packs(context) -> tuple[PackSummary, ...]`
-    - `api.check_sqlite_capabilities() -> SqliteCapabilities(fts5_available: bool, vec_available: bool, detail?)`: read-only probe over an in-memory SQLite connection using `connection.py`
-    - `api.write_sample_pack(context, topic_slug)`: 3 committed sources and 1 rejected, built with M04's fake engine, for the M14, M15 and M18 self-tests
-  - **`PackWriter`:**
+    - `api.pack_exists(context: RuntimeContext, topic_slug: str) -> bool`
+    - `api.open_pack_writer(context: RuntimeContext, request: PackOpenRequest, engine: EmbeddingEngine) -> AbstractContextManager[PackWriter]`
+    - `api.delete_pack(context: RuntimeContext, topic_slug: str) -> None`: `demo-` slugs only, otherwise `PackDeleteRefused`
+    - `api.open_pack_reader(context: RuntimeContext, topic_slug: str, engine_factory: Callable[[str, int], EmbeddingEngine | None]) -> PackReader`
+    - `api.default_engine_factory(context: RuntimeContext) -> Callable[[str, int], EmbeddingEngine | None]`: wraps M04 `build_engine`
+    - `api.list_packs(context: RuntimeContext) -> tuple[PackSummary, ...]`
+    - `api.check_sqlite_capabilities() -> SqliteCapabilities`: read-only probe over an in-memory SQLite connection using `connection.py`
+    - `api.write_sample_pack(context: RuntimeContext, topic_slug: str) -> PackSummary`: 3 committed sources and 1 rejected, built with M04's fake engine, for the M14, M15 and M18 self-tests
+  - **`PackWriter` (`Protocol`):**
     - `committed_ids() -> frozenset[CanonicalSourceId]`
     - `recorded_outcomes() -> tuple[OutcomeSummary, ...]`
-    - `commit_source(record) -> CommitReceipt(canonical_id, chunk_count: int, corpus_file)`
-    - `record_outcome(record)`
-    - `save_plan_text(text)` and `load_plan_text() -> str | None`
-    - `seal()`: regenerates every export and records `sealed_utc`
-  - **`PackReader`** (read-only):
-    - `search(request) -> HybridQueryResponse`
+    - `commit_source(record: SourceCommitRecord) -> CommitReceipt`
+    - `record_outcome(record: SourceOutcomeRecord) -> None`
+    - `save_plan_text(text: str) -> None` and `load_plan_text() -> str | None`
+    - `seal() -> None`: regenerates every export (writing each to a temporary file and renaming it into place) and records `sealed_utc`
+  - **`PackReader` (`Protocol`, read-only):**
+    - `search(request: HybridQueryRequest) -> HybridQueryResponse`
     - `list_sources() -> tuple[SourceSummary, ...]`
-    - `get_source_markdown(canonical_id) -> str | None`
+    - `get_source_markdown(canonical_id: CanonicalSourceId) -> str | None`
     - `get_manifest() -> ProvenanceManifest`
     - `summary() -> PackSummary`
-  - **Summaries:**
-    - `PackSummary(topic_slug, canonical_title, source_count: int, chunk_count: int, embedding_model, execution_mode: ExecutionMode, sealed: bool)`
-    - `SourceSummary(canonical_id, title, outcome, chunk_count: int)`
-    - `OutcomeSummary(canonical_id, outcome)`
+  - **Receipts, capabilities & summaries:**
+    - `CommitReceipt(canonical_id: CanonicalSourceId, chunk_count: int, corpus_file: str)`
+    - `SqliteCapabilities(fts5_available: bool, vec_available: bool, detail: str | None = None)`
+    - `type PackSourceOutcome = Literal["committed", "rejected", "skipped_unavailable", "deferred_human", "failed"]`
+    - `PackSummary(topic_slug: str, canonical_title: str, source_count: int, chunk_count: int, embedding_model: str, execution_mode: ExecutionMode, sealed: bool)`
+    - `SourceSummary(canonical_id: CanonicalSourceId, title: str, outcome: PackSourceOutcome, chunk_count: int)`
+    - `OutcomeSummary(canonical_id: CanonicalSourceId, outcome: PackSourceOutcome)`
+  - **Manifest & export models:**
+    - `ProvenanceCounts(committed: int, rejected: int, skipped_unavailable: int, deferred_human: int, failed: int)`
+    - `ProvenanceSourceEntry(canonical_id: CanonicalSourceId, title: str, authors: tuple[str, ...], publication_year: int | None, doi: str | None, isbn: str | None, arxiv_id: str | None, license_label: str | None, source_kind: SourceKind, language: LanguageCode | None, outcome: PackSourceOutcome, reason_code: str | None, acquisition_channel: Literal["open_link", "open_access_locator", "extended_access"] | None, resolved_url: str | None, sha256_hex: str | None, byte_size: int | None, verdict_code: str | None, chunk_count: int, corpus_file: str | None, recorded_utc: str)`
+    - `ProvenanceManifest(pack_format_version: Literal["1"], topic_slug: str, canonical_title: str, brief_hash: str, embedding_model: str, embedding_dimensions: int, created_utc: str, sealed_utc: str | None, counts: ProvenanceCounts, sources: tuple[ProvenanceSourceEntry, ...])`
+    - `ChunkLedgerRow(chunk_id: str, canonical_id: CanonicalSourceId, chunk_index: int, heading_path: tuple[str, ...], page_start: int | None, page_end: int | None, token_count: int, text: str)` (one JSON object per line in `chunks.jsonl`)
   - **Search results:**
-    - `HybridSearchHit(chunk_id, canonical_id, source_title, heading_path, page_start: int?, score: float, keyword_rank: int?, semantic_rank: int?, snippet)`
-    - `HybridQueryResponse(topic_slug, embedding_model, retrieval_mode: Literal["hybrid", "keyword_only"], hits: tuple[HybridSearchHit, ...])`
+    - `HybridSearchHit(chunk_id: str, canonical_id: CanonicalSourceId, source_title: str, heading_path: tuple[str, ...], page_start: int | None, score: float, keyword_rank: int | None, semantic_rank: int | None, snippet: str)`
+    - `HybridQueryResponse(topic_slug: str, embedding_model: str, retrieval_mode: Literal["hybrid", "keyword_only"], hits: tuple[HybridSearchHit, ...])`
   - **Settings model:** `RetrievalSettings`.
-  - **Errors:** `PackStoreUnavailable` and `PackDeleteRefused`.
+  - **Errors:** `PackStoreUnavailable(message: str)` and `PackDeleteRefused(topic_slug: str)`.
 - **Rules:**
   - **Schema** (`pack_format_version` "1"):
     - `pack_meta(key PRIMARY KEY, value)`
@@ -1403,52 +1542,48 @@ Every module section follows the same order: Responsibility, Depends On, Input C
 
 #### M15 — Pipeline Orchestrator (`modules/M15_pipeline_orchestrator/`, package `m15_pipeline`)
 
-- **Responsibility:** The composition root. It wires the adapters and runs Full-Auto and Review-Plan builds one source at a time, with:
-  - reserve backfill;
-  - the topic check;
-  - crash-safe resume;
-  - cancellation;
-  - typed progress events;
-  - a demo kit.
-
-  It also runs query, inspect, setup and doctor (with provisioning).
+- **Responsibility:** Acts as the composition root wiring M02–M14 to execute sequential one-source-at-a-time builds (with reserve backfill, Topic Check, resume, cancellation, typed events and demo mode), queries, inspection, pack listing, setup and doctor provisioning.
 - **Depends On:** M02, M03, M04, M05, M06, M07, M08, M09, M10, M11, M13, M14. M12 is wired later by ticket 19.
 - **Input Contract:**
-  - **`PipelineCommand`,** a union discriminated by `kind`:
-    - `BuildCommand(prompt, depth_profile: DepthProfileName?, execution_mode: ExecutionMode?, search_languages: tuple[LanguageCode, ...]?, demo: Literal["none", "standard", "handoff"] = "none")`
-    - `ResumeCommand(topic_slug, execution_mode: ExecutionMode? = None)` (`None` reuses the pack's stored `execution_mode`; passing `"review_plan"` resumes a Full-Auto pack in Review-Plan Mode and retries `deferred_human` sources)
-    - `ConfirmPlanCommand(topic_slug, excluded_numbers: tuple[int, ...])`
-    - `QueryCommand(topic_slug, query_text, top_k: int?)`
-    - `InspectCommand(topic_slug)`
-    - `ListPacksCommand()`
-    - `DoctorCommand(provision: bool)`
-    - `BuildDefaultsCommand()`
-    - `ConfigureLlmCommand(preset: Literal["ollama_local", "openai", "gemini", "openrouter", "custom"], base_url?, model?, api_key: SecretStr?)`
-  - **Injected:** `EventSink` (`type EventSink = Callable[[PipelineEvent], None]`) and an `OperatorPrompt` Protocol: `ask(notice: OperatorNotice) -> OperatorDecision`.
-    - `OperatorNotice(handoff_id, title, page_url, instruction, timeout_seconds: int)`
+  - **Preset type:** `type LlmPreset = Literal["ollama_local", "openai", "gemini", "openrouter", "custom"]`.
+  - **`PipelineCommand`,** a PEP 695 discriminated union (`Annotated[..., Field(discriminator="kind")]`):
+    - `BuildCommand(kind: Literal["build"] = "build", prompt: str, depth_profile: DepthProfileName | None = None, execution_mode: ExecutionMode | None = None, search_languages: tuple[LanguageCode, ...] | None = None, demo: Literal["none", "standard", "handoff"] = "none")`
+    - `ResumeCommand(kind: Literal["resume"] = "resume", topic_slug: str, execution_mode: ExecutionMode | None = None)` (`None` reuses the pack's stored `execution_mode`; passing `"review_plan"` resumes a Full-Auto pack in Review-Plan Mode and retries `deferred_human` sources)
+    - `ConfirmPlanCommand(kind: Literal["confirm_plan"] = "confirm_plan", topic_slug: str, excluded_numbers: tuple[int, ...] = ())`
+    - `QueryCommand(kind: Literal["query"] = "query", topic_slug: str, query_text: str, top_k: int | None = None)`
+    - `InspectCommand(kind: Literal["inspect"] = "inspect", topic_slug: str)`
+    - `ListPacksCommand(kind: Literal["list_packs"] = "list_packs")`
+    - `DoctorCommand(kind: Literal["doctor"] = "doctor", provision: bool = False)`
+    - `BuildDefaultsCommand(kind: Literal["build_defaults"] = "build_defaults")`
+    - `ConfigureLlmCommand(kind: Literal["configure_llm"] = "configure_llm", preset: LlmPreset, base_url: str | None = None, model: str | None = None, api_key: SecretStr | None = None)`
+  - **Injected:** `type EventSink = Callable[[PipelineEvent], None]` and an `OperatorPrompt` Protocol: `ask(notice: OperatorNotice) -> OperatorDecision`.
+    - `OperatorNotice(handoff_id: str, title: str, page_url: str, instruction: str, timeout_seconds: int)`
     - `OperatorDecision(action: Literal["done", "skip", "timed_out"])`
-  - **Settings:** section `build`.
+  - **Settings:** section `build` (`BuildSettings`).
 - **Output Contract:**
-  - **Entry function:** `api.run_command(context, command, sink, prompt) -> PipelineResult`.
-  - **`PipelineEvent`,** a union discriminated by `kind`. Every event carries `run_id`, `job_id` and `staging_files_active: int`:
-    - `StageChanged(stage: Literal["plan", "harvest", "rank", "review", "download", "extract", "store", "finish"])`
-    - `SourceStarted(number: int, total: int, title)`
-    - `SourceFinished(number: int, title, outcome: Literal["committed", "rejected", "skipped_unavailable", "deferred_human", "failed"], reason_code?)`
-    - `ReviewReady(plan: ReviewPlanView)`
-    - `HandoffRequested(notice: OperatorNotice)`
-    - `HandoffDeferred(title)`
-    - `WarningRaised(message)`: shown by M16 and M17, for example an extended endpoint's health warning (ticket 19)
-    - `RunFinished(summary: BuildSummary)`
+  - **Entry function:** `api.run_command(context: RuntimeContext, command: PipelineCommand, sink: EventSink, prompt: OperatorPrompt) -> PipelineResult`.
+  - **`PipelineEvent`,** a PEP 695 discriminated union (`Annotated[..., Field(discriminator="kind")]`). Every variant carries `run_id: RunId`, `job_id: str | None`, and `staging_files_active: int`:
+    - `StageChanged(kind: Literal["stage_changed"] = "stage_changed", stage: Literal["plan", "harvest", "rank", "review", "download", "extract", "store", "finish"])`
+    - `SourceStarted(kind: Literal["source_started"] = "source_started", number: int, total: int, title: str)`
+    - `SourceFinished(kind: Literal["source_finished"] = "source_finished", number: int, title: str, outcome: Literal["committed", "rejected", "skipped_unavailable", "deferred_human", "failed"], reason_code: str | None = None)`
+    - `ReviewReady(kind: Literal["review_ready"] = "review_ready", plan: ReviewPlanView)`
+    - `HandoffRequested(kind: Literal["handoff_requested"] = "handoff_requested", notice: OperatorNotice)`
+    - `HandoffDeferred(kind: Literal["handoff_deferred"] = "handoff_deferred", title: str)`
+    - `WarningRaised(kind: Literal["warning_raised"] = "warning_raised", message: str)`: shown by M16 and M17, for example an extended endpoint's health warning (ticket 19)
+    - `RunFinished(kind: Literal["run_finished"] = "run_finished", summary: BuildSummary)`
   - **Views:**
-    - `ReviewPlanView(topic_slug, items: tuple[ReviewItem, ...])`, where `ReviewItem(number: int, title, role, included: bool, semantic_score: float)`
-    - `PackSummaryView(topic_slug, canonical_title, source_count: int, chunk_count: int, embedding_model, execution_mode: ExecutionMode, sealed: bool)`
-    - `SourceView(canonical_id, title, outcome, chunk_count: int)`
-  - **`PipelineResult`,** one of:
-    - `BuildSummary(run_id, job_id, topic_slug, status: Literal["completed", "paused_for_review", "partial_with_errors", "cancelled", "failed"], knowledge_pack_relpath, sources_planned, sources_committed, sources_rejected, sources_skipped_unavailable, sources_deferred_human, sources_failed, sources_skipped_already_committed, failure_message?, runtime_log_relpath)` (counts are `int`)
-    - `QueryResult(topic_slug, retrieval_mode, hits: tuple[QueryHit(number: int, title, heading_path, page_start: int?, score: float, snippet), ...])`
+    - `ReviewItem(number: int, title: str, role: Literal["primary", "reserve"], included: bool, semantic_score: float)`
+    - `ReviewPlanView(topic_slug: str, items: tuple[ReviewItem, ...])`
+    - `PackSummaryView(topic_slug: str, canonical_title: str, source_count: int, chunk_count: int, embedding_model: str, execution_mode: ExecutionMode, sealed: bool)`
+    - `SourceView(canonical_id: CanonicalSourceId, title: str, outcome: Literal["committed", "rejected", "skipped_unavailable", "deferred_human", "failed"], chunk_count: int)`
+  - **`PipelineResult`,** a PEP 695 union (`type PipelineResult = BuildSummary | QueryResult | InspectResult | ListPacksResult | DoctorReport | SetupResult | BuildDefaults`):
+    - `BuildSummary(run_id: RunId, job_id: str | None, topic_slug: str, status: Literal["completed", "paused_for_review", "partial_with_errors", "cancelled", "failed"], knowledge_pack_relpath: str, sources_planned: int, sources_committed: int, sources_rejected: int, sources_skipped_unavailable: int, sources_deferred_human: int, sources_failed: int, sources_skipped_already_committed: int, failure_message: str | None = None, runtime_log_relpath: str)`
+    - `QueryHit(number: int, title: str, heading_path: tuple[str, ...], page_start: int | None, score: float, snippet: str)`
+    - `QueryResult(topic_slug: str, retrieval_mode: Literal["hybrid", "keyword_only"], hits: tuple[QueryHit, ...])`
     - `InspectResult(summary: PackSummaryView, sources: tuple[SourceView, ...])`
     - `ListPacksResult(packs: tuple[PackSummaryView, ...])`
-    - `DoctorReport(checks: tuple[DoctorCheck(name: Literal["python_runtime", "sqlite_fulltext", "sqlite_vector", "embedding_model", "ocr_models", "ai_service", "staging_empty"], ok: bool, detail), ...])`
+    - `DoctorCheck(name: Literal["python_runtime", "sqlite_fulltext", "sqlite_vector", "embedding_model", "ocr_models", "ai_service", "staging_empty"], ok: bool, detail: str)`
+    - `DoctorReport(checks: tuple[DoctorCheck, ...])`
     - `SetupResult(saved: bool, ai_service_reachable: bool)`
     - `BuildDefaults(search_languages: tuple[LanguageCode, ...], depth_profile: DepthProfileName, execution_mode: ExecutionMode)`, read from M05's `BriefSettings` and M15's `build` section
   - **Settings model:** `BuildSettings`.
@@ -1515,9 +1650,9 @@ Every module section follows the same order: Responsibility, Depends On, Input C
 
 #### M16 — Headless CLI (`modules/M16_headless_cli/`, package `m16_cli`)
 
-- **Responsibility:** The `rag-forge` command. It renders pipeline events as console lines, prompts in the terminal for Visible Browser Handoff, and turns words into `PipelineCommand`s.
+- **Responsibility:** Provides the `rag-forge` command-line interface translating CLI arguments into M15 `PipelineCommand`s, rendering pipeline events to the console, and prompting in the terminal for Visible Browser Handoff.
 - **Depends On:** M02, M15.
-- **Input Contract** (command-line words):
+- **Input Contract:** `argv: Sequence[str]` parsed into these subcommands:
   - `rag-forge init`: asks for the AI preset, the model and the key
   - `rag-forge build --prompt "<text>" [--depth quick|standard|deep|mariana_deep] [--mode full_auto|review_plan] [--languages en,ja,ru] [--demo standard|handoff]`
   - `rag-forge resume <topic-slug> [--mode full_auto|review_plan]`
@@ -1526,9 +1661,9 @@ Every module section follows the same order: Responsibility, Depends On, Input C
   - `rag-forge inspect <topic-slug>`
   - `rag-forge doctor [--provision]`
 - **Output Contract:**
-  - **Entry function:** `api.main()` serves both `rag-forge` and `rag-forge-m16`.
+  - **Entry functions:** `api.run_cli(argv: Sequence[str]) -> Literal[0, 1]` and `api.main() -> None` (serves both `rag-forge` and `rag-forge-m16`).
   - **Output:** one console line per event, then the `PipelineResult` as numbered text. A `WarningRaised` event prints `WARNING: <message>`. The last line is `status: <status>`.
-  - **Exit codes:** 0 for `completed` or `paused_for_review`, 1 otherwise.
+  - **Exit codes (`Literal[0, 1]`):** `0` for `completed` or `paused_for_review`, `1` otherwise.
 - **Rules:**
   - **Terminal handoff.** The prompt waits for Enter (`done`) or `s` then Enter (`skip`) until `timeout_seconds`, then returns `timed_out`.
   - **Key entry.** The key is read with `getpass` and never echoed.
@@ -1552,43 +1687,37 @@ Every module section follows the same order: Responsibility, Depends On, Input C
 
 #### M17 — Local Web UI (`modules/M17_local_web_ui/`, package `m17_web_ui`)
 
-- **Responsibility:** A FastAPI server on `127.0.0.1:8765` with zero-build static HTML, JS and CSS (no CDN, no comments). It covers:
-  - the first-run setup form;
-  - the build form;
-  - the Review-Plan checklist;
-  - live SSE progress with a raw-file counter;
-  - the Visible Browser Handoff prompt;
-  - the Cancel button;
-  - the search page.
+- **Responsibility:** Serves a loopback-only FastAPI and zero-build static HTML/JS/CSS interface over M15 with live SSE progress, setup, Review-Plan toggling, resume, cancellation, Visible Browser Handoff and search.
 - **Depends On:** M02, M15 (runtime libraries: fastapi, uvicorn, sse-starlette, anyio).
 - **Input Contract:**
   - **Payloads:**
-    - `WebStartBuildPayload(prompt, depth_profile: DepthProfileName?, execution_mode: ExecutionMode?, search_languages: tuple[LanguageCode, ...]?, demo: Literal["none", "standard", "handoff"] = "none")`. The build form shows the Search Languages as checkboxes, prefilled from `GET /api/build-defaults` (M15's `BuildDefaultsCommand`).
-    - `WebResumeBuildPayload(execution_mode: ExecutionMode? = None)`
-    - `WebConfirmPlanPayload(excluded_numbers: tuple[int, ...])`
+    - `WebStartBuildPayload(prompt: str, depth_profile: DepthProfileName | None = None, execution_mode: ExecutionMode | None = None, search_languages: tuple[LanguageCode, ...] | None = None, demo: Literal["none", "standard", "handoff"] = "none")`. The build form shows the Search Languages as checkboxes, prefilled from `GET /api/build-defaults` (M15's `BuildDefaultsCommand`).
+    - `WebResumeBuildPayload(execution_mode: ExecutionMode | None = None)`
+    - `WebConfirmPlanPayload(excluded_numbers: tuple[int, ...] = ())`
     - `WebHandoffDecision(action: Literal["done", "skip"])`
-    - `WebSetupPayload(preset, base_url?, model?, api_key: SecretStr?)`
-    - `WebSearchPayload(topic_slug, query_text, top_k: int?)`
+    - `WebSetupPayload(preset: LlmPreset, base_url: str | None = None, model: str | None = None, api_key: SecretStr | None = None)`
+    - `WebSearchPayload(topic_slug: str, query_text: str, top_k: int | None = None)`
   - **Routes:**
     - `GET /` (static files)
     - `GET /api/packs` (calls M15 `ListPacksCommand`, returns `ListPacksResult` JSON)
-    - `GET /api/build-defaults`
-    - `POST /api/setup`
-    - `POST /api/builds`
-    - `POST /api/builds/{topic_slug}/resume` (calls M15 `ResumeCommand`, returns `WebBuildJobResponse`)
-    - `GET /api/builds/{job_id}/events` (SSE)
-    - `POST /api/builds/{job_id}/confirm`
-    - `POST /api/builds/{job_id}/cancel`
-    - `POST /api/handoffs/{handoff_id}`
-    - `POST /api/search`
+    - `GET /api/build-defaults` (calls M15 `BuildDefaultsCommand`, returns `BuildDefaults` JSON)
+    - `POST /api/setup` (calls M15 `ConfigureLlmCommand`, returns `SetupResult` JSON)
+    - `POST /api/builds` (starts M15 `BuildCommand`, returns `WebBuildJobResponse` JSON)
+    - `POST /api/builds/{topic_slug}/resume` (starts M15 `ResumeCommand`, returns `WebBuildJobResponse` JSON)
+    - `GET /api/builds/{job_id}/events` (SSE stream of `PipelineEvent` JSON)
+    - `POST /api/builds/{job_id}/confirm` (runs M15 `ConfirmPlanCommand`, returns `WebBuildJobResponse` JSON)
+    - `POST /api/builds/{job_id}/cancel` (cancels active `CancelToken`, returns `WebBuildJobResponse` JSON)
+    - `POST /api/handoffs/{handoff_id}` (delivers `WebHandoffDecision` to awaiting `OperatorPrompt`)
+    - `POST /api/search` (calls M15 `QueryCommand`, returns `QueryResult` JSON)
+  - **Settings:** section `web_ui` (`WebUiSettings`).
 - **Output Contract:**
   - **Entry functions:**
-    - `api.create_app(context) -> FastAPI`
-    - `api.main()` serves both `rag-forge-web` and `rag-forge-m17`
-  - **Build response:** `WebBuildJobResponse(job_id, topic_slug, events_url, status: Literal["running", "paused_for_review", "awaiting_handoff", "completed", "cancelled", "failed"])`.
+    - `api.create_app(context: RuntimeContext) -> FastAPI`
+    - `api.main() -> None` serves both `rag-forge-web` and `rag-forge-m17`
+  - **Build response:** `WebBuildJobResponse(job_id: str, topic_slug: str, events_url: str, status: Literal["running", "paused_for_review", "awaiting_handoff", "completed", "cancelled", "failed"])`.
   - **Events and results:** an SSE stream of `PipelineEvent` JSON, `ListPacksResult` JSON, and search results as `QueryResult` JSON.
   - **Settings model:** `WebUiSettings`.
-  - **Conflicts:** HTTP 409 with "A build is already running" while a build runs.
+  - **Conflicts:** HTTP 409 with `"A build is already running"` while a build runs.
   - **Keys:** never returned.
 - **Rules:**
   - **Port.** If 8765 is busy, the next `port_attempts` ports are tried, and the chosen address is printed.
@@ -1625,20 +1754,16 @@ Every module section follows the same order: Responsibility, Depends On, Input C
 
 #### M18 — Local MCP Query Server (`modules/M18_local_mcp_query_server/`, package `m18_mcp_server`)
 
-- **Responsibility:** A read-only stdio MCP server over M14's reader, built on the official `mcp` SDK. It:
-  - offers four tools, each with an explicit `description=`;
-  - validates topic slugs;
-  - logs only to file;
-  - prints a client config snippet.
+- **Responsibility:** Exposes M14's read-only Knowledge Pack reader over a stdio MCP server with four slug-validated tools, file-only logging, and a client configuration printer.
 - **Depends On:** M02, M14 (runtime library: mcp).
-- **Input Contract:** `McpSearchPackArgs(topic_slug, query, top_k: int?)`; `McpGetSourceArgs(topic_slug, canonical_id)`; `McpPackArgs(topic_slug)`.
+- **Input Contract:** `McpSearchPackArgs(topic_slug: str, query: str, top_k: int | None = None)`; `McpGetSourceArgs(topic_slug: str, canonical_id: CanonicalSourceId)`; `McpPackArgs(topic_slug: str)`.
 - **Output Contract:**
-  - **Entry functions:** `api.create_server(context)` and `api.main()`, which serves both `rag-forge-mcp` and `rag-forge-m18`.
+  - **Entry functions:** `api.create_server(context: RuntimeContext) -> FastMCP` and `api.main() -> None`, which serves both `rag-forge-mcp` and `rag-forge-m18`.
   - **Commands:** `rag-forge-mcp serve` and `print-client-config`.
   - **Tools:** `list_knowledge_packs`, `search_knowledge_pack`, `get_source_document` and `get_provenance_manifest`.
   - **Models:**
-    - `McpKnowledgePackEntry(topic_slug, source_count: int, chunk_count: int, embedding_model)`
-    - `McpToolResult(ok: bool, tool_name, untrusted_content: bool, data: JsonValue, error_message?)`
+    - `McpKnowledgePackEntry(topic_slug: str, source_count: int, chunk_count: int, embedding_model: str)`
+    - `McpToolResult(ok: bool, tool_name: str, untrusted_content: bool, data: JsonValue, error_message: str | None = None)`
 - **Rules:**
   - **Slugs.** A slug must match `^[a-z0-9-]{1,80}$` and resolve inside `knowledge-bases/`; anything else gets "invalid topic name".
   - **Reader.** Packs are opened with `open_pack_reader(context, slug, default_engine_factory(context))`.

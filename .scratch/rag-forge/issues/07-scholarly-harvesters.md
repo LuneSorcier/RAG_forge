@@ -8,10 +8,9 @@ Golden SHA-256: ca8d10e278b54ab7cc9f138fe7d1ba4a2f80573dd73e4d1314fe604f22539b8b
 
 ## What to build
 
-Provider adapters for OpenAlex, Crossref, Semantic Scholar, PubMed, arXiv, CORE and DOAJ, plus Unpaywall as the `OpenAccessLocator`, which turns a DOI into an open copy.
+Provides `HarvestProvider` adapters for OpenAlex, Crossref, Semantic Scholar, PubMed, arXiv, CORE and DOAJ plus the Unpaywall `OpenAccessLocator`.
 
-- **Rules:** 
-  - **Configuration.** Unpaywall and the OpenAlex polite pool need `harvest.contact_email`. CORE needs its key. Each one is skipped as not configured without it.
+- **Rules:** - **Configuration.** Unpaywall and the OpenAlex polite pool need `harvest.contact_email`. CORE needs its key. Each one is skipped as not configured without it.
   - **Untrusted text.** Abstracts and snippets are stored as plain text and never sent to the LLM as instructions (M10 fences them).
   - **Languages.** As in M06's provider-language table. M07 holds the fixed table from the 33 codes to PubMed's English language names (falling back to the prompt language's academic queries if `HarvestQuery` has no English query set), and ticket 07's first task records the language codes OpenAlex actually emits.
 
@@ -19,11 +18,10 @@ Provider adapters for OpenAlex, Crossref, Semantic Scholar, PubMed, arXiv, CORE 
 
 - **Folder:** `modules/M07_scholarly_harvesters/`, package `m07_scholarly`
 - **Depends On:** M02, M06.
-- **Input Contract:** settings sections `providers.scholarly` and `harvest` (for `contact_email`); `HarvestQuery`.
-- **Output Contract:** 
-  - **Entry functions:**
-    - `api.scholarly_providers(context) -> tuple[HarvestProvider, ...]`
-    - `api.unpaywall_locator(context) -> OpenAccessLocator`
+- **Input Contract:** settings sections `providers.scholarly` (`ScholarlyProviderSettings`) and `harvest` (`HarvestSettings`, for `contact_email`); `HarvestQuery`.
+- **Output Contract:** - **Entry functions:**
+    - `api.scholarly_providers(context: RuntimeContext) -> tuple[HarvestProvider, ...]`
+    - `api.unpaywall_locator(context: RuntimeContext) -> OpenAccessLocator`
   - **Commands:** `rag-forge-m07 record-fixtures` (a maintainer step that needs internet and keys) and `self-test`.
   - **Settings model:** `ScholarlyProviderSettings`.
 

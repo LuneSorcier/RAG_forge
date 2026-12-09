@@ -8,18 +8,9 @@ Golden SHA-256: 1b9198de2b7e839d3abaffc8b54e7cee98b9ebf7802395559d7b254576746664
 
 ## What to build
 
-The composition root. It wires the adapters and runs Full-Auto and Review-Plan builds one source at a time, with:
-  - reserve backfill;
-  - the topic check;
-  - crash-safe resume;
-  - cancellation;
-  - typed progress events;
-  - a demo kit.
+Acts as the composition root wiring M02–M14 to execute sequential one-source-at-a-time builds (with reserve backfill, Topic Check, resume, cancellation, typed events and demo mode), queries, inspection, pack listing, setup and doctor provisioning.
 
-  It also runs query, inspect, setup and doctor (with provisioning).
-
-- **Rules:** 
-  - **Per-source sequence:**
+- **Rules:** - **Per-source sequence:**
     1. Enter `StagingGuard.acquire(target)`.
     2. M13 extracts the leased file, using `engine.count_tokens`.
     3. Topic check: embed the plan's `canonical_title` plus `core_themes` (query, persisted in `AcquisitionPlan` so it works identically after pause or resume) and the first 3 chunks (passage). If `engine.relevance` of the cosine between the query vector and the mean passage vector is below `min_topic_similarity`, the source is rejected with `REJECTED_OFF_TOPIC`. For a source whose `PlannedSourceItem.language` is in `topic_check_skip_languages`, the check is skipped and logged as `topic_check_skipped`. Ticket 15's first task measures the relevance of the fixture pairs of checks 6 and 7 with the real model, records them in its agent log, and sets the `min_topic_similarity` default midway between the off-topic value and the lowest on-topic value.
@@ -63,42 +54,44 @@ The composition root. It wires the adapters and runs Full-Auto and Review-Plan b
 
 - **Folder:** `modules/M15_pipeline_orchestrator/`, package `m15_pipeline`
 - **Depends On:** M02, M03, M04, M05, M06, M07, M08, M09, M10, M11, M13, M14. M12 is wired later by ticket 19.
-- **Input Contract:** 
-  - **`PipelineCommand`,** a union discriminated by `kind`:
-    - `BuildCommand(prompt, depth_profile: DepthProfileName?, execution_mode: ExecutionMode?, search_languages: tuple[LanguageCode, ...]?, demo: Literal["none", "standard", "handoff"] = "none")`
-    - `ResumeCommand(topic_slug, execution_mode: ExecutionMode? = None)` (`None` reuses the pack's stored `execution_mode`; passing `"review_plan"` resumes a Full-Auto pack in Review-Plan Mode and retries `deferred_human` sources)
-    - `ConfirmPlanCommand(topic_slug, excluded_numbers: tuple[int, ...])`
-    - `QueryCommand(topic_slug, query_text, top_k: int?)`
-    - `InspectCommand(topic_slug)`
-    - `ListPacksCommand()`
-    - `DoctorCommand(provision: bool)`
-    - `BuildDefaultsCommand()`
-    - `ConfigureLlmCommand(preset: Literal["ollama_local", "openai", "gemini", "openrouter", "custom"], base_url?, model?, api_key: SecretStr?)`
-  - **Injected:** `EventSink` (`type EventSink = Callable[[PipelineEvent], None]`) and an `OperatorPrompt` Protocol: `ask(notice: OperatorNotice) -> OperatorDecision`.
-    - `OperatorNotice(handoff_id, title, page_url, instruction, timeout_seconds: int)`
+- **Input Contract:** - **Preset type:** `type LlmPreset = Literal["ollama_local", "openai", "gemini", "openrouter", "custom"]`.
+  - **`PipelineCommand`,** a PEP 695 discriminated union (`Annotated[..., Field(discriminator="kind")]`):
+    - `BuildCommand(kind: Literal["build"] = "build", prompt: str, depth_profile: DepthProfileName | None = None, execution_mode: ExecutionMode | None = None, search_languages: tuple[LanguageCode, ...] | None = None, demo: Literal["none", "standard", "handoff"] = "none")`
+    - `ResumeCommand(kind: Literal["resume"] = "resume", topic_slug: str, execution_mode: ExecutionMode | None = None)` (`None` reuses the pack's stored `execution_mode`; passing `"review_plan"` resumes a Full-Auto pack in Review-Plan Mode and retries `deferred_human` sources)
+    - `ConfirmPlanCommand(kind: Literal["confirm_plan"] = "confirm_plan", topic_slug: str, excluded_numbers: tuple[int, ...] = ())`
+    - `QueryCommand(kind: Literal["query"] = "query", topic_slug: str, query_text: str, top_k: int | None = None)`
+    - `InspectCommand(kind: Literal["inspect"] = "inspect", topic_slug: str)`
+    - `ListPacksCommand(kind: Literal["list_packs"] = "list_packs")`
+    - `DoctorCommand(kind: Literal["doctor"] = "doctor", provision: bool = False)`
+    - `BuildDefaultsCommand(kind: Literal["build_defaults"] = "build_defaults")`
+    - `ConfigureLlmCommand(kind: Literal["configure_llm"] = "configure_llm", preset: LlmPreset, base_url: str | None = None, model: str | None = None, api_key: SecretStr | None = None)`
+  - **Injected:** `type EventSink = Callable[[PipelineEvent], None]` and an `OperatorPrompt` Protocol: `ask(notice: OperatorNotice) -> OperatorDecision`.
+    - `OperatorNotice(handoff_id: str, title: str, page_url: str, instruction: str, timeout_seconds: int)`
     - `OperatorDecision(action: Literal["done", "skip", "timed_out"])`
-  - **Settings:** section `build`.
-- **Output Contract:** 
-  - **Entry function:** `api.run_command(context, command, sink, prompt) -> PipelineResult`.
-  - **`PipelineEvent`,** a union discriminated by `kind`. Every event carries `run_id`, `job_id` and `staging_files_active: int`:
-    - `StageChanged(stage: Literal["plan", "harvest", "rank", "review", "download", "extract", "store", "finish"])`
-    - `SourceStarted(number: int, total: int, title)`
-    - `SourceFinished(number: int, title, outcome: Literal["committed", "rejected", "skipped_unavailable", "deferred_human", "failed"], reason_code?)`
-    - `ReviewReady(plan: ReviewPlanView)`
-    - `HandoffRequested(notice: OperatorNotice)`
-    - `HandoffDeferred(title)`
-    - `WarningRaised(message)`: shown by M16 and M17, for example an extended endpoint's health warning (ticket 19)
-    - `RunFinished(summary: BuildSummary)`
+  - **Settings:** section `build` (`BuildSettings`).
+- **Output Contract:** - **Entry function:** `api.run_command(context: RuntimeContext, command: PipelineCommand, sink: EventSink, prompt: OperatorPrompt) -> PipelineResult`.
+  - **`PipelineEvent`,** a PEP 695 discriminated union (`Annotated[..., Field(discriminator="kind")]`). Every variant carries `run_id: RunId`, `job_id: str | None`, and `staging_files_active: int`:
+    - `StageChanged(kind: Literal["stage_changed"] = "stage_changed", stage: Literal["plan", "harvest", "rank", "review", "download", "extract", "store", "finish"])`
+    - `SourceStarted(kind: Literal["source_started"] = "source_started", number: int, total: int, title: str)`
+    - `SourceFinished(kind: Literal["source_finished"] = "source_finished", number: int, title: str, outcome: Literal["committed", "rejected", "skipped_unavailable", "deferred_human", "failed"], reason_code: str | None = None)`
+    - `ReviewReady(kind: Literal["review_ready"] = "review_ready", plan: ReviewPlanView)`
+    - `HandoffRequested(kind: Literal["handoff_requested"] = "handoff_requested", notice: OperatorNotice)`
+    - `HandoffDeferred(kind: Literal["handoff_deferred"] = "handoff_deferred", title: str)`
+    - `WarningRaised(kind: Literal["warning_raised"] = "warning_raised", message: str)`: shown by M16 and M17, for example an extended endpoint's health warning (ticket 19)
+    - `RunFinished(kind: Literal["run_finished"] = "run_finished", summary: BuildSummary)`
   - **Views:**
-    - `ReviewPlanView(topic_slug, items: tuple[ReviewItem, ...])`, where `ReviewItem(number: int, title, role, included: bool, semantic_score: float)`
-    - `PackSummaryView(topic_slug, canonical_title, source_count: int, chunk_count: int, embedding_model, execution_mode: ExecutionMode, sealed: bool)`
-    - `SourceView(canonical_id, title, outcome, chunk_count: int)`
-  - **`PipelineResult`,** one of:
-    - `BuildSummary(run_id, job_id, topic_slug, status: Literal["completed", "paused_for_review", "partial_with_errors", "cancelled", "failed"], knowledge_pack_relpath, sources_planned, sources_committed, sources_rejected, sources_skipped_unavailable, sources_deferred_human, sources_failed, sources_skipped_already_committed, failure_message?, runtime_log_relpath)` (counts are `int`)
-    - `QueryResult(topic_slug, retrieval_mode, hits: tuple[QueryHit(number: int, title, heading_path, page_start: int?, score: float, snippet), ...])`
+    - `ReviewItem(number: int, title: str, role: Literal["primary", "reserve"], included: bool, semantic_score: float)`
+    - `ReviewPlanView(topic_slug: str, items: tuple[ReviewItem, ...])`
+    - `PackSummaryView(topic_slug: str, canonical_title: str, source_count: int, chunk_count: int, embedding_model: str, execution_mode: ExecutionMode, sealed: bool)`
+    - `SourceView(canonical_id: CanonicalSourceId, title: str, outcome: Literal["committed", "rejected", "skipped_unavailable", "deferred_human", "failed"], chunk_count: int)`
+  - **`PipelineResult`,** a PEP 695 union (`type PipelineResult = BuildSummary | QueryResult | InspectResult | ListPacksResult | DoctorReport | SetupResult | BuildDefaults`):
+    - `BuildSummary(run_id: RunId, job_id: str | None, topic_slug: str, status: Literal["completed", "paused_for_review", "partial_with_errors", "cancelled", "failed"], knowledge_pack_relpath: str, sources_planned: int, sources_committed: int, sources_rejected: int, sources_skipped_unavailable: int, sources_deferred_human: int, sources_failed: int, sources_skipped_already_committed: int, failure_message: str | None = None, runtime_log_relpath: str)`
+    - `QueryHit(number: int, title: str, heading_path: tuple[str, ...], page_start: int | None, score: float, snippet: str)`
+    - `QueryResult(topic_slug: str, retrieval_mode: Literal["hybrid", "keyword_only"], hits: tuple[QueryHit, ...])`
     - `InspectResult(summary: PackSummaryView, sources: tuple[SourceView, ...])`
     - `ListPacksResult(packs: tuple[PackSummaryView, ...])`
-    - `DoctorReport(checks: tuple[DoctorCheck(name: Literal["python_runtime", "sqlite_fulltext", "sqlite_vector", "embedding_model", "ocr_models", "ai_service", "staging_empty"], ok: bool, detail), ...])`
+    - `DoctorCheck(name: Literal["python_runtime", "sqlite_fulltext", "sqlite_vector", "embedding_model", "ocr_models", "ai_service", "staging_empty"], ok: bool, detail: str)`
+    - `DoctorReport(checks: tuple[DoctorCheck, ...])`
     - `SetupResult(saved: bool, ai_service_reachable: bool)`
     - `BuildDefaults(search_languages: tuple[LanguageCode, ...], depth_profile: DepthProfileName, execution_mode: ExecutionMode)`, read from M05's `BriefSettings` and M15's `build` section
   - **Settings model:** `BuildSettings`.

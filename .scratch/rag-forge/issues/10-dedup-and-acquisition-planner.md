@@ -8,17 +8,9 @@ Golden SHA-256: c243f5933441062bf327c4ec940761cccdac10c0c60e9edb5fffd8543a80345a
 
 ## What to build
 
-Turns a harvest into a ranked Acquisition Plan:
-  - collapses duplicates by Canonical Source Identity;
-  - fills missing open links through the locator;
-  - ranks the candidates;
-  - trims them to budget plus reserves;
-  - serializes the plan to and from text.
+Deduplicates harvested candidates by Canonical Source Identity, enriches missing open links, ranks and budgets primary plus reserve items with language share caps, and serializes the Acquisition Plan without writing files.
 
-  It writes no files.
-
-- **Rules:** 
-  - **Ranking:**
+- **Rules:** - **Ranking:**
     1. Keep the `source_budget × shortlist_factor` candidates with the highest cosine similarity between the brief's canonical title plus core themes and each candidate's title plus snippet. `cosine_score` is `engine.relevance` of that cosine.
     2. Ask the LLM to score each shortlisted candidate from 0 to 1, in batches of `llm_batch_size`. Scores are clamped to 0..1.
     3. `semantic_score = 0.5 × cosine_score + 0.5 × llm_score`.
@@ -33,19 +25,18 @@ Turns a harvest into a ranked Acquisition Plan:
 
 - **Folder:** `modules/M10_dedup_and_acquisition_planner/`, package `m10_acquisition_planner`
 - **Depends On:** M02, M03, M04, M05, M06.
-- **Input Contract:** `AcquisitionPlanRequest(brief: SemanticResearchBrief, harvest_batch: HarvestBatch, excluded_canonical_ids: tuple[CanonicalSourceId, ...])`; frozen dataclass `PlannerAdapters(llm: LlmGateway, engine: EmbeddingEngine, locator: OpenAccessLocator, http: PoliteHttpClient)`; settings section `ranking`.
-- **Output Contract:** 
-  - **Entry functions:**
-    - `api.build_plan(context, request, adapters: PlannerAdapters) -> AcquisitionPlan`
-    - `api.apply_operator_selection(plan, included_ids: tuple[CanonicalSourceId, ...]) -> AcquisitionPlan`
-    - `api.plan_to_json(plan) -> str`
-    - `api.plan_from_json(text) -> AcquisitionPlan`
+- **Input Contract:** `AcquisitionPlanRequest(brief: SemanticResearchBrief, harvest_batch: HarvestBatch, excluded_canonical_ids: tuple[CanonicalSourceId, ...])`; frozen dataclass `PlannerAdapters(llm: LlmGateway, engine: EmbeddingEngine, locator: OpenAccessLocator, http: PoliteHttpClient)`; settings section `ranking` (`RankingSettings`).
+- **Output Contract:** - **Entry functions:**
+    - `api.build_plan(context: RuntimeContext, request: AcquisitionPlanRequest, adapters: PlannerAdapters) -> AcquisitionPlan`
+    - `api.apply_operator_selection(plan: AcquisitionPlan, included_ids: tuple[CanonicalSourceId, ...]) -> AcquisitionPlan`
+    - `api.plan_to_json(plan: AcquisitionPlan) -> str`
+    - `api.plan_from_json(text: str) -> AcquisitionPlan`
   - **Plan models:**
-    - `DownloadLink(url, channel: Literal["open_link", "open_access_locator"])`
-    - `PlannedSourceItem(canonical_id, rank: int, role: Literal["primary", "reserve"], included: bool, source_kind, title, authors, publication_year: int?, doi?, isbn?, arxiv_id?, license_label?, download_links: tuple[DownloadLink, ...], discovered_by_providers, language: LanguageCode?, language_from_record: bool, cosine_score: float, llm_score: float?, semantic_score: float, relevance_rationale)`
-    - `AcquisitionPlan(plan_version: int, topic_slug, canonical_title, core_themes, source_budget: int, reserve_budget: int, deduplicated_removed_count: int, ranking_mode: Literal["embedding_plus_llm", "embedding_only"], items: tuple[PlannedSourceItem, ...])` (`canonical_title` and `core_themes` are copied from `request.brief` so Topic Check works after pause or resume)
+    - `DownloadLink(url: str, channel: Literal["open_link", "open_access_locator"])`
+    - `PlannedSourceItem(canonical_id: CanonicalSourceId, rank: int, role: Literal["primary", "reserve"], included: bool, source_kind: SourceKind, title: str, authors: tuple[str, ...], publication_year: int | None, doi: str | None, isbn: str | None, arxiv_id: str | None, license_label: str | None, download_links: tuple[DownloadLink, ...], discovered_by_providers: tuple[str, ...], language: LanguageCode | None, language_from_record: bool, cosine_score: float, llm_score: float | None, semantic_score: float, relevance_rationale: str)`
+    - `AcquisitionPlan(plan_version: int, topic_slug: str, canonical_title: str, core_themes: tuple[str, ...], source_budget: int, reserve_budget: int, deduplicated_removed_count: int, ranking_mode: Literal["embedding_plus_llm", "embedding_only"], items: tuple[PlannedSourceItem, ...])` (`canonical_title` and `core_themes` are copied from `request.brief` so Topic Check works after pause or resume)
   - **Settings model:** `RankingSettings`.
-  - **LLM answer model:** `ScoreBatch(scores: tuple[CandidateScore, ...])`, where `CandidateScore(number: int, score: float, rationale)` and `number` is the candidate's 1-based position in the batch. One call per batch, in shortlist order.
+  - **LLM answer model:** `ScoreBatch(scores: tuple[CandidateScore, ...])`, where `CandidateScore(number: int, score: float, rationale: str)` and `number` is the candidate's 1-based position in the batch. One call per batch, in shortlist order.
 
 ## Acceptance
 

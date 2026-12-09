@@ -8,44 +8,36 @@ Golden SHA-256: 016bc8322f5316725b6e8a41dffd4bc6fa5a69f1796f919991ee02f1fcd5c0c0
 
 ## What to build
 
-Opens a `RuntimeContext` and is the only writer of config and runtime log files. The context provides:
-  - portable paths;
-  - typed settings sections and secrets;
-  - the per-run JSONL logger, with redaction;
-  - the clock;
-  - cancellation;
-  - the shared vocabulary, including languages and writing systems, `slugify`, `char_script` and `dominant_script`.
+Opens an explicit `RuntimeContext` providing portable relative paths, typed config and redacted secret I/O, per-run JSONL logging, clock, cancellation, and shared multilingual vocabulary.
 
-- **Rules:** 
-  - **Paths:** folder names are fixed in code and are not configurable.
+- **Rules:** - **Paths:** folder names are fixed in code and are not configurable.
   - **Concurrent processes:** each process writes its own log file, and the `_secret` lookup never logs values.
 
 ## Interface
 
 - **Folder:** `modules/M02_runtime_config_and_observability/`, package `m02_runtime`
 - **Depends On:** none (runtime libraries: pydantic, ruamel.yaml, anyascii).
-- **Input Contract:** `RuntimeOpenRequest(repo_root: Path, process_kind: Literal["cli", "web", "mcp", "selftest"], cache_root: Path?)`. When `cache_root` is set, `models_dir` and `browsers_dir` are placed under it instead of `repo_root/.runtime`.
-- **Output Contract:** 
-  - **Entry functions:**
-    - `api.open_runtime(request) -> AbstractContextManager[RuntimeContext]` (closes the log on exit)
-    - `api.write_section(context, name: str, value: BaseModel)`, which rewrites only that section
-    - `api.write_secret(context, name: str, value: SecretStr)`
+- **Input Contract:** `RuntimeOpenRequest(repo_root: Path, process_kind: Literal["cli", "web", "mcp", "selftest"], cache_root: Path | None = None)`. When `cache_root` is set, `models_dir` and `browsers_dir` are placed under it instead of `repo_root/.runtime`.
+- **Output Contract:** - **Entry functions:**
+    - `api.open_runtime(request: RuntimeOpenRequest) -> AbstractContextManager[RuntimeContext]` (closes the log on exit)
+    - `api.write_section(context: RuntimeContext, name: str, value: BaseModel) -> None`, which rewrites only that section
+    - `api.write_secret(context: RuntimeContext, name: str, value: SecretStr) -> None`
   - **`RuntimeContext`** (frozen dataclass):
-    - fields: `run_id: RunId`, `job_id: str?`, `paths: PortablePaths`, `logger: RunLogger`, `cancel: CancelToken`, `clock: Clock`
+    - fields: `run_id: RunId`, `job_id: str | None`, `paths: PortablePaths`, `logger: RunLogger`, `cancel: CancelToken`, `clock: Clock`
     - `section[T: BaseModel](name: str, model: type[T]) -> T`: dotted names are nested keys in `config/runtime_config.yaml`
     - `secret(name: str) -> SecretStr | None`: `None` when the value is missing or empty
     - `read_config_file[T: BaseModel](path: Path, model: type[T]) -> T | None`: YAML files inside `config/` only; `None` when the file is absent
     - `read_config_mapping(path: Path) -> dict[str, JsonValue] | None` and `read_config_text(path: Path) -> str | None`: the raw YAML mapping or the UTF-8 text of a file inside `config/`; `None` when the file is absent
     - `for_job(job_kind: str) -> RuntimeContext`: the same run, with a new `job_id` and a fresh `CancelToken`
-  - **`PortablePaths`** (frozen dataclass, 15 fields):
-    - `repo_root`
-    - settings files: `config_dir`, `runtime_config_file`, `secrets_file`, `extended_sources_config_file`, `extended_sources_mirrors_file`, `selectors_manifest_file`, `selectors_local_file`
-    - runtime folders: `runtime_dir`, `locks_dir`, `models_dir`, `browsers_dir`, `staging_dir`, `knowledge_bases_dir`, `app_runtime_logs_dir`
-  - **Logging:** `RunLogger.event(module_id: str, level: Literal["INFO", "WARNING", "ERROR"], event: str, payload: Mapping[str, str | int | float | bool | None])`.
-  - **Cancellation:** `CancelToken` with `cancel()`, `is_cancelled() -> bool` and `raise_if_cancelled()` (raises `Cancelled`).
-  - **Clock:** `Clock` Protocol (`now_utc() -> datetime`, `monotonic() -> float`, `sleep(seconds: float)`), with adapters `SystemClock` and `FakeClock`.
+  - **`PortablePaths`** (frozen dataclass, 15 `Path` fields):
+    - `repo_root: Path`
+    - settings files: `config_dir: Path`, `runtime_config_file: Path`, `secrets_file: Path`, `extended_sources_config_file: Path`, `extended_sources_mirrors_file: Path`, `selectors_manifest_file: Path`, `selectors_local_file: Path`
+    - runtime folders: `runtime_dir: Path`, `locks_dir: Path`, `models_dir: Path`, `browsers_dir: Path`, `staging_dir: Path`, `knowledge_bases_dir: Path`, `app_runtime_logs_dir: Path`
+  - **Logging:** `RunLogger.event(module_id: str, level: Literal["INFO", "WARNING", "ERROR"], event: str, payload: Mapping[str, str | int | float | bool | None]) -> None`.
+  - **Cancellation:** `CancelToken` with `cancel() -> None`, `is_cancelled() -> bool` and `raise_if_cancelled() -> None` (raises `Cancelled`).
+  - **Clock:** `Clock` Protocol (`now_utc() -> datetime`, `monotonic() -> float`, `sleep(seconds: float) -> None`), with adapters `SystemClock` and `FakeClock`.
   - **Helpers:** `slugify(text: str, max_length: int = 72) -> str`, `char_script(ch: str) -> ScriptName | None` and `dominant_script(text: str) -> ScriptName | None`, plus the vocabulary in Shared Definitions.
-  - **Errors:** `ConfigInvalid(section, field, message)`, whose message reads `<section>.<field> <problem>`, and `Cancelled`.
+  - **Errors:** `ConfigInvalid(section: str, field: str, message: str)` (message `<section>.<field> <problem>`) and `Cancelled(Exception)`.
 
 ## Acceptance
 

@@ -8,10 +8,9 @@ Golden SHA-256: e7138067e16780832c4b9874862abe3ffbac44ac5242e8f35672444ceff00e82
 
 ## What to build
 
-Turns the operator's prompt and Depth Profile into a validated, multilingual Semantic Research Brief: it chooses the Search Languages for the build and has the LLM write native-language queries for each. It builds a fallback brief when the LLM is unavailable.
+Turns an operator prompt and Depth Profile into a validated, multilingual Semantic Research Brief with native-language queries per chosen Search Language and a deterministic fallback when the LLM is unavailable.
 
-- **Rules:** 
-  - **Slug and budgets.** `topic_slug = slugify(prompt_text)`. Budgets come from `DEPTH_BUDGETS`.
+- **Rules:** - **Slug and budgets.** `topic_slug = slugify(prompt_text)`. Budgets come from `DEPTH_BUDGETS`.
   - **Prompt language.** The LLM reports it, and a code outside `SUPPORTED_LANGUAGES` is replaced by the fallback rule: `dominant_script(prompt_text)` gives the first language in `SUPPORTED_LANGUAGES` order written in that system (Cyrillic gives `ru`, Arabic `ar`, Devanagari `hi`), and Latin script or `None` gives `default_prompt_language`.
   - **Language choice.** The LLM orders `search_languages` by how likely the topic's literature exists in each language. M05 puts English and the prompt language first, then follows the LLM's order (unknown codes dropped, missing codes appended in setting order), and keeps the first `languages_per_profile[depth_profile]`. A `search_languages` list in the request replaces the setting, and its order is then the setting order; English and the prompt language are still put first.
   - **LLM calls.** Call 1 asks for a `BriefDraft`. It gives the prompt, the candidate languages, the number to keep and the always-kept codes, and asks for query sets for the languages the answer puts first. Call 2, made only when a chosen language's set is missing or invalid, asks for one `QueryRepair` covering all of them. No other call is made.
@@ -29,16 +28,16 @@ Turns the operator's prompt and Depth Profile into a validated, multilingual Sem
 
 - **Folder:** `modules/M05_semantic_query_planner/`, package `m05_query_planner`
 - **Depends On:** M02, M03.
-- **Input Contract:** `ResearchPromptInput(prompt_text: str, depth_profile: DepthProfileName, search_languages: tuple[LanguageCode, ...]?)` (`None` means the `brief` setting); an injected `LlmGateway`; settings section `brief`.
-- **Output Contract:** 
-  - **Entry function:** `api.plan_brief(context, request, llm) -> SemanticResearchBrief`.
-  - **Brief:** `SemanticResearchBrief(topic_slug, canonical_title, subject_domain, prompt_language: LanguageCode, core_themes, sub_questions, query_sets: tuple[LocalizedQuerySet, ...], inclusion_criteria, exclusion_criteria, source_budget: int, reserve_budget: int, brief_hash, planning_mode: Literal["llm", "deterministic_fallback"])`.
-  - **Query set:** `LocalizedQuerySet(language: LanguageCode, academic_queries, book_queries, web_queries)`.
+- **Input Contract:** `ResearchPromptInput(prompt_text: str, depth_profile: DepthProfileName, search_languages: tuple[LanguageCode, ...] | None = None)` (`None` means the `brief` setting); an injected `LlmGateway`; settings section `brief` (`BriefSettings`).
+- **Output Contract:** - **Entry function:** `api.plan_brief(context: RuntimeContext, request: ResearchPromptInput, llm: LlmGateway) -> SemanticResearchBrief`.
+  - **Brief:** `SemanticResearchBrief(topic_slug: str, canonical_title: str, subject_domain: str, prompt_language: LanguageCode, core_themes: tuple[str, ...], sub_questions: tuple[str, ...], query_sets: tuple[LocalizedQuerySet, ...], inclusion_criteria: tuple[str, ...], exclusion_criteria: tuple[str, ...], source_budget: int, reserve_budget: int, brief_hash: str, planning_mode: Literal["llm", "deterministic_fallback"])`.
+  - **Query set:** `LocalizedQuerySet(language: LanguageCode, academic_queries: tuple[str, ...], book_queries: tuple[str, ...], web_queries: tuple[str, ...])`.
   - **LLM answer models** (public, so demo and test fixtures can be written):
-    - `BriefDraft(prompt_language, canonical_title, subject_domain, core_themes, sub_questions, inclusion_criteria, exclusion_criteria, language_order, query_sets: tuple[QuerySetDraft, ...])`, where `language_order` is a tuple of codes and `QuerySetDraft(language, academic_queries, book_queries, web_queries)`
+    - `QuerySetDraft(language: str, academic_queries: tuple[str, ...], book_queries: tuple[str, ...], web_queries: tuple[str, ...])`
+    - `BriefDraft(prompt_language: str, canonical_title: str, subject_domain: str, core_themes: tuple[str, ...], sub_questions: tuple[str, ...], inclusion_criteria: tuple[str, ...], exclusion_criteria: tuple[str, ...], language_order: tuple[str, ...], query_sets: tuple[QuerySetDraft, ...])`
     - `QueryRepair(query_sets: tuple[QuerySetDraft, ...])`
   - **Settings model:** `BriefSettings`.
-  - **Error:** `EmptyPrompt`, with the message "Please type a research topic".
+  - **Error:** `EmptyPrompt(Exception)` with message `"Please type a research topic"`.
 
 ## Acceptance
 
