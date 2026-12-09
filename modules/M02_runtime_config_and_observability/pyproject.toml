@@ -1,0 +1,15 @@
+[project]
+name = "m02-runtime"
+version = "0.1.0"
+requires-python = "==3.12.*"
+dependencies = ["pydantic", "ruamel.yaml", "anyascii"]
+
+[project.scripts]
+rag-forge-m02 = "m02_runtime.api:main"
+
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/m02_runtime"]

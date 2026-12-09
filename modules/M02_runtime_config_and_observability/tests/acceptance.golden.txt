@@ -1,0 +1,11 @@
+[PASS] All 14 runtime paths are inside the app folder
+[PASS] After copying the app to another folder, every path follows the new location
+[PASS] Depth Profiles: Quick 15, Standard 40, Deep 100, Mariana Deep 250 sources, with 7, 20, 50 and 125 reserves
+[PASS] A settings file with a wrong value is refused with a message naming the setting and the problem
+[PASS] A saved key is written to config/secrets.env and read back unchanged
+[PASS] Two programs logging at the same time wrote 2 separate log files
+[PASS] The folder name for "Sistemas Híbridos de Busca: RAG offline!" is sistemas-hibridos-de-busca-rag-offline
+[PASS] The folder name for "北亰" is beijing, spelled in Latin letters instead of a code
+[PASS] The writing systems of "Поиск", "検索する", "بحث", "खोज" and "ค้นหา" are recognised as Cyrillic, Japanese, Arabic, Devanagari and Thai
+[PASS] All automated tests of this module passed
+[PASS] The run log has entries from this module and does not contain the test key
