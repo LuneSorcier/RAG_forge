@@ -1,0 +1,18 @@
+[project]
+name = "m03-llm-gateway"
+version = "0.1.0"
+requires-python = "==3.12.*"
+dependencies = ["m02-runtime", "openai", "pydantic"]
+
+[project.scripts]
+rag-forge-m03 = "m03_llm_gateway.api:main"
+
+[tool.uv.sources]
+m02-runtime = { workspace = true }
+
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/m03_llm_gateway"]

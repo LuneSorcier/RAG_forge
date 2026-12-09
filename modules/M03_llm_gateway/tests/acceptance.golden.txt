@@ -1,0 +1,7 @@
+[PASS] A valid answer comes back as typed data in 1 attempt
+[PASS] An invalid answer is retried and accepted on attempt 2
+[PASS] Three invalid answers stop with "AI service returned invalid output after 3 attempts"
+[PASS] An unreachable AI service is given up within 5 seconds with "AI service not reachable"
+[PASS] The API key appears in no log line and no error message
+[PASS] All automated tests of this module passed
+[PASS] The run log has entries from this module and does not contain the test key
