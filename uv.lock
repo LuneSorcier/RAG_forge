@@ -8,6 +8,7 @@ members = [
     "m02-runtime",
     "m03-llm-gateway",
     "m04-embeddings",
+    "m05-query-planner",
 ]
 constraints = [
     { name = "anyascii", specifier = "==0.3.3" },
@@ -499,6 +500,23 @@ requires-dist = [
     { name = "m02-runtime", editable = "modules/M02_runtime_config_and_observability" },
     { name = "pydantic" },
     { name = "tokenizers" },
+]
+
+[[package]]
+name = "m05-query-planner"
+version = "0.1.0"
+source = { editable = "modules/M05_semantic_query_planner" }
+dependencies = [
+    { name = "m02-runtime" },
+    { name = "m03-llm-gateway" },
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "m02-runtime", editable = "modules/M02_runtime_config_and_observability" },
+    { name = "m03-llm-gateway", editable = "modules/M03_llm_gateway" },
+    { name = "pydantic" },
 ]
 
 [[package]]

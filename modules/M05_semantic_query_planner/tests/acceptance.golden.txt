@@ -1,0 +1,10 @@
+[PASS] Quick plans 15 sources plus 7 reserves
+[PASS] A Standard plan for an English prompt searches in 12 languages, English first
+[PASS] Every chosen language has exactly 3 academic, 3 book and 3 web searches, none empty, no duplicates
+[PASS] An AI answer whose Japanese searches contain no Japanese characters is repaired by asking once more
+[PASS] A language whose searches are still wrong after the repair is dropped and logged, and the plan goes on
+[PASS] With the AI switched off, a prompt in Russian gets a basic plan with Russian searches, labelled as a fallback plan
+[PASS] The same prompt and the same AI answers give the same plan fingerprint twice
+[PASS] An empty prompt is refused with "Please type a research topic"
+[PASS] All automated tests of this module passed
+[PASS] The run log has entries from this module and does not contain the test key
