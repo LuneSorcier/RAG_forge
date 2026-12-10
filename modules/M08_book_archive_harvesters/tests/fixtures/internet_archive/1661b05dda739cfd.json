@@ -1,0 +1,7 @@
+{
+  "status": 200,
+  "headers": {
+    "content-type": "application/json"
+  },
+  "body": "{\"metadata\": {\"identifier\": \"informationretr06\"}, \"files\": [{\"name\": \"informationretr06.pdf\", \"format\": \"Text PDF\"}, {\"name\": \"informationretr06.epub\", \"format\": \"EPUB\"}, {\"name\": \"informationretr06_djvu.txt\", \"format\": \"DjVuTXT\"}, {\"name\": \"informationretr06_jp2.zip\", \"format\": \"Single Page Processed JP2 ZIP\"}, {\"name\": \"informationretr06.mp3\", \"format\": \"VBR MP3\"}, {\"name\": \"informationretr06_meta.xml\", \"format\": \"Metadata\"}]}"
+}

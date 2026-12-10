@@ -1,0 +1,100 @@
+import html
+import re
+from collections.abc import Sequence
+
+from m02_runtime.contracts import JsonValue
+from m06_harvest_core.contracts import DiscoveredCandidate, ProviderResponseInvalid
+
+TAG_PATTERN: re.Pattern[str] = re.compile(r"<[^>]+>")
+WHITESPACE_PATTERN: re.Pattern[str] = re.compile(r"\s+")
+YEAR_PATTERN: re.Pattern[str] = re.compile(r"\b(1[5-9]\d{2}|20\d{2}|2100)\b")
+ISBN_STRIP_PATTERN: re.Pattern[str] = re.compile(r"[\s-]")
+ISBN13_PATTERN: re.Pattern[str] = re.compile(r"^97[89]\d{10}$")
+ISBN10_PATTERN: re.Pattern[str] = re.compile(r"^\d{9}[\dX]$")
+MIN_VALID_YEAR: int = 1500
+MAX_VALID_YEAR: int = 2100
+
+
+def clean_plain_text(raw_text: str | None) -> str:
+    if not raw_text:
+        return ""
+    stripped = TAG_PATTERN.sub(" ", raw_text)
+    unescaped = html.unescape(stripped)
+    return WHITESPACE_PATTERN.sub(" ", unescaped).strip()
+
+
+def extract_year(raw_value: JsonValue) -> int | None:
+    if isinstance(raw_value, bool):
+        return None
+    if isinstance(raw_value, int):
+        return raw_value if MIN_VALID_YEAR <= raw_value <= MAX_VALID_YEAR else None
+    if isinstance(raw_value, str):
+        match = YEAR_PATTERN.search(raw_value)
+        if match is not None:
+            return int(match.group(1))
+    return None
+
+
+def normalize_isbn(raw_isbn: str) -> str | None:
+    cleaned = ISBN_STRIP_PATTERN.sub("", raw_isbn).upper()
+    if ISBN13_PATTERN.match(cleaned) or ISBN10_PATTERN.match(cleaned):
+        return cleaned
+    return None
+
+
+def preferred_isbn(raw_values: Sequence[str]) -> str | None:
+    valid = [item for item in (normalize_isbn(raw) for raw in raw_values) if item is not None]
+    thirteen = [item for item in valid if len(item) == len("9780000000000")]
+    if thirteen:
+        return thirteen[0]
+    return valid[0] if valid else None
+
+
+def require_json_object(payload: JsonValue, source_name: str) -> dict[str, JsonValue]:
+    if not isinstance(payload, dict):
+        message = f"{source_name} returned a non-object JSON payload"
+        raise ProviderResponseInvalid(message)
+    return payload
+
+
+def require_json_list(value: JsonValue, source_name: str, field_name: str) -> list[JsonValue]:
+    if not isinstance(value, list):
+        message = f"{source_name} payload field '{field_name}' is not a list"
+        raise ProviderResponseInvalid(message)
+    return value
+
+
+def string_value(value: JsonValue) -> str | None:
+    if isinstance(value, str):
+        cleaned = value.strip()
+        return cleaned if cleaned else None
+    return None
+
+
+def mapping_value(value: JsonValue) -> dict[str, JsonValue] | None:
+    return value if isinstance(value, dict) else None
+
+
+def string_list(value: JsonValue) -> tuple[str, ...]:
+    if isinstance(value, str):
+        single = string_value(value)
+        return () if single is None else (single,)
+    if not isinstance(value, list):
+        return ()
+    return tuple(item for item in (string_value(entry) for entry in value) if item is not None)
+
+
+def collect_round_robin(
+    buckets: Sequence[Sequence[DiscoveredCandidate]], limit: int
+) -> tuple[DiscoveredCandidate, ...]:
+    if limit <= 0 or not buckets:
+        return ()
+    selected: list[DiscoveredCandidate] = []
+    max_depth = max((len(bucket) for bucket in buckets), default=0)
+    for position in range(max_depth):
+        for bucket in buckets:
+            if position < len(bucket):
+                selected.append(bucket[position])
+                if len(selected) >= limit:
+                    return tuple(selected)
+    return tuple(selected)

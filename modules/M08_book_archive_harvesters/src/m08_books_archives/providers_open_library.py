@@ -1,0 +1,145 @@
+from typing import override
+
+from m02_runtime.api import RunLogger
+from m02_runtime.contracts import JsonValue, LanguageCode, SourceKind
+from m06_harvest_core.contracts import (
+    DiscoveredCandidate,
+    HarvestProvider,
+    HarvestQuery,
+    PoliteHttpClient,
+)
+from m08_books_archives.languages import open_library_language_clause, resolve_record_languages
+from m08_books_archives.parsing import (
+    clean_plain_text,
+    collect_round_robin,
+    extract_year,
+    mapping_value,
+    preferred_isbn,
+    require_json_list,
+    require_json_object,
+    string_list,
+    string_value,
+)
+
+MODULE_ID: str = "M08"
+OPEN_LIBRARY_SEARCH_URL: str = "https://openlibrary.org/search.json"
+OPEN_LIBRARY_BASE_URL: str = "https://openlibrary.org"
+OPEN_LIBRARY_PROVIDER_NAME: str = "open_library"
+OPEN_LIBRARY_PRIORITY_RANK: int = 8
+OPEN_LIBRARY_FIELDS: str = (
+    "key,title,subtitle,author_name,first_publish_year,isbn,language,ebook_access,first_sentence"
+)
+
+
+def open_library_request(
+    term: str, language: LanguageCode, limit: int
+) -> tuple[str, dict[str, str]]:
+    query_text = f"{term.strip()} {open_library_language_clause(language)}"
+    params = {"q": query_text, "fields": OPEN_LIBRARY_FIELDS, "limit": str(limit)}
+    return (OPEN_LIBRARY_SEARCH_URL, params)
+
+
+def _open_library_title(document: dict[str, JsonValue]) -> str:
+    title = clean_plain_text(string_value(document.get("title")))
+    subtitle = clean_plain_text(string_value(document.get("subtitle")))
+    return f"{title}: {subtitle}" if title and subtitle else title
+
+
+def _open_library_landing(document: dict[str, JsonValue]) -> str | None:
+    work_key = string_value(document.get("key"))
+    if work_key is None or not work_key.startswith("/"):
+        return None
+    return f"{OPEN_LIBRARY_BASE_URL}{work_key}"
+
+
+def _open_library_snippet(document: dict[str, JsonValue]) -> str:
+    sentences = string_list(document.get("first_sentence"))
+    return clean_plain_text(sentences[0]) if sentences else ""
+
+
+def parse_open_library_document(
+    raw_document: JsonValue, query_language: LanguageCode
+) -> DiscoveredCandidate | None:
+    document = mapping_value(raw_document)
+    if document is None:
+        return None
+    title = _open_library_title(document)
+    landing_url = _open_library_landing(document)
+    if not title or landing_url is None:
+        return None
+    language, from_record = resolve_record_languages(
+        string_list(document.get("language")), query_language
+    )
+    access = string_value(document.get("ebook_access"))
+    return DiscoveredCandidate(
+        provider_name=OPEN_LIBRARY_PROVIDER_NAME,
+        provider_priority_rank=OPEN_LIBRARY_PRIORITY_RANK,
+        source_kind="book",
+        title=title,
+        authors=tuple(clean_plain_text(item) for item in string_list(document.get("author_name"))),
+        publication_year=extract_year(document.get("first_publish_year")),
+        doi=None,
+        isbn=preferred_isbn(string_list(document.get("isbn"))),
+        arxiv_id=None,
+        landing_url=landing_url,
+        open_download_urls=(),
+        abstract_or_snippet=_open_library_snippet(document),
+        license_label="public domain" if access == "public" else None,
+        language=language,
+        language_from_record=from_record,
+    )
+
+
+class OpenLibraryProvider(HarvestProvider):
+    def __init__(self, logger: RunLogger) -> None:
+        self._logger = logger
+
+    @property
+    @override
+    def name(self) -> str:
+        return OPEN_LIBRARY_PROVIDER_NAME
+
+    @property
+    @override
+    def source_kinds(self) -> tuple[SourceKind, ...]:
+        return ("book",)
+
+    @property
+    @override
+    def priority_rank(self) -> int:
+        return OPEN_LIBRARY_PRIORITY_RANK
+
+    @property
+    @override
+    def supported_languages(self) -> frozenset[LanguageCode] | None:
+        return None
+
+    @override
+    def search(
+        self, query: HarvestQuery, http: PoliteHttpClient
+    ) -> tuple[DiscoveredCandidate, ...]:
+        results: list[DiscoveredCandidate] = []
+        limit = query.max_candidates_per_provider_language
+        for lang_group in query.language_queries:
+            buckets = [
+                self._search_term(term, lang_group.language, limit, http)
+                for term in lang_group.book_queries
+                if term.strip()
+            ]
+            results.extend(collect_round_robin(buckets, limit))
+        self._logger.event(
+            MODULE_ID,
+            "INFO",
+            "provider_search_completed",
+            {"provider": OPEN_LIBRARY_PROVIDER_NAME, "candidate_count": len(results)},
+        )
+        return tuple(results)
+
+    def _search_term(
+        self, term: str, language: LanguageCode, limit: int, http: PoliteHttpClient
+    ) -> tuple[DiscoveredCandidate, ...]:
+        url, params = open_library_request(term, language, limit)
+        payload = require_json_object(http.get_json(url, params), OPEN_LIBRARY_PROVIDER_NAME)
+        documents = require_json_list(payload.get("docs"), OPEN_LIBRARY_PROVIDER_NAME, "docs")
+        parsed = [parse_open_library_document(item, language) for item in documents]
+        return tuple(item for item in parsed if item is not None)

@@ -1,0 +1,7 @@
+[PASS] Open Library: 10 of 10 recorded results read correctly, with ISBNs
+[PASS] Internet Archive: 8 of 8 recorded results read correctly, with download links
+[PASS] An Internet Archive outage leaves the Open Library results intact
+[PASS] A damaged recorded answer from Open Library is marked as an error, and Internet Archive results are kept
+[PASS] An Open Library search in Russian asks for Russian-language books (code "rus")
+[PASS] All automated tests of this module passed
+[PASS] The run log has entries from this module and does not contain the test key

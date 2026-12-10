@@ -1,0 +1,7 @@
+{
+  "status": 200,
+  "headers": {
+    "content-type": "application/json"
+  },
+  "body": "{\"numFound\": 1234, \"docs\": [{\"key\": \"/works/OL1W\", \"title\": \"Trunc"
+}
