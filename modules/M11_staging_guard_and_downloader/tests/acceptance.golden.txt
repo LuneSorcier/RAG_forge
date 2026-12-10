@@ -1,0 +1,13 @@
+[PASS] A leftover file from a crash is removed at startup
+[PASS] A normal download is stored, then deleted when processing of that file ends
+[PASS] A 5 MB file is stopped as soon as it passes 1 MB (test setting)
+[PASS] A stalled server is dropped after 3 seconds (test setting)
+[PASS] A failing link is tried 3 times, then given up
+[PASS] When the open links fail, the optional extended route (test version) supplies a new link, and that file is also deleted
+[PASS] A second build started at the same time is refused with "Another build is using this app folder"
+[PASS] After a simulated crash during processing, the staging folder is empty
+[PASS] A link to this computer or the local network (such as 192.168.1.10) is refused
+[PASS] A raw file that cannot be deleted stops the build with a message naming the file
+[PASS] All automated tests of this module passed
+[PASS] The run log has entries from this module and does not contain the test key
+[PASS] The judge's own folder watcher saw at most 1 raw file, and 0 at the end

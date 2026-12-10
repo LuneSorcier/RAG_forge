@@ -14,6 +14,7 @@ members = [
     "m08-books-archives",
     "m09-community-web",
     "m10-acquisition-planner",
+    "m11-staging-guard",
 ]
 constraints = [
     { name = "anyascii", specifier = "==0.3.3" },
@@ -654,6 +655,25 @@ requires-dist = [
     { name = "m04-embeddings", editable = "modules/M04_embedding_engine" },
     { name = "m05-query-planner", editable = "modules/M05_semantic_query_planner" },
     { name = "m06-harvest-core", editable = "modules/M06_harvest_core" },
+    { name = "pydantic" },
+]
+
+[[package]]
+name = "m11-staging-guard"
+version = "0.1.0"
+source = { editable = "modules/M11_staging_guard_and_downloader" }
+dependencies = [
+    { name = "filelock" },
+    { name = "httpx" },
+    { name = "m02-runtime" },
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "filelock" },
+    { name = "httpx" },
+    { name = "m02-runtime", editable = "modules/M02_runtime_config_and_observability" },
     { name = "pydantic" },
 ]
 

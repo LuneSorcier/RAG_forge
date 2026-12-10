@@ -1,0 +1,174 @@
+import dataclasses
+from dataclasses import dataclass
+from urllib.parse import urljoin, urlsplit
+
+import httpx
+
+from m11_staging_guard.contracts import MODULE_ID
+from m11_staging_guard.destination import validate_destination
+from m11_staging_guard.stream import (
+    DownloadAttemptResult,
+    DownloadContext,
+    DownloadRequest,
+    build_cookie_jar,
+    build_request_headers,
+    declared_content_length,
+    stream_response_to_file,
+)
+
+MAX_REDIRECTS: int = 10
+RETRY_BACKOFF_SECONDS: float = 0.05
+HTTP_OK_MIN: int = 200
+HTTP_OK_MAX: int = 300
+REDIRECT_STATUS_CODES: frozenset[int] = frozenset({301, 302, 303, 307, 308})
+
+
+@dataclass(frozen=True)
+class _RedirectStep:
+    next_url: str
+
+
+def _resolve_redirect_step(
+    response: httpx.Response,
+    current_url: str,
+) -> DownloadAttemptResult | _RedirectStep:
+    location = response.headers.get("location")
+    if not location:
+        return DownloadAttemptResult(
+            status="failed",
+            failure_reason="Redirect response missing Location header",
+            retryable=False,
+        )
+    return _RedirectStep(next_url=urljoin(current_url, location))
+
+
+def _evaluate_response(
+    response: httpx.Response,
+    current_url: str,
+    download_ctx: DownloadContext,
+    link_deadline: float,
+) -> DownloadAttemptResult | _RedirectStep:
+    if response.status_code in REDIRECT_STATUS_CODES:
+        return _resolve_redirect_step(response, current_url)
+    if response.status_code < HTTP_OK_MIN or response.status_code >= HTTP_OK_MAX:
+        return DownloadAttemptResult(
+            status="failed",
+            failure_reason=f"HTTP {response.status_code}",
+            retryable=True,
+        )
+    declared_len = declared_content_length(response)
+    if declared_len is not None and declared_len > download_ctx.limits.max_bytes:
+        reason = f"Download exceeded limit of {download_ctx.limits.max_bytes} bytes"
+        return DownloadAttemptResult(
+            status="exceeded_byte_limit",
+            failure_reason=reason,
+            retryable=False,
+        )
+    return stream_response_to_file(response, current_url, download_ctx, link_deadline)
+
+
+def _execute_hop(
+    client: httpx.Client,
+    current_url: str,
+    headers: dict[str, str],
+    download_ctx: DownloadContext,
+    link_deadline: float,
+) -> DownloadAttemptResult | _RedirectStep:
+    remaining = link_deadline - download_ctx.runtime.clock.monotonic()
+    if remaining <= 0.0:
+        reason = f"Download timed out after {download_ctx.limits.timeout_seconds:g}s"
+        return DownloadAttemptResult(status="timed_out", failure_reason=reason, retryable=False)
+    timeout = httpx.Timeout(
+        remaining, connect=remaining, read=remaining, write=remaining, pool=remaining
+    )
+    try:
+        with client.stream("GET", current_url, headers=headers, timeout=timeout) as response:
+            return _evaluate_response(response, current_url, download_ctx, link_deadline)
+    except httpx.TimeoutException:
+        exhausted = download_ctx.runtime.clock.monotonic() >= link_deadline
+        reason = f"Download timed out after {download_ctx.limits.timeout_seconds:g}s"
+        return DownloadAttemptResult(
+            status="timed_out",
+            failure_reason=reason,
+            retryable=not exhausted,
+        )
+    except (httpx.HTTPError, OSError):
+        return DownloadAttemptResult(
+            status="failed",
+            failure_reason="HTTP transport error during download",
+            retryable=True,
+        )
+
+
+def _update_redirect_headers(
+    headers: dict[str, str],
+    previous_url: str,
+    next_url: str,
+) -> dict[str, str]:
+    prev_host = (urlsplit(previous_url).hostname or "").lower()
+    next_host = (urlsplit(next_url).hostname or "").lower()
+    if prev_host != next_host and "Referer" in headers:
+        updated = dict(headers)
+        updated.pop("Referer", None)
+        return updated
+    return headers
+
+
+def _download_once(
+    request: DownloadRequest,
+    download_ctx: DownloadContext,
+    link_deadline: float,
+    headers: dict[str, str],
+    cookie_jar: httpx.Cookies,
+) -> DownloadAttemptResult:
+    current_url = request.url
+    current_headers = dict(headers)
+    with httpx.Client(cookies=cookie_jar, follow_redirects=False, trust_env=False) as client:
+        for _ in range(MAX_REDIRECTS + 1):
+            download_ctx.runtime.cancel.raise_if_cancelled()
+            check = validate_destination(current_url, download_ctx.policy)
+            if not check.allowed:
+                download_ctx.runtime.logger.event(
+                    MODULE_ID,
+                    "WARNING",
+                    "download_destination_refused",
+                    {"channel": request.channel, "reason": check.reason},
+                )
+                return DownloadAttemptResult(
+                    status="failed", failure_reason=check.reason, retryable=False
+                )
+            hop = _execute_hop(client, current_url, current_headers, download_ctx, link_deadline)
+            if not isinstance(hop, _RedirectStep):
+                return hop
+            current_headers = _update_redirect_headers(current_headers, current_url, hop.next_url)
+            current_url = hop.next_url
+    return DownloadAttemptResult(
+        status="failed",
+        failure_reason=f"Exceeded maximum redirects ({MAX_REDIRECTS})",
+        retryable=False,
+    )
+
+
+def download_with_retries(
+    request: DownloadRequest,
+    download_ctx: DownloadContext,
+) -> DownloadAttemptResult:
+    link_deadline = download_ctx.runtime.clock.monotonic() + download_ctx.limits.timeout_seconds
+    headers = build_request_headers(download_ctx.policy, request.request_headers)
+    cookie_jar = build_cookie_jar(request.cookies, download_ctx.runtime)
+    last_result = DownloadAttemptResult(status="failed", failure_reason="No download attempt made")
+    for attempt in range(1, download_ctx.limits.max_attempts + 1):
+        download_ctx.runtime.cancel.raise_if_cancelled()
+        result = _download_once(request, download_ctx, link_deadline, headers, cookie_jar)
+        if result.status == "staged" or not result.retryable:
+            return dataclasses.replace(result, attempts_used=attempt)
+        last_result = dataclasses.replace(result, attempts_used=attempt)
+        if attempt < download_ctx.limits.max_attempts:
+            remaining = link_deadline - download_ctx.runtime.clock.monotonic()
+            if remaining <= 0.0:
+                reason = f"Download timed out after {download_ctx.limits.timeout_seconds:g}s"
+                return DownloadAttemptResult(
+                    status="timed_out", failure_reason=reason, attempts_used=attempt
+                )
+            download_ctx.runtime.clock.sleep(min(RETRY_BACKOFF_SECONDS * attempt, remaining))
+    return last_result

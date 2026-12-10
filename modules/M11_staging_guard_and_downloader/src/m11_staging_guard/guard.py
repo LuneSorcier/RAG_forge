@@ -1,0 +1,250 @@
+from collections.abc import Iterator
+from contextlib import AbstractContextManager, contextmanager
+from typing import TYPE_CHECKING, Self, override
+
+from filelock import FileLock, Timeout
+
+from m02_runtime.api import RuntimeContext
+from m11_staging_guard.cleanup import delete_file_with_retry, sweep_staging_dir
+from m11_staging_guard.contracts import (
+    MODULE_ID,
+    AcquisitionChannel,
+    AcquisitionTarget,
+    BuildFolderBusy,
+    DestinationPolicy,
+    DownloadLimits,
+    ExtendedAccessPort,
+    ExtendedFetchResult,
+    StagedArtifact,
+    StagingGuard,
+    StagingOutcome,
+    StagingSettings,
+)
+from m11_staging_guard.downloader import download_with_retries
+from m11_staging_guard.stream import DownloadAttemptResult, DownloadContext, DownloadRequest
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+BUILD_LOCK_FILENAME: str = "build.lock"
+
+
+class ActiveLeaseError(RuntimeError):
+    @classmethod
+    def already_active(cls) -> Self:
+        return cls("Only one staged artifact lease may be active at a time")
+
+
+def _select_open_failure(failures: tuple[DownloadAttemptResult, ...]) -> DownloadAttemptResult:
+    for preferred in ("exceeded_byte_limit", "timed_out"):
+        for item in failures:
+            if item.status == preferred:
+                return item
+    return failures[-1]
+
+
+def _artifact_from_attempt(
+    target: AcquisitionTarget,
+    channel: AcquisitionChannel,
+    attempt: DownloadAttemptResult,
+    total_attempts: int,
+) -> StagedArtifact:
+    if attempt.path is None or attempt.resolved_url is None:
+        raise ActiveLeaseError.already_active()
+    return StagedArtifact(
+        canonical_id=target.canonical_id,
+        acquisition_channel=channel,
+        resolved_url=attempt.resolved_url,
+        path=attempt.path,
+        byte_size=attempt.byte_size,
+        sha256_hex=attempt.sha256_hex,
+        content_type_header=attempt.content_type_header,
+        attempts_used=total_attempts,
+    )
+
+
+def _redact_extended_cookies(result: ExtendedFetchResult, runtime: RuntimeContext) -> None:
+    for cookie in result.cookies:
+        secret_value = cookie.value.get_secret_value()
+        if secret_value:
+            runtime.logger.redact_value(secret_value)
+
+
+class ManagedStagingGuard(StagingGuard):
+    def __init__(
+        self,
+        download_ctx: DownloadContext,
+        extended: ExtendedAccessPort,
+    ) -> None:
+        self._download_ctx = download_ctx
+        self._extended = extended
+        self._active_lease = False
+
+    @override
+    @contextmanager
+    def acquire(self, target: AcquisitionTarget) -> Iterator[StagingOutcome]:
+        if self._active_lease:
+            raise ActiveLeaseError.already_active()
+        self._active_lease = True
+        staged_path: Path | None = None
+        try:
+            outcome = self._stage_target(target)
+            if outcome.artifact is not None:
+                staged_path = outcome.artifact.path
+            yield outcome
+        finally:
+            self._active_lease = False
+            if staged_path is not None:
+                delete_file_with_retry(
+                    staged_path,
+                    self._download_ctx.delete_retry_seconds,
+                    self._download_ctx.runtime,
+                )
+                self._download_ctx.runtime.logger.event(
+                    MODULE_ID,
+                    "INFO",
+                    "staged_artifact_deleted",
+                    {"canonical_id": str(target.canonical_id)},
+                )
+
+    def _stage_target(self, target: AcquisitionTarget) -> StagingOutcome:
+        runtime = self._download_ctx.runtime
+        runtime.cancel.raise_if_cancelled()
+        total_attempts = 0
+        open_failures: list[DownloadAttemptResult] = []
+        for link in target.links:
+            request = DownloadRequest(url=link.url, channel=link.channel)
+            attempt = download_with_retries(request, self._download_ctx)
+            total_attempts += attempt.attempts_used
+            if attempt.status == "staged":
+                artifact = _artifact_from_attempt(target, link.channel, attempt, total_attempts)
+                runtime.logger.event(
+                    MODULE_ID,
+                    "INFO",
+                    "artifact_staged",
+                    {
+                        "canonical_id": str(target.canonical_id),
+                        "channel": link.channel,
+                        "byte_size": artifact.byte_size,
+                        "attempts_used": artifact.attempts_used,
+                    },
+                )
+                return StagingOutcome(status="staged", artifact=artifact)
+            open_failures.append(attempt)
+        return self._try_extended(target, total_attempts, tuple(open_failures))
+
+    def _try_extended(
+        self,
+        target: AcquisitionTarget,
+        prior_attempts: int,
+        open_failures: tuple[DownloadAttemptResult, ...],
+    ) -> StagingOutcome:
+        runtime = self._download_ctx.runtime
+        ext_result = self._extended.find(target)
+        _redact_extended_cookies(ext_result, runtime)
+        runtime.logger.event(
+            MODULE_ID,
+            "INFO",
+            "extended_access_checked",
+            {"canonical_id": str(target.canonical_id), "status": ext_result.status},
+        )
+        if ext_result.status == "resolved_url" and ext_result.resolved_url:
+            return self._download_extended(target, ext_result, prior_attempts)
+        if ext_result.status == "handoff_deferred":
+            return StagingOutcome(status="deferred_human", failure_reason=ext_result.detail)
+        if open_failures:
+            chosen = _select_open_failure(open_failures)
+            return StagingOutcome(status=chosen.status, failure_reason=chosen.failure_reason)
+        return StagingOutcome(status="unavailable", failure_reason=ext_result.detail)
+
+    def _download_extended(
+        self,
+        target: AcquisitionTarget,
+        ext_result: ExtendedFetchResult,
+        prior_attempts: int,
+    ) -> StagingOutcome:
+        runtime = self._download_ctx.runtime
+        resolved_url = ext_result.resolved_url or ""
+        request = DownloadRequest(
+            url=resolved_url,
+            channel="extended_access",
+            cookies=ext_result.cookies,
+            request_headers=ext_result.request_headers,
+        )
+        attempt = download_with_retries(request, self._download_ctx)
+        total_attempts = prior_attempts + attempt.attempts_used
+        if attempt.status == "staged":
+            artifact = _artifact_from_attempt(target, "extended_access", attempt, total_attempts)
+            runtime.logger.event(
+                MODULE_ID,
+                "INFO",
+                "artifact_staged",
+                {
+                    "canonical_id": str(target.canonical_id),
+                    "channel": "extended_access",
+                    "byte_size": artifact.byte_size,
+                    "attempts_used": artifact.attempts_used,
+                },
+            )
+            return StagingOutcome(status="staged", artifact=artifact)
+        runtime.logger.event(
+            MODULE_ID,
+            "WARNING",
+            "artifact_staging_failed",
+            {"canonical_id": str(target.canonical_id), "status": attempt.status},
+        )
+        return StagingOutcome(status=attempt.status, failure_reason=attempt.failure_reason)
+
+
+def limits_from_settings(context: RuntimeContext) -> DownloadLimits:
+    settings = context.section("staging", StagingSettings)
+    return DownloadLimits(
+        max_bytes=settings.max_bytes,
+        timeout_seconds=settings.timeout_seconds,
+        max_attempts=settings.max_attempts,
+    )
+
+
+@contextmanager
+def open_staging_guard(
+    context: RuntimeContext,
+    limits: DownloadLimits,
+    policy: DestinationPolicy,
+    extended: ExtendedAccessPort,
+) -> Iterator[StagingGuard]:
+    settings = context.section("staging", StagingSettings)
+    context.paths.locks_dir.mkdir(parents=True, exist_ok=True)
+    lock_path = context.paths.locks_dir / BUILD_LOCK_FILENAME
+    build_lock = FileLock(lock_path, timeout=0)
+    try:
+        build_lock.acquire(timeout=0)
+    except Timeout:
+        context.logger.event(
+            MODULE_ID,
+            "WARNING",
+            "build_lock_busy",
+            {"lock_path": str(lock_path)},
+        )
+        raise BuildFolderBusy from None
+    try:
+        sweep_staging_dir(context.paths.staging_dir, settings.delete_retry_seconds, context)
+        context.logger.event(MODULE_ID, "INFO", "staging_guard_opened", {})
+        download_ctx = DownloadContext(
+            runtime=context,
+            limits=limits,
+            policy=policy,
+            delete_retry_seconds=settings.delete_retry_seconds,
+        )
+        yield ManagedStagingGuard(download_ctx=download_ctx, extended=extended)
+    finally:
+        build_lock.release()
+        context.logger.event(MODULE_ID, "INFO", "staging_guard_closed", {})
+
+
+def open_guard_context(
+    context: RuntimeContext,
+    limits: DownloadLimits,
+    policy: DestinationPolicy,
+    extended: ExtendedAccessPort,
+) -> AbstractContextManager[StagingGuard]:
+    return open_staging_guard(context, limits, policy, extended)
