@@ -1,3 +1,4 @@
+import re
 from collections.abc import Sequence
 
 from m03_llm_gateway.contracts import CompletionRequest
@@ -5,8 +6,7 @@ from m10_acquisition_planner.contracts import UNTRUSTED_CLOSE_TAG, UNTRUSTED_OPE
 from m10_acquisition_planner.merging import MergedSource
 
 SNIPPET_CHAR_LIMIT: int = 1200
-ESCAPED_OPEN_TAG: str = "&lt;untrusted_source_text&gt;"
-ESCAPED_CLOSE_TAG: str = "&lt;/untrusted_source_text&gt;"
+FENCE_TAG: re.Pattern[str] = re.compile(r"<\s*(/?)\s*untrusted_source_text\b[^>]*>", re.IGNORECASE)
 
 SYSTEM_PROMPT: str = (
     "You rate how relevant research sources are to a research topic. "
@@ -20,9 +20,7 @@ SYSTEM_PROMPT: str = (
 
 
 def _neutralize(text: str) -> str:
-    return text.replace(UNTRUSTED_OPEN_TAG, ESCAPED_OPEN_TAG).replace(
-        UNTRUSTED_CLOSE_TAG, ESCAPED_CLOSE_TAG
-    )
+    return FENCE_TAG.sub(lambda match: f"&lt;{match.group(1)}untrusted_source_text&gt;", text)
 
 
 def _candidate_block(number: int, source: MergedSource) -> str:

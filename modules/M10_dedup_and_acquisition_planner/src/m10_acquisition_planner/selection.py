@@ -1,6 +1,7 @@
 import math
 from collections import Counter
 from collections.abc import Sequence
+from decimal import Decimal
 
 from pydantic import BaseModel, Field
 
@@ -70,7 +71,7 @@ def choose_slots(
     reserve_budget: int,
     max_language_share: float,
 ) -> tuple[tuple[RankedSource, SourceRole], ...]:
-    cap = math.ceil(max_language_share * source_budget)
+    cap = math.ceil(Decimal(str(max_language_share)) * source_budget)
     remaining = list(ranked)
     counts: Counter[str] = Counter()
     primaries: list[RankedSource] = []

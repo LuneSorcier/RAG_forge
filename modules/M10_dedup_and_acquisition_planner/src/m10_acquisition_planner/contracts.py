@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from typing import Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from m02_runtime.contracts import CanonicalSourceId, LanguageCode, SourceKind
 from m03_llm_gateway.contracts import LlmGateway
@@ -37,6 +37,13 @@ UNTRUSTED_OPEN_TAG: str = "<untrusted_source_text>"
 UNTRUSTED_CLOSE_TAG: str = "</untrusted_source_text>"
 
 
+def _reject_bool_value(value: object) -> object:
+    if type(value) is bool:
+        message = "must be a number, not true or false"
+        raise ValueError(message)
+    return value
+
+
 class RankingSettings(BaseModel, frozen=True, extra="forbid"):
     shortlist_factor: int = Field(
         default=3, ge=1, description="Shortlist size as a multiple of the source budget"
@@ -68,10 +75,7 @@ class RankingSettings(BaseModel, frozen=True, extra="forbid"):
     )
     @classmethod
     def _reject_bool(cls, value: object) -> object:
-        if type(value) is bool:
-            message = "must be a number, not true or false"
-            raise ValueError(message)
-        return value
+        return _reject_bool_value(value)
 
 
 class DownloadLink(BaseModel, frozen=True, extra="forbid"):
@@ -96,14 +100,27 @@ class PlannedSourceItem(BaseModel, frozen=True, extra="forbid"):
     discovered_by_providers: tuple[str, ...] = Field(description="Providers that found it")
     language: LanguageCode | None = Field(description="Language of the source, if known")
     language_from_record: bool = Field(description="True when the language came from a record")
-    cosine_score: float = Field(description="Embedding relevance between 0 and 1")
-    llm_score: float | None = Field(description="LLM relevance between 0 and 1, or None")
-    semantic_score: float = Field(description="Combined relevance used for ranking")
+    cosine_score: float = Field(
+        ge=0.0, le=1.0, allow_inf_nan=False, description="Embedding relevance between 0 and 1"
+    )
+    llm_score: float | None = Field(
+        ge=0.0, le=1.0, allow_inf_nan=False, description="LLM relevance between 0 and 1, or None"
+    )
+    semantic_score: float = Field(
+        ge=0.0, le=1.0, allow_inf_nan=False, description="Combined relevance used for ranking"
+    )
     relevance_rationale: str = Field(description="Short reason for the relevance score")
+
+    @field_validator(
+        "rank", "publication_year", "cosine_score", "llm_score", "semantic_score", mode="before"
+    )
+    @classmethod
+    def _reject_bool(cls, value: object) -> object:
+        return _reject_bool_value(value)
 
 
 class AcquisitionPlan(BaseModel, frozen=True, extra="forbid"):
-    plan_version: int = Field(description="Version of the plan format")
+    plan_version: int = Field(ge=1, description="Version of the plan format")
     topic_slug: str = Field(description="Topic slug from the brief")
     canonical_title: str = Field(description="Canonical title copied from the brief")
     core_themes: tuple[str, ...] = Field(description="Core themes copied from the brief")
@@ -112,6 +129,25 @@ class AcquisitionPlan(BaseModel, frozen=True, extra="forbid"):
     deduplicated_removed_count: int = Field(ge=0, description="Candidates merged away")
     ranking_mode: RankingMode = Field(description="Whether the LLM took part in ranking")
     items: tuple[PlannedSourceItem, ...] = Field(description="Primary then reserve items")
+
+    @field_validator(
+        "plan_version",
+        "source_budget",
+        "reserve_budget",
+        "deduplicated_removed_count",
+        mode="before",
+    )
+    @classmethod
+    def _reject_bool(cls, value: object) -> object:
+        return _reject_bool_value(value)
+
+    @model_validator(mode="after")
+    def _check_ranking_mode(self) -> "AcquisitionPlan":
+        expect_llm = self.ranking_mode == "embedding_plus_llm"
+        if any((item.llm_score is not None) != expect_llm for item in self.items):
+            message = "llm_score presence must match ranking_mode"
+            raise ValueError(message)
+        return self
 
 
 class AcquisitionPlanRequest(BaseModel, frozen=True, extra="forbid"):
@@ -131,10 +167,17 @@ class PlannerAdapters:
 
 
 class CandidateScore(BaseModel, frozen=True, extra="forbid"):
-    number: int = Field(description="1-based position of the candidate in the batch")
-    score: float = Field(description="Relevance from 0 to 1")
+    number: int = Field(ge=1, description="1-based position of the candidate in the batch")
+    score: float = Field(allow_inf_nan=False, description="Relevance from 0 to 1")
     rationale: str = Field(description="One short sentence explaining the score")
+
+    @field_validator("number", "score", mode="before")
+    @classmethod
+    def _reject_bool(cls, value: object) -> object:
+        return _reject_bool_value(value)
 
 
 class ScoreBatch(BaseModel, frozen=True, extra="forbid"):
-    scores: tuple[CandidateScore, ...] = Field(description="One score per batch candidate")
+    scores: tuple[CandidateScore, ...] = Field(
+        min_length=1, description="One score per batch candidate"
+    )

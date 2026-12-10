@@ -11,7 +11,7 @@ from m06_harvest_core.contracts import (
     ProviderTimeout,
 )
 from m10_acquisition_planner.contracts import MODULE_ID, DownloadLink
-from m10_acquisition_planner.identifiers import is_pdf_link
+from m10_acquisition_planner.identifiers import ordered_links
 from m10_acquisition_planner.merging import MergedSource
 
 
@@ -39,8 +39,9 @@ def _locate_links(
             {"canonical_id": source.canonical_id, "error": type(error).__name__},
         )
         return ()
-    ordered = sorted(dict.fromkeys(urls), key=lambda url: not is_pdf_link(url))
-    return tuple(DownloadLink(url=url, channel="open_access_locator") for url in ordered)
+    return tuple(
+        DownloadLink(url=url, channel="open_access_locator") for url in ordered_links(urls)
+    )
 
 
 def enrich_open_links(
@@ -51,6 +52,7 @@ def enrich_open_links(
 ) -> tuple[MergedSource, ...]:
     enriched: list[MergedSource] = []
     for source in sources:
+        context.cancel.raise_if_cancelled()
         if source.download_links or source.doi is None:
             enriched.append(source)
             continue

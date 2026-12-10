@@ -7,10 +7,10 @@ from m02_runtime.contracts import CanonicalSourceId, LanguageCode, SourceKind
 from m06_harvest_core.contracts import DiscoveredCandidate
 from m10_acquisition_planner.contracts import DownloadLink
 from m10_acquisition_planner.identifiers import (
-    is_pdf_link,
     normalize_arxiv,
     normalize_doi,
     normalize_isbn,
+    ordered_links,
     url_fingerprint,
 )
 
@@ -35,7 +35,24 @@ class MergedSource(BaseModel, frozen=True, extra="forbid"):
     language_from_record: bool = Field(description="Whether the language came from a record")
 
 
+def _fallback_key(candidate: DiscoveredCandidate) -> str:
+    return f"{candidate.provider_name}\0{candidate.title}\0{candidate.landing_url.strip()}"
+
+
+def _has_identifier(candidate: DiscoveredCandidate) -> bool:
+    return any(
+        (
+            normalize_doi(candidate.doi),
+            normalize_isbn(candidate.isbn),
+            normalize_arxiv(candidate.arxiv_id),
+            url_fingerprint(candidate.landing_url),
+        )
+    )
+
+
 def _identity_keys(candidate: DiscoveredCandidate) -> tuple[str, ...]:
+    if not _has_identifier(candidate):
+        return (f"fallback:{_fallback_key(candidate)}",)
     pairs = (
         ("doi", normalize_doi(candidate.doi)),
         ("isbn", normalize_isbn(candidate.isbn)),
@@ -104,20 +121,20 @@ def _choose_language(members: Sequence[DiscoveredCandidate]) -> tuple[LanguageCo
 
 
 def _merged_links(members: Sequence[DiscoveredCandidate]) -> tuple[DownloadLink, ...]:
-    unique_urls = list(
-        dict.fromkeys(url for member in members for url in member.open_download_urls)
-    )
-    ordered = sorted(unique_urls, key=lambda url: not is_pdf_link(url))
-    return tuple(DownloadLink(url=url, channel="open_link") for url in ordered)
+    urls = ordered_links(url for member in members for url in member.open_download_urls)
+    return tuple(DownloadLink(url=url, channel="open_link") for url in urls)
 
 
 def merge_group(members: Sequence[DiscoveredCandidate]) -> MergedSource:
-    lead = min(members, key=lambda member: member.provider_priority_rank)
+    ordered = sorted(members, key=lambda member: member.provider_priority_rank)
+    lead = ordered[0]
     doi = _best_value(members, lambda member: normalize_doi(member.doi))
     isbn = _best_value(members, lambda member: normalize_isbn(member.isbn))
     arxiv = _best_value(members, lambda member: normalize_arxiv(member.arxiv_id))
     fingerprint = _best_value(members, lambda member: url_fingerprint(member.landing_url))
-    language, from_record = _choose_language(members)
+    if fingerprint is None:
+        fingerprint = _fallback_key(lead)
+    language, from_record = _choose_language(ordered)
     return MergedSource(
         canonical_id=_canonical_id(doi, isbn, arxiv, fingerprint),
         priority_rank=lead.provider_priority_rank,
@@ -130,7 +147,7 @@ def merge_group(members: Sequence[DiscoveredCandidate]) -> MergedSource:
         isbn=isbn,
         arxiv_id=arxiv,
         license_label=lead.license_label,
-        download_links=_merged_links(members),
+        download_links=_merged_links(ordered),
         providers=tuple(dict.fromkeys(member.provider_name for member in members)),
         language=language,
         language_from_record=from_record,

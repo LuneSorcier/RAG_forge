@@ -50,7 +50,7 @@ def shortlist_by_cosine(
     return tuple(
         CosineScored(
             source=sources[index],
-            cosine_score=min(1.0, max(0.0, engine.relevance(cosines[index]))),
+            cosine_score=_clamp(engine.relevance(cosines[index])),
         )
         for index in order[:shortlist_size]
     )
@@ -84,6 +84,7 @@ def score_with_llm(
 ) -> tuple[LlmVerdict, ...] | None:
     verdicts: list[LlmVerdict] = []
     for start in range(0, len(shortlist), batch_size):
+        context.cancel.raise_if_cancelled()
         batch = [item.source for item in shortlist[start : start + batch_size]]
         request = build_score_request(topic[0], topic[1], batch)
         try:

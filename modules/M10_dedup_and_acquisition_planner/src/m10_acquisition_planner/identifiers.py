@@ -1,4 +1,5 @@
 import re
+from collections.abc import Iterable
 from urllib.parse import unquote, urlsplit
 
 DOI_PREFIXES: tuple[str, ...] = (
@@ -9,7 +10,7 @@ DOI_PREFIXES: tuple[str, ...] = (
     "doi:",
 )
 ARXIV_PREFIX: str = "arxiv:"
-ARXIV_VERSION: re.Pattern[str] = re.compile(r"v\d+$")
+ARXIV_VERSION: re.Pattern[str] = re.compile(r"v\d+$", re.IGNORECASE)
 ISBN_NOISE: re.Pattern[str] = re.compile(r"[^0-9Xx]")
 ISBN10_LENGTH: int = 10
 ISBN13_LENGTH: int = 13
@@ -22,7 +23,7 @@ def normalize_doi(raw: str | None) -> str | None:
     value = raw.strip().lower()
     for prefix in DOI_PREFIXES:
         if value.startswith(prefix):
-            value = value.removeprefix(prefix)
+            value = value.removeprefix(prefix).strip()
             break
     return value or None
 
@@ -51,13 +52,16 @@ def normalize_arxiv(raw: str | None) -> str | None:
         return None
     value = raw.strip()
     if value.lower().startswith(ARXIV_PREFIX):
-        value = value[len(ARXIV_PREFIX) :]
+        value = value[len(ARXIV_PREFIX) :].strip()
     return ARXIV_VERSION.sub("", value) or None
 
 
 def url_fingerprint(landing_url: str) -> str | None:
-    parts = urlsplit(landing_url.strip())
-    host = (parts.hostname or "").lower()
+    try:
+        parts = urlsplit(landing_url.strip())
+        host = (parts.hostname or "").lower()
+    except ValueError:
+        return None
     if not host:
         return None
     for prefix in HOST_PREFIXES:
@@ -69,5 +73,13 @@ def url_fingerprint(landing_url: str) -> str | None:
 
 
 def is_pdf_link(url: str) -> bool:
-    path = urlsplit(url).path.lower()
+    try:
+        path = urlsplit(url).path.lower()
+    except ValueError:
+        return False
     return path.endswith(".pdf") or "/pdf/" in path
+
+
+def ordered_links(urls: Iterable[str]) -> tuple[str, ...]:
+    unique = dict.fromkeys(stripped for url in urls if (stripped := url.strip()))
+    return tuple(sorted(unique, key=lambda url: not is_pdf_link(url)))
