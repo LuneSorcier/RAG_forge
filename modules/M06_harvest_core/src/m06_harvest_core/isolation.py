@@ -1,5 +1,6 @@
 from typing import Literal
 
+from m02_runtime.contracts import Cancelled
 from m06_harvest_core.contracts import (
     DiscoveredCandidate,
     HarvestProvider,
@@ -55,6 +56,8 @@ def run_provider_isolated(
 ) -> IsolatedOutcome:
     try:
         found = tuple(provider.search(query, http))
+    except Cancelled:
+        raise
     except Exception as error:
         failed = ProviderStatus(
             provider_name=provider.name,

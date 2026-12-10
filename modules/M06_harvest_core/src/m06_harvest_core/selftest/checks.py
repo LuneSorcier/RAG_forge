@@ -161,6 +161,7 @@ def check_replay(lab: SelfTestLab) -> SelfTestCheck:
     )
     providers = [LoopbackProvider(spec)]
     query = harvest_query(("en", "ja"))
+    earlier_hits = len(lab.server.hits("/healthy-a"))
     record_mode = FixtureMode(kind="record", directory=lab.recordings_dir / "healthy-a")
     recorded = run_harvest(lab.context, query, providers, lab.client(record_mode))
     hits_before = len(lab.server.hits())
@@ -170,7 +171,14 @@ def check_replay(lab: SelfTestLab) -> SelfTestCheck:
     stored = "".join(
         path.read_text(encoding="utf-8") for path in lab.recordings_dir.rglob("*.json")
     )
-    same = recorded.candidates == replayed.candidates and len(replayed.candidates) == 4
+    recorded_hits = lab.server.hits("/healthy-a")[earlier_hits:]
+    keyed = [hit.query.get("key") == lab.test_key for hit in recorded_hits]
+    same = (
+        recorded.candidates == replayed.candidates
+        and len(replayed.candidates) == 4
+        and bool(keyed)
+        and all(keyed)
+    )
     expected = "same 4 candidates, 0 new requests, key absent from recordings"
     key_state = "present in" if lab.test_key in stored else "absent from"
     actual = (
@@ -193,7 +201,7 @@ def check_languages(lab: SelfTestLab) -> SelfTestCheck:
     )
     every_langs = [hit.query.get("lang") for hit in lab.server.hits("/every")]
     english_langs = [hit.query.get("lang") for hit in lab.server.hits("/english")]
-    kept = all(
+    kept = len(batch.candidates) == 8 and all(
         item.language is not None and f"({item.language})" in item.title
         for item in batch.candidates
     )

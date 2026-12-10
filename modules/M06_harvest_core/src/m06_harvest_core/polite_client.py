@@ -1,10 +1,12 @@
 import json
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import UTC
 from email.utils import parsedate_to_datetime
 from typing import override
 
-from m02_runtime.api import RunLogger
+from m02_runtime.api import CancelToken, RunLogger
 from m02_runtime.contracts import Clock, JsonValue
 from m06_harvest_core.contracts import (
     FixtureMode,
@@ -37,6 +39,7 @@ class ClientParts:
     clock: Clock
     wire: Wire
     logger: RunLogger
+    cancel: CancelToken | None = None
 
 
 class PoliteClient(PoliteHttpClient):
@@ -107,16 +110,25 @@ class PoliteClient(PoliteHttpClient):
         return decoded
 
     def _exchange(self, request: OutgoingRequest) -> RecordedResponse:
+        for value in request.secret_params.values():
+            if value:
+                self._parts.logger.redact_value(value)
         mode = self._parts.mode.kind
+        if mode == "live":
+            return self._checked(request, self._send_with_retries(request))
+        store = self._require_store()
         if mode == "replay":
-            response = self._require_store().read(request)
+            response = store.read(request)
             self._log("fixture_replayed", request, response.status)
-        else:
-            response = self._send_with_retries(request)
-            if mode == "record":
-                self._require_store().write(request, response)
-                self._log("fixture_recorded", request, response.status)
-        return self._checked(request, response)
+            return self._checked(request, response)
+        checked = self._checked(request, self._send_with_retries(request))
+        store.write(request, checked)
+        self._log("fixture_recorded", request, checked.status)
+        return checked
+
+    def _raise_if_cancelled(self) -> None:
+        if self._parts.cancel is not None:
+            self._parts.cancel.raise_if_cancelled()
 
     def _require_store(self) -> FixtureStore:
         if self._store is None:
@@ -146,13 +158,16 @@ class PoliteClient(PoliteHttpClient):
                 "http_retry_wait",
                 {"host": request.host, "status": response.status, "wait_seconds": wait_seconds},
             )
+            self._raise_if_cancelled()
             self._parts.clock.sleep(wait_seconds)
             retries_done += 1
             response = self._send_spaced(request)
         return response
 
     def _send_spaced(self, request: OutgoingRequest) -> RecordedResponse:
+        self._raise_if_cancelled()
         self._wait_for_host(request.host)
+        self._raise_if_cancelled()
         response = self._parts.wire.send(request)
         self._log("http_request", request, response.status)
         return response
@@ -177,6 +192,8 @@ class PoliteClient(PoliteHttpClient):
             seconds = float(raw_value)
         except ValueError:
             seconds = self._seconds_until_date(raw_value)
+        if not math.isfinite(seconds):
+            return 0.0
         return min(max(seconds, 0.0), cap)
 
     def _seconds_until_date(self, raw_value: str) -> float:
@@ -184,6 +201,8 @@ class PoliteClient(PoliteHttpClient):
             moment = parsedate_to_datetime(raw_value)
         except (TypeError, ValueError):
             return 0.0
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=UTC)
         return (moment - self._parts.clock.now_utc()).total_seconds()
 
     def _log(self, event: str, request: OutgoingRequest, status: int) -> None:

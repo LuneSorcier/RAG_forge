@@ -113,6 +113,7 @@ class SelfTestLab:
             clock=clock or SystemClock(),
             wire=self.wire,
             logger=self.context.logger,
+            cancel=self.context.cancel,
         )
         return PoliteClient(parts)
 

@@ -26,7 +26,12 @@ def build_http_client(context: RuntimeContext, mode: FixtureMode) -> PoliteHttpC
     settings = context.section(HARVEST_SECTION, HarvestSettings)
     wire = HttpxWire(settings.request_timeout_seconds, build_user_agent(settings.contact_email))
     parts = ClientParts(
-        settings=settings, mode=mode, clock=context.clock, wire=wire, logger=context.logger
+        settings=settings,
+        mode=mode,
+        clock=context.clock,
+        wire=wire,
+        logger=context.logger,
+        cancel=context.cancel,
     )
     context.logger.event(MODULE_ID, "INFO", "http_client_built", {"fixture_mode": mode.kind})
     return PoliteClient(parts)
@@ -60,6 +65,7 @@ def run_harvest(
     providers: Sequence[HarvestProvider],
     http: PoliteHttpClient,
 ) -> HarvestBatch:
+    context.cancel.raise_if_cancelled()
     context.logger.event(
         MODULE_ID,
         "INFO",
@@ -69,6 +75,7 @@ def run_harvest(
     statuses: list[ProviderStatus] = []
     candidates: list[DiscoveredCandidate] = []
     for provider in providers:
+        context.cancel.raise_if_cancelled()
         status, found = run_provider_isolated(provider, _query_for(provider, query), http)
         _log_status(context, status)
         statuses.append(status)

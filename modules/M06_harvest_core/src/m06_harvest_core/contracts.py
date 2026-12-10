@@ -3,7 +3,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Literal, Protocol
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from m02_runtime.contracts import JsonValue, LanguageCode, SourceKind
 
@@ -17,8 +17,6 @@ __all__ = (
     "HarvestProvider",
     "HarvestQuery",
     "HarvestSettings",
-    "JsonValue",
-    "LanguageCode",
     "LanguageQueries",
     "OpenAccessLocator",
     "PoliteHttpClient",
@@ -28,8 +26,18 @@ __all__ = (
     "ProviderResponseInvalid",
     "ProviderStatus",
     "ProviderTimeout",
-    "SourceKind",
 )
+
+
+CONTROL_LIMIT: int = 32
+DELETE_CODE: int = 127
+
+
+def reject_bool(value: object) -> object:
+    if type(value) is bool:
+        message = "must be a number, not true or false"
+        raise ValueError(message)
+    return value
 
 
 class FixtureMode(BaseModel, frozen=True, extra="forbid"):
@@ -67,12 +75,14 @@ class HarvestSettings(BaseModel, frozen=True, extra="forbid"):
     )
     request_timeout_seconds: float = Field(
         default=10.0,
-        ge=0.0,
+        gt=0.0,
+        allow_inf_nan=False,
         description="Read timeout for one HTTP request in seconds",
     )
     per_host_min_interval_seconds: float = Field(
         default=1.0,
         ge=0.0,
+        allow_inf_nan=False,
         description="Minimum seconds between two requests to the same host",
     )
     max_retries: int = Field(
@@ -83,6 +93,7 @@ class HarvestSettings(BaseModel, frozen=True, extra="forbid"):
     retry_after_cap_seconds: float = Field(
         default=60.0,
         ge=0.0,
+        allow_inf_nan=False,
         description="Maximum seconds waited for a Retry-After header",
     )
     max_candidates_per_provider_language: int = Field(
@@ -90,6 +101,28 @@ class HarvestSettings(BaseModel, frozen=True, extra="forbid"):
         ge=1,
         description="Maximum candidates per provider per language",
     )
+
+    @field_validator(
+        "request_timeout_seconds",
+        "per_host_min_interval_seconds",
+        "max_retries",
+        "retry_after_cap_seconds",
+        "max_candidates_per_provider_language",
+        mode="before",
+    )
+    @classmethod
+    def _reject_bool(cls, value: object) -> object:
+        return reject_bool(value)
+
+    @field_validator("contact_email")
+    @classmethod
+    def _reject_control_characters(cls, value: str) -> str:
+        if any(
+            ord(character) < CONTROL_LIMIT or ord(character) == DELETE_CODE for character in value
+        ):
+            message = "must not contain control characters"
+            raise ValueError(message)
+        return value
 
 
 class PoliteHttpClient(Protocol):
@@ -160,12 +193,18 @@ class ProviderStatus(BaseModel, frozen=True, extra="forbid"):
         description="Outcome of running the provider"
     )
     candidate_count: int = Field(
+        ge=0,
         description="Number of candidates returned by the provider",
     )
     message: str | None = Field(
         default=None,
         description="Human-readable outcome message",
     )
+
+    @field_validator("candidate_count", mode="before")
+    @classmethod
+    def _reject_bool(cls, value: object) -> object:
+        return reject_bool(value)
 
 
 class HarvestBatch(BaseModel, frozen=True, extra="forbid"):

@@ -14,6 +14,30 @@ def fixture_key(request: OutgoingRequest) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
+def _string_headers(raw_headers: object) -> dict[str, str] | None:
+    if not isinstance(raw_headers, dict):
+        return None
+    headers: dict[str, str] = {}
+    for name, value in raw_headers.items():
+        if not isinstance(name, str) or not isinstance(value, str):
+            return None
+        headers[name] = value
+    return headers
+
+
+def parsed_recording(data: object) -> RecordedResponse | None:
+    if not isinstance(data, dict):
+        return None
+    status = data.get("status")
+    body = data.get("body")
+    headers = _string_headers(data.get("headers"))
+    if isinstance(status, bool) or not isinstance(status, int):
+        return None
+    if headers is None or not isinstance(body, str):
+        return None
+    return RecordedResponse(status=status, headers=headers, body=body)
+
+
 class FixtureStore:
     def __init__(self, directory: Path) -> None:
         self._directory = directory
@@ -26,13 +50,15 @@ class FixtureStore:
         if not path.is_file():
             message = f"No recorded answer for {request.method} {request.url}"
             raise ProviderResponseInvalid(message)
+        message = f"Damaged recording {path.name} for {request.method} {request.url}"
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-            headers = {str(name): str(value) for name, value in dict(data["headers"]).items()}
-            return RecordedResponse(status=int(data["status"]), headers=headers, body=data["body"])
-        except (ValueError, KeyError, TypeError) as error:
-            message = f"Damaged recording {path.name} for {request.method} {request.url}"
+        except (OSError, UnicodeDecodeError, ValueError) as error:
             raise ProviderResponseInvalid(message) from error
+        response = parsed_recording(data)
+        if response is None:
+            raise ProviderResponseInvalid(message)
+        return response
 
     def write(self, request: OutgoingRequest, response: RecordedResponse) -> Path:
         path = self.path_for(request)

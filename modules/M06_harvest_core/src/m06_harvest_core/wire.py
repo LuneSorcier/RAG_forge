@@ -2,12 +2,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Literal, Protocol, override
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import httpx
 
 from m02_runtime.contracts import JsonValue
-from m06_harvest_core.contracts import ProviderTimeout
+from m06_harvest_core.contracts import ProviderResponseInvalid, ProviderTimeout
 
 type HttpMethod = Literal["GET", "POST"]
 
@@ -24,7 +24,10 @@ class OutgoingRequest:
 
     @property
     def host(self) -> str:
-        return (urlsplit(self.url).hostname or "").lower()
+        try:
+            return (urlsplit(self.url).hostname or "").lower()
+        except ValueError:
+            return ""
 
     def fixture_payload(self) -> Mapping[str, JsonValue]:
         if self.json_body is not None:
@@ -39,6 +42,15 @@ class RecordedResponse:
     status: int
     headers: Mapping[str, str]
     body: str
+
+
+def wire_url(request: OutgoingRequest) -> str:
+    extra = [*request.params.items(), *request.secret_params.items()]
+    if not extra:
+        return request.url
+    parts = urlsplit(request.url)
+    pairs = [*parse_qsl(parts.query, keep_blank_values=True), *extra]
+    return urlunsplit(parts._replace(query=urlencode(pairs)))
 
 
 class Wire(Protocol):
@@ -57,19 +69,21 @@ class HttpxWire(Wire):
 
     @override
     def send(self, request: OutgoingRequest) -> RecordedResponse:
-        wire_params = {**request.params, **request.secret_params}
         try:
+            url = wire_url(request)
             response = self._client.request(
                 request.method,
-                request.url,
-                params=wire_params or None,
+                url,
                 headers=dict(request.headers),
                 json=request.json_body,
                 data=request.form,
             )
-        except httpx.TimeoutException as error:
+        except httpx.TimeoutException:
             message = f"No answer from {request.url} within {self._timeout_seconds:g} seconds"
-            raise ProviderTimeout(message) from error
+            raise ProviderTimeout(message) from None
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError):
+            message = f"The request to {request.url} failed before an answer arrived"
+            raise ProviderResponseInvalid(message) from None
         return RecordedResponse(
             status=response.status_code,
             headers=dict(response.headers),
