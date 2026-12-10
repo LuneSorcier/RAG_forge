@@ -9,6 +9,7 @@ members = [
     "m03-llm-gateway",
     "m04-embeddings",
     "m05-query-planner",
+    "m06-harvest-core",
 ]
 constraints = [
     { name = "anyascii", specifier = "==0.3.3" },
@@ -516,6 +517,23 @@ dependencies = [
 requires-dist = [
     { name = "m02-runtime", editable = "modules/M02_runtime_config_and_observability" },
     { name = "m03-llm-gateway", editable = "modules/M03_llm_gateway" },
+    { name = "pydantic" },
+]
+
+[[package]]
+name = "m06-harvest-core"
+version = "0.1.0"
+source = { editable = "modules/M06_harvest_core" }
+dependencies = [
+    { name = "httpx" },
+    { name = "m02-runtime" },
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "httpx" },
+    { name = "m02-runtime", editable = "modules/M02_runtime_config_and_observability" },
     { name = "pydantic" },
 ]
 

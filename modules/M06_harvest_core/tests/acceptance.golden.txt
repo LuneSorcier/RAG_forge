@@ -1,0 +1,10 @@
+[PASS] Results from 2 healthy providers are kept when the third answers "429 Too Many Requests"
+[PASS] The busy provider was retried 3 times, waiting as long as the server asked
+[PASS] A provider that hangs is stopped after 2 seconds (test setting) and marked as timed out
+[PASS] A provider with no key is skipped as not configured, and the search continues
+[PASS] A provider that sends a damaged answer is marked as an error, and the others are kept
+[PASS] A replayed recording gives the same results as the live test server
+[PASS] Searches in English, Japanese and Arabic reach a provider that covers every language as 3 requests and an English-only provider as 1, and each result keeps its language
+[PASS] No request left this computer
+[PASS] All automated tests of this module passed
+[PASS] The run log has entries from this module and does not contain the test key
