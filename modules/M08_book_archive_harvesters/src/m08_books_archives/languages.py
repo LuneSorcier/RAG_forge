@@ -1,3 +1,4 @@
+import re
 from types import MappingProxyType
 
 from m02_runtime.contracts import LanguageCode
@@ -83,13 +84,19 @@ TERMINOLOGY_READ_ALIASES: MappingProxyType[str, LanguageCode] = MappingProxyType
 )
 
 
-def _record_language_lookup() -> dict[str, LanguageCode]:
+def _build_record_language_lookup() -> dict[str, LanguageCode]:
     lookup: dict[str, LanguageCode] = dict(TERMINOLOGY_READ_ALIASES)
     for code, marc in MARC21_LANGUAGE_CODES.items():
         lookup[code] = code
         lookup[marc] = code
         lookup[ENGLISH_LANGUAGE_NAMES[code].lower()] = code
     return lookup
+
+
+RECORD_LANGUAGE_LOOKUP: MappingProxyType[str, LanguageCode] = MappingProxyType(
+    _build_record_language_lookup()
+)
+BCP47_SEPARATOR_PATTERN: re.Pattern[str] = re.compile(r"[-_]")
 
 
 def marc_code(language: LanguageCode) -> str:
@@ -106,7 +113,11 @@ def internet_archive_language_clause(language: LanguageCode) -> str:
 
 def record_language(raw_value: str) -> LanguageCode | None:
     token = raw_value.strip().lower().rsplit("/", 1)[-1].strip()
-    return _record_language_lookup().get(token)
+    direct = RECORD_LANGUAGE_LOOKUP.get(token)
+    if direct is not None:
+        return direct
+    primary = BCP47_SEPARATOR_PATTERN.split(token, maxsplit=1)[0]
+    return RECORD_LANGUAGE_LOOKUP.get(primary) if primary != token else None
 
 
 def resolve_record_languages(

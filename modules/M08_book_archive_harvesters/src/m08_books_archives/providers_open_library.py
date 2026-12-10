@@ -34,7 +34,7 @@ OPEN_LIBRARY_FIELDS: str = (
 def open_library_request(
     term: str, language: LanguageCode, limit: int
 ) -> tuple[str, dict[str, str]]:
-    query_text = f"{term.strip()} {open_library_language_clause(language)}"
+    query_text = f"({term.strip()}) {open_library_language_clause(language)}"
     params = {"q": query_text, "fields": OPEN_LIBRARY_FIELDS, "limit": str(limit)}
     return (OPEN_LIBRARY_SEARCH_URL, params)
 
@@ -57,6 +57,11 @@ def _open_library_snippet(document: dict[str, JsonValue]) -> str:
     return clean_plain_text(sentences[0]) if sentences else ""
 
 
+def _clean_authors(raw_names: tuple[str, ...]) -> tuple[str, ...]:
+    cleaned = (clean_plain_text(name) for name in raw_names)
+    return tuple(name for name in cleaned if name)
+
+
 def parse_open_library_document(
     raw_document: JsonValue, query_language: LanguageCode
 ) -> DiscoveredCandidate | None:
@@ -70,13 +75,12 @@ def parse_open_library_document(
     language, from_record = resolve_record_languages(
         string_list(document.get("language")), query_language
     )
-    access = string_value(document.get("ebook_access"))
     return DiscoveredCandidate(
         provider_name=OPEN_LIBRARY_PROVIDER_NAME,
         provider_priority_rank=OPEN_LIBRARY_PRIORITY_RANK,
         source_kind="book",
         title=title,
-        authors=tuple(clean_plain_text(item) for item in string_list(document.get("author_name"))),
+        authors=_clean_authors(string_list(document.get("author_name"))),
         publication_year=extract_year(document.get("first_publish_year")),
         doi=None,
         isbn=preferred_isbn(string_list(document.get("isbn"))),
@@ -84,7 +88,7 @@ def parse_open_library_document(
         landing_url=landing_url,
         open_download_urls=(),
         abstract_or_snippet=_open_library_snippet(document),
-        license_label="public domain" if access == "public" else None,
+        license_label=None,
         language=language,
         language_from_record=from_record,
     )

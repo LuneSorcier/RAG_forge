@@ -4,9 +4,15 @@ from pathlib import Path
 from m02_runtime.api import RuntimeContext, open_runtime
 from m02_runtime.contracts import RuntimeOpenRequest
 from m06_harvest_core.api import build_http_client, run_harvest
-from m06_harvest_core.contracts import FixtureMode, HarvestProvider, HarvestQuery
+from m06_harvest_core.contracts import (
+    FixtureMode,
+    HarvestProvider,
+    HarvestQuery,
+    PoliteHttpClient,
+)
 from m08_books_archives.factory import build_book_archive_providers
 from m08_books_archives.fixtures_spec import (
+    archive_fixture_query,
     english_fixture_query,
     resolve_fixtures_dir,
     russian_fixture_query,
@@ -15,10 +21,8 @@ from m08_books_archives.providers_open_library import MODULE_ID, OPEN_LIBRARY_PR
 
 
 def _record_query(
-    context: RuntimeContext, provider: HarvestProvider, query: HarvestQuery, fixtures_root: Path
+    context: RuntimeContext, provider: HarvestProvider, query: HarvestQuery, http: PoliteHttpClient
 ) -> bool:
-    mode = FixtureMode(kind="record", directory=fixtures_root / provider.name)
-    http = build_http_client(context, mode)
     status = run_harvest(context, query, (provider,), http).provider_statuses[0]
     label = f"{provider.name}[{query.language_queries[0].language}]"
     sys.stdout.write(f"{label}: {status.status} ({status.candidate_count} candidates)\n")
@@ -26,10 +30,13 @@ def _record_query(
 
 
 def _record_provider(context: RuntimeContext, provider: HarvestProvider, root: Path) -> bool:
-    outcome = _record_query(context, provider, english_fixture_query(), root)
-    if provider.name == OPEN_LIBRARY_PROVIDER_NAME:
-        outcome = _record_query(context, provider, russian_fixture_query(), root) and outcome
-    return outcome
+    mode = FixtureMode(kind="record", directory=root / provider.name)
+    http = build_http_client(context, mode)
+    if provider.name != OPEN_LIBRARY_PROVIDER_NAME:
+        return _record_query(context, provider, archive_fixture_query(), http)
+    english_ok = _record_query(context, provider, english_fixture_query(), http)
+    russian_ok = _record_query(context, provider, russian_fixture_query(), http)
+    return english_ok and russian_ok
 
 
 def record_book_archive_fixtures(app_root: Path, fixtures_dir: Path | None = None) -> int:

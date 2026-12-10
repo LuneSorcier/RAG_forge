@@ -44,6 +44,10 @@ def test_record_language_reading() -> None:
     assert record_language("English") == "en"
     assert record_language("zho") == "zh"
     assert record_language("swe") is None
+    assert record_language("en-US") == "en"
+    assert record_language("zh-Hans") == "zh"
+    assert record_language("pt_BR") == "pt"
+    assert record_language("xx-YY") is None
     assert resolve_record_languages(("eng", "rus"), "ru") == ("ru", True)
     assert resolve_record_languages(("fre",), "en") == ("fr", True)
     assert resolve_record_languages(("klingon",), "en") == (None, True)

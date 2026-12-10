@@ -32,6 +32,10 @@ def english_fixture_query() -> HarvestQuery:
     return _book_query(ENGLISH_FIXTURE_TOPIC, "en", ENGLISH_FIXTURE_TERM, OPEN_LIBRARY_RESULT_COUNT)
 
 
+def archive_fixture_query() -> HarvestQuery:
+    return _book_query(ENGLISH_FIXTURE_TOPIC, "en", ENGLISH_FIXTURE_TERM, ARCHIVE_RESULT_COUNT)
+
+
 def russian_fixture_query() -> HarvestQuery:
     return _book_query(RUSSIAN_FIXTURE_TOPIC, "ru", RUSSIAN_FIXTURE_TERM, OPEN_LIBRARY_RESULT_COUNT)
 

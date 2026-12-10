@@ -11,6 +11,7 @@ YEAR_PATTERN: re.Pattern[str] = re.compile(r"\b(1[5-9]\d{2}|20\d{2}|2100)\b")
 ISBN_STRIP_PATTERN: re.Pattern[str] = re.compile(r"[\s-]")
 ISBN13_PATTERN: re.Pattern[str] = re.compile(r"^97[89]\d{10}$")
 ISBN10_PATTERN: re.Pattern[str] = re.compile(r"^\d{9}[\dX]$")
+ISBN13_LENGTH: int = 13
 MIN_VALID_YEAR: int = 1500
 MAX_VALID_YEAR: int = 2100
 
@@ -44,7 +45,7 @@ def normalize_isbn(raw_isbn: str) -> str | None:
 
 def preferred_isbn(raw_values: Sequence[str]) -> str | None:
     valid = [item for item in (normalize_isbn(raw) for raw in raw_values) if item is not None]
-    thirteen = [item for item in valid if len(item) == len("9780000000000")]
+    thirteen = [item for item in valid if len(item) == ISBN13_LENGTH]
     if thirteen:
         return thirteen[0]
     return valid[0] if valid else None
@@ -73,6 +74,20 @@ def string_value(value: JsonValue) -> str | None:
 
 def mapping_value(value: JsonValue) -> dict[str, JsonValue] | None:
     return value if isinstance(value, dict) else None
+
+
+def first_string(value: JsonValue) -> str | None:
+    values = string_list(value)
+    return values[0] if values else None
+
+
+def first_year(value: JsonValue) -> int | None:
+    candidates = value if isinstance(value, list) else [value]
+    for entry in candidates:
+        year = extract_year(entry)
+        if year is not None:
+            return year
+    return None
 
 
 def string_list(value: JsonValue) -> tuple[str, ...]:

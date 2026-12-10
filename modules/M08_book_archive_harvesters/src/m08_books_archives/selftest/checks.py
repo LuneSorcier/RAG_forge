@@ -12,6 +12,7 @@ from m06_harvest_core.contracts import (
     FixtureMode,
     HarvestBatch,
     HarvestProvider,
+    HarvestQuery,
     ProviderHttpError,
     ProviderNotConfigured,
     ProviderRateLimited,
@@ -26,6 +27,7 @@ from m08_books_archives.fixtures_spec import (
     OPEN_LIBRARY_DAMAGED_FIXTURE_DIR,
     OPEN_LIBRARY_FIXTURE_DIR,
     OPEN_LIBRARY_RESULT_COUNT,
+    archive_fixture_query,
     english_fixture_query,
     russian_fixture_query,
 )
@@ -102,10 +104,12 @@ def _merged_dir(lab: SelfTestLab, label: str, sources: tuple[str, ...]) -> Path:
     return target
 
 
-def _replay_batch(lab: SelfTestLab, directory: Path, names: tuple[str, ...]) -> HarvestBatch:
+def _replay_batch(
+    lab: SelfTestLab, directory: Path, names: tuple[str, ...], query: HarvestQuery
+) -> HarvestBatch:
     providers = tuple(_find_provider(lab, name) for name in names)
     http = build_http_client(lab.context, FixtureMode(kind="replay", directory=directory))
-    return run_harvest(lab.context, english_fixture_query(), providers, http)
+    return run_harvest(lab.context, query, providers, http)
 
 
 def _has_basics(candidate: DiscoveredCandidate, provider_name: str) -> bool:
@@ -139,7 +143,7 @@ def _statuses(batch: HarvestBatch) -> dict[str, tuple[str, int]]:
 
 def check_open_library(lab: SelfTestLab) -> SelfTestCheck:
     directory = lab.fixtures_dir / OPEN_LIBRARY_FIXTURE_DIR
-    batch = _replay_batch(lab, directory, (OPEN_LIBRARY_PROVIDER_NAME,))
+    batch = _replay_batch(lab, directory, (OPEN_LIBRARY_PROVIDER_NAME,), english_fixture_query())
     valid = sum(1 for item in batch.candidates if _is_open_library_valid(item))
     status = batch.provider_statuses[0].status
     passed = status == "ok" and len(batch.candidates) == valid == OPEN_LIBRARY_RESULT_COUNT
@@ -153,7 +157,7 @@ def check_open_library(lab: SelfTestLab) -> SelfTestCheck:
 
 def check_archive(lab: SelfTestLab) -> SelfTestCheck:
     directory = lab.fixtures_dir / ARCHIVE_FIXTURE_DIR
-    batch = _replay_batch(lab, directory, (ARCHIVE_PROVIDER_NAME,))
+    batch = _replay_batch(lab, directory, (ARCHIVE_PROVIDER_NAME,), archive_fixture_query())
     valid = sum(1 for item in batch.candidates if _is_archive_valid(item))
     status = batch.provider_statuses[0].status
     passed = status == "ok" and len(batch.candidates) == valid == ARCHIVE_RESULT_COUNT
@@ -169,10 +173,10 @@ def check_archive_outage(lab: SelfTestLab) -> SelfTestCheck:
     sources = (OPEN_LIBRARY_FIXTURE_DIR, ARCHIVE_OUTAGE_FIXTURE_DIR)
     directory = _merged_dir(lab, "outage", sources)
     names = (OPEN_LIBRARY_PROVIDER_NAME, ARCHIVE_PROVIDER_NAME)
-    statuses = _statuses(_replay_batch(lab, directory, names))
+    statuses = _statuses(_replay_batch(lab, directory, names, english_fixture_query()))
     library = statuses.get(OPEN_LIBRARY_PROVIDER_NAME)
     archive = statuses.get(ARCHIVE_PROVIDER_NAME)
-    passed = library == ("ok", OPEN_LIBRARY_RESULT_COUNT) and archive is not None
+    passed = library == ("ok", OPEN_LIBRARY_RESULT_COUNT)
     passed = passed and archive is not None and archive[0] == "error"
     return SelfTestCheck(
         sentence=OUTAGE_SENTENCE,
@@ -186,7 +190,7 @@ def check_damaged_open_library(lab: SelfTestLab) -> SelfTestCheck:
     sources = (OPEN_LIBRARY_DAMAGED_FIXTURE_DIR, ARCHIVE_FIXTURE_DIR)
     directory = _merged_dir(lab, "damaged", sources)
     names = (OPEN_LIBRARY_PROVIDER_NAME, ARCHIVE_PROVIDER_NAME)
-    statuses = _statuses(_replay_batch(lab, directory, names))
+    statuses = _statuses(_replay_batch(lab, directory, names, archive_fixture_query()))
     library = statuses.get(OPEN_LIBRARY_PROVIDER_NAME)
     archive = statuses.get(ARCHIVE_PROVIDER_NAME)
     passed = library is not None and library[0] == "error"
