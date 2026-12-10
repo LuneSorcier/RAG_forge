@@ -1,0 +1,7 @@
+{
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": "{\"items\": [{\"question_id\": 45001, \"title\": \"Preventing prompt injection from untrusted retrieved documents\", \"link\": \"https://ai.stackexchange.com/questions/45001/hybrid-rag\", \"owner\": {\"display_name\": \"ai_ivan\"}, \"creation_date\": 1713000000, \"body\": \"<p>Fence retrieved text clearly and treat it strictly as data.</p>\", \"content_license\": \"CC BY-SA 4.0\", \"tags\": [\"rag\", \"search\"]}, {\"question_id\": 45002, \"title\": \"Cross-lingual semantic retrieval with small CPU embedding models\", \"link\": \"https://ai.stackexchange.com/questions/45002/hybrid-rag\", \"owner\": {\"display_name\": \"ai_judy\"}, \"creation_date\": 1717000000, \"body\": \"<p>Multilingual E5 enables cross-language matching without translation.</p>\", \"content_license\": \"CC BY-SA 4.0\", \"tags\": [\"rag\", \"search\"]}], \"has_more\": false, \"quota_max\": 10000, \"quota_remaining\": 9850}"
+}

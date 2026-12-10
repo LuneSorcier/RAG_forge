@@ -1,0 +1,7 @@
+{
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": "{\"items\": [{\"question_id\": 590001, \"title\": \"Como combinar FTS5 e busca vetorial em SQLite para RAG offline?\", \"link\": \"https://pt.stackoverflow.com/questions/590001/hybrid-rag\", \"owner\": {\"display_name\": \"dev_bruno\"}, \"creation_date\": 1714500000, \"body\": \"<p>Combine pontuacoes BM25 e cosseno usando Reciprocal Rank Fusion.</p>\", \"content_license\": \"CC BY-SA 4.0\", \"tags\": [\"rag\", \"search\"]}, {\"question_id\": 590002, \"title\": \"Normalizacao de acentos em busca textual com unicode61 no SQLite\", \"link\": \"https://pt.stackoverflow.com/questions/590002/hybrid-rag\", \"owner\": {\"display_name\": \"dev_clara\"}, \"creation_date\": 1716500000, \"body\": \"<p>Use remove_diacritics 2 no tokenizer unicode61.</p>\", \"content_license\": \"CC BY-SA 4.0\", \"tags\": [\"rag\", \"search\"]}, {\"question_id\": 590003, \"title\": \"Divisao de documentos em blocos preservando cabecalhos Markdown\", \"link\": \"https://pt.stackoverflow.com/questions/590003/hybrid-rag\", \"owner\": {\"display_name\": \"dev_diego\"}, \"creation_date\": 1718500000, \"body\": \"<p>Nunca divida um bloco no meio de um titulo de secao.</p>\", \"content_license\": \"CC BY-SA 4.0\", \"tags\": [\"rag\", \"search\"]}], \"has_more\": false, \"quota_max\": 10000, \"quota_remaining\": 9850}"
+}

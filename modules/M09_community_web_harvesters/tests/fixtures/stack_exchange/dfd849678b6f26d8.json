@@ -1,0 +1,7 @@
+{
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": "{\"items\": [{\"question_id\": 640101, \"title\": \"Statistical properties of BM25 saturation parameter k1\", \"link\": \"https://stats.stackexchange.com/questions/640101/hybrid-rag\", \"owner\": {\"display_name\": \"stat_grace\"}, \"creation_date\": 1710000000, \"body\": \"<p>Higher k1 gives repeated query terms more weight.</p>\", \"content_license\": \"CC BY-SA 4.0\", \"tags\": [\"rag\", \"search\"]}, {\"question_id\": 640102, \"title\": \"Rank aggregation methods compared to Borda count and RRF\", \"link\": \"https://stats.stackexchange.com/questions/640102/hybrid-rag\", \"owner\": {\"display_name\": \"stat_heidi\"}, \"creation_date\": 1716000000, \"body\": \"<p>Reciprocal rank dampens outlier rankings smoothly.</p>\", \"content_license\": \"CC BY-SA 4.0\", \"tags\": [\"rag\", \"search\"]}], \"has_more\": false, \"quota_max\": 10000, \"quota_remaining\": 9850}"
+}

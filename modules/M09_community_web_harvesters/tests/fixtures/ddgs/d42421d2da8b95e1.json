@@ -1,0 +1,54 @@
+{
+  "results": [
+    {
+      "href": "https://web-knowledge.example.org/rag-article-1",
+      "title": "Hybrid Retrieval Pattern 1",
+      "body": "Practical notes on combining lexical and dense retrieval (part 1)."
+    },
+    {
+      "href": "https://web-knowledge.example.org/rag-article-2",
+      "title": "Hybrid Retrieval Pattern 2",
+      "body": "Practical notes on combining lexical and dense retrieval (part 2)."
+    },
+    {
+      "href": "https://web-knowledge.example.org/rag-article-3",
+      "title": "Hybrid Retrieval Pattern 3",
+      "body": "Practical notes on combining lexical and dense retrieval (part 3)."
+    },
+    {
+      "href": "https://web-knowledge.example.org/rag-article-4",
+      "title": "Hybrid Retrieval Pattern 4",
+      "body": "Practical notes on combining lexical and dense retrieval (part 4)."
+    },
+    {
+      "href": "https://web-knowledge.example.org/rag-article-5",
+      "title": "Hybrid Retrieval Pattern 5",
+      "body": "Practical notes on combining lexical and dense retrieval (part 5)."
+    },
+    {
+      "href": "https://web-knowledge.example.org/rag-article-6",
+      "title": "Hybrid Retrieval Pattern 6",
+      "body": "Practical notes on combining lexical and dense retrieval (part 6)."
+    },
+    {
+      "href": "https://web-knowledge.example.org/rag-article-7",
+      "title": "Hybrid Retrieval Pattern 7",
+      "body": "Practical notes on combining lexical and dense retrieval (part 7)."
+    },
+    {
+      "href": "https://web-knowledge.example.org/rag-article-8",
+      "title": "Hybrid Retrieval Pattern 8",
+      "body": "Practical notes on combining lexical and dense retrieval (part 8)."
+    },
+    {
+      "href": "https://web-knowledge.example.org/rag-article-9",
+      "title": "Hybrid Retrieval Pattern 9",
+      "body": "Practical notes on combining lexical and dense retrieval (part 9)."
+    },
+    {
+      "href": "https://web-knowledge.example.org/rag-article-10",
+      "title": "Hybrid Retrieval Pattern 10",
+      "body": "Practical notes on combining lexical and dense retrieval (part 10)."
+    }
+  ]
+}

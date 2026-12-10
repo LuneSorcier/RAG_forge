@@ -1,0 +1,7 @@
+{
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": "{\"results\": [{\"url\": \"https://arxiv.org/pdf/2401.10001.pdf\", \"title\": \"Hybrid Retrieval for Portable Knowledge Packs (PDF)\", \"content\": \"Full paper detailing FTS5 and dense vector fusion.\"}, {\"url\": \"https://aclanthology.org/2024.acl-long.42.pdf\", \"title\": \"Multilingual RAG Evaluation Benchmark (PDF)\", \"content\": \"Evaluation across 33 languages.\"}]}"
+}

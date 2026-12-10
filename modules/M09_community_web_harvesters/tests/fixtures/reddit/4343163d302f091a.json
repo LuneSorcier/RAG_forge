@@ -1,0 +1,7 @@
+{
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": "{\"access_token\": \"recorded-oauth-bearer-sample\", \"token_type\": \"bearer\", \"expires_in\": 86400}"
+}

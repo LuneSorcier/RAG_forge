@@ -1,0 +1,7 @@
+{
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": "{\"results\": [{\"url\": \"https://docs.example.org/hybrid-rag-guide\", \"title\": \"Hybrid RAG Implementation Guide\", \"content\": \"Step-by-step guide to hybrid retrieval.\"}, {\"url\": \"https://engineering.example.org/bm25-rrf\", \"title\": \"Tuning BM25 with RRF\", \"content\": \"Practical engineering tradeoffs.\"}]}"
+}

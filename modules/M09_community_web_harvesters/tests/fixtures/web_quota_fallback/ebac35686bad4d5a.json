@@ -1,0 +1,7 @@
+{
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": "{\"results\": [{\"url\": \"https://exa-results.example.org/hybrid-1\", \"title\": \"Exa Hybrid Search Overview\", \"text\": \"Dense and BM25 hybrid retrieval architecture.\"}, {\"url\": \"https://exa-results.example.org/hybrid-2\", \"title\": \"RRF Fusion for RAG\", \"text\": \"Combining ranked lists with k=60.\"}, {\"url\": \"https://exa-results.example.org/hybrid-3\", \"title\": \"Portable SQLite Vector Indexes\", \"text\": \"Single-file offline retrieval indexes.\"}]}"
+}

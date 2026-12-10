@@ -1,0 +1,12 @@
+[PASS] Stack Exchange: 10 of 10 recorded answers read correctly
+[PASS] A Portuguese search also asks Stack Overflow in Portuguese (pt.stackoverflow)
+[PASS] Reddit with test credentials: 5 of 5 recorded threads read correctly
+[PASS] Reddit without credentials is skipped as not configured
+[PASS] Wikipedia: 5 of 5 recorded Japanese results come from the Japanese edition, each with a page link and the CC BY-SA licence
+[PASS] With the default settings and no key set, Web Search uses the free ddgs search: 10 of 10 recorded results read as web pages
+[PASS] When the first search service says its free quota is used up, the next one answers the same search, and the first is not asked again
+[PASS] The document search ("filetype:pdf") goes only to services that understand it, and a PDF result keeps its file link
+[PASS] With every search service removed from the settings, Web Search is skipped as not configured
+[PASS] The test search keys appear in no recording and no log line
+[PASS] All automated tests of this module passed
+[PASS] The run log has entries from this module and does not contain the test key

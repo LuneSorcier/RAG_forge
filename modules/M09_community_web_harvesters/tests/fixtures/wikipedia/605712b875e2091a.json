@@ -1,0 +1,7 @@
+{
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": "{\"query\": {\"search\": [{\"ns\": 0, \"title\": \"情報検索\", \"snippet\": \"<span class=\\\"searchmatch\\\">情報検索</span>は文書集合から関連情報を探す技術である。\", \"timestamp\": \"2025-10-12T08:30:00Z\"}, {\"ns\": 0, \"title\": \"転置インデックス\", \"snippet\": \"全文検索で用いられるデータ構造であり<span class=\\\"searchmatch\\\">情報検索</span>を高速化する。\", \"timestamp\": \"2025-09-01T14:20:00Z\"}, {\"ns\": 0, \"title\": \"Okapi BM25\", \"snippet\": \"<span class=\\\"searchmatch\\\">情報検索</span>における確率的なランキング関数の一つ。\", \"timestamp\": \"2025-08-19T11:00:00Z\"}, {\"ns\": 0, \"title\": \"ベクトル空間モデル\", \"snippet\": \"文書とクエリを多次元ベクトルとして表現する<span class=\\\"searchmatch\\\">情報検索</span>モデル。\", \"timestamp\": \"2025-07-04T06:15:00Z\"}, {\"ns\": 0, \"title\": \"検索拡張生成/RAG\", \"snippet\": \"外部知識ベースからの<span class=\\\"searchmatch\\\">情報検索</span>と大規模言語モデルを組み合わせる手法。\", \"timestamp\": \"2025-11-20T09:45:00Z\"}]}}"
+}

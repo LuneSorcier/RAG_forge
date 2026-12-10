@@ -1,0 +1,7 @@
+{
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": "{\"items\": [{\"question_id\": 124001, \"title\": \"Why does Reciprocal Rank Fusion outperform score normalization?\", \"link\": \"https://datascience.stackexchange.com/questions/124001/hybrid-rag\", \"owner\": {\"display_name\": \"ds_dan\"}, \"creation_date\": 1711000000, \"body\": \"<p>RRF avoids calibrating BM25 and cosine similarity scales.</p>\", \"content_license\": \"CC BY-SA 4.0\", \"tags\": [\"rag\", \"search\"]}, {\"question_id\": 124002, \"title\": \"Evaluating dense vs lexical retrieval recall on multilingual corpora\", \"link\": \"https://datascience.stackexchange.com/questions/124002/hybrid-rag\", \"owner\": {\"display_name\": \"ds_eva\"}, \"creation_date\": 1714000000, \"body\": \"<p>Hybrid retrieval improves recall for technical acronyms and identifiers.</p>\", \"content_license\": \"CC BY-SA 4.0\", \"tags\": [\"rag\", \"search\"]}, {\"question_id\": 124003, \"title\": \"Selecting cosine floors for multilingual-e5 embeddings\", \"link\": \"https://datascience.stackexchange.com/questions/124003/hybrid-rag\", \"owner\": {\"display_name\": \"ds_frank\"}, \"creation_date\": 1719000000, \"body\": \"<p>E5 models compress unrelated pairs into high cosine ranges.</p>\", \"content_license\": \"CC BY-SA 4.0\", \"tags\": [\"rag\", \"search\"]}], \"has_more\": false, \"quota_max\": 10000, \"quota_remaining\": 9850}"
+}

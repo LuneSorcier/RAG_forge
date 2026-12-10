@@ -1,0 +1,7 @@
+{
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": "{\"results\": [{\"url\": \"https://exa-results.example.org/bm25-1\", \"title\": \"BM25 and Vector Databases Compared\", \"text\": \"Lexical precision paired with semantic recall.\"}, {\"url\": \"https://exa-results.example.org/bm25-2\", \"title\": \"Multilingual Hybrid Retrieval\", \"text\": \"Cross-lingual vector search without translation.\"}]}"
+}
