@@ -1,0 +1,12 @@
+[PASS] OpenAlex: 10 of 10 recorded results read correctly
+[PASS] Crossref: 10 of 10 recorded results read correctly
+[PASS] Semantic Scholar: 10 of 10 recorded results read correctly
+[PASS] PubMed: 10 of 10 recorded results read correctly
+[PASS] arXiv: 10 of 10 recorded results read correctly
+[PASS] CORE (with a test key): 10 of 10 recorded results read correctly
+[PASS] DOAJ: 10 of 10 recorded results read correctly
+[PASS] The open-access lookup (Unpaywall) found 1 open PDF link for a recorded PLOS ONE article
+[PASS] CORE without a key is skipped as not configured; the other 6 sources still return results
+[PASS] An OpenAlex search in Japanese asks only for Japanese-language works, and its results are labelled Japanese
+[PASS] All automated tests of this module passed
+[PASS] The run log has entries from this module and does not contain the test key

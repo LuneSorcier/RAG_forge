@@ -1,0 +1,7 @@
+{
+  "status": 200,
+  "headers": {
+    "content-type": "application/json"
+  },
+  "body": "{\"doi\": \"10.1371/journal.pone.0000308\", \"doi_url\": \"https://doi.org/10.1371/journal.pone.0000308\", \"title\": \"The Path to Open Access Publishing in PLOS ONE\", \"genre\": \"journal-article\", \"is_oa\": true, \"oa_status\": \"gold\", \"journal_name\": \"PLOS ONE\", \"publisher\": \"Public Library of Science (PLOS)\", \"best_oa_location\": {\"url\": \"https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0000308\", \"url_for_landing_page\": \"https://doi.org/10.1371/journal.pone.0000308\", \"url_for_pdf\": \"https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0000308&type=printable\", \"host_type\": \"publisher\", \"version\": \"publishedVersion\", \"license\": \"cc-by\", \"is_best\": true}, \"oa_locations\": [{\"url\": \"https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0000308\", \"url_for_landing_page\": \"https://doi.org/10.1371/journal.pone.0000308\", \"url_for_pdf\": \"https://journals.plos.org/plosone/article/file?id=10.1371/journal.pone.0000308&type=printable\", \"host_type\": \"publisher\", \"version\": \"publishedVersion\", \"license\": \"cc-by\", \"is_best\": true}]}"
+}

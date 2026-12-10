@@ -1,0 +1,19 @@
+[project]
+name = "m07-scholarly"
+version = "0.1.0"
+requires-python = "==3.12.*"
+dependencies = ["m02-runtime", "m06-harvest-core", "pydantic"]
+
+[project.scripts]
+rag-forge-m07 = "m07_scholarly.api:main"
+
+[tool.uv.sources]
+m02-runtime = { workspace = true }
+m06-harvest-core = { workspace = true }
+
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/m07_scholarly"]

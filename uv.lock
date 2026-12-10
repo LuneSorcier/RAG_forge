@@ -10,6 +10,7 @@ members = [
     "m04-embeddings",
     "m05-query-planner",
     "m06-harvest-core",
+    "m07-scholarly",
 ]
 constraints = [
     { name = "anyascii", specifier = "==0.3.3" },
@@ -534,6 +535,23 @@ dependencies = [
 requires-dist = [
     { name = "httpx" },
     { name = "m02-runtime", editable = "modules/M02_runtime_config_and_observability" },
+    { name = "pydantic" },
+]
+
+[[package]]
+name = "m07-scholarly"
+version = "0.1.0"
+source = { editable = "modules/M07_scholarly_harvesters" }
+dependencies = [
+    { name = "m02-runtime" },
+    { name = "m06-harvest-core" },
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "m02-runtime", editable = "modules/M02_runtime_config_and_observability" },
+    { name = "m06-harvest-core", editable = "modules/M06_harvest_core" },
     { name = "pydantic" },
 ]
 
