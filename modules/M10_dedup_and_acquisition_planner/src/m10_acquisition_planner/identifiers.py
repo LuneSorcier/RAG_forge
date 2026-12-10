@@ -1,0 +1,73 @@
+import re
+from urllib.parse import unquote, urlsplit
+
+DOI_PREFIXES: tuple[str, ...] = (
+    "https://doi.org/",
+    "http://doi.org/",
+    "https://dx.doi.org/",
+    "http://dx.doi.org/",
+    "doi:",
+)
+ARXIV_PREFIX: str = "arxiv:"
+ARXIV_VERSION: re.Pattern[str] = re.compile(r"v\d+$")
+ISBN_NOISE: re.Pattern[str] = re.compile(r"[^0-9Xx]")
+ISBN10_LENGTH: int = 10
+ISBN13_LENGTH: int = 13
+HOST_PREFIXES: tuple[str, ...] = ("www.", "m.")
+
+
+def normalize_doi(raw: str | None) -> str | None:
+    if raw is None:
+        return None
+    value = raw.strip().lower()
+    for prefix in DOI_PREFIXES:
+        if value.startswith(prefix):
+            value = value.removeprefix(prefix)
+            break
+    return value or None
+
+
+def _isbn13_check_digit(first_twelve: str) -> str:
+    total = sum(
+        int(digit) * (1 if index % 2 == 0 else 3) for index, digit in enumerate(first_twelve)
+    )
+    return str((10 - total % 10) % 10)
+
+
+def normalize_isbn(raw: str | None) -> str | None:
+    if raw is None:
+        return None
+    cleaned = ISBN_NOISE.sub("", raw).upper()
+    if len(cleaned) == ISBN13_LENGTH and cleaned.isdigit():
+        return cleaned
+    if len(cleaned) == ISBN10_LENGTH and cleaned[:9].isdigit():
+        first_twelve = "978" + cleaned[:9]
+        return first_twelve + _isbn13_check_digit(first_twelve)
+    return None
+
+
+def normalize_arxiv(raw: str | None) -> str | None:
+    if raw is None:
+        return None
+    value = raw.strip()
+    if value.lower().startswith(ARXIV_PREFIX):
+        value = value[len(ARXIV_PREFIX) :]
+    return ARXIV_VERSION.sub("", value) or None
+
+
+def url_fingerprint(landing_url: str) -> str | None:
+    parts = urlsplit(landing_url.strip())
+    host = (parts.hostname or "").lower()
+    if not host:
+        return None
+    for prefix in HOST_PREFIXES:
+        if host.startswith(prefix):
+            host = host.removeprefix(prefix)
+            break
+    path = unquote(parts.path).rstrip("/")
+    return host + path
+
+
+def is_pdf_link(url: str) -> bool:
+    path = urlsplit(url).path.lower()
+    return path.endswith(".pdf") or "/pdf/" in path

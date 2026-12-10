@@ -1,0 +1,29 @@
+[project]
+name = "m10-acquisition-planner"
+version = "0.1.0"
+requires-python = "==3.12.*"
+dependencies = [
+    "m02-runtime",
+    "m03-llm-gateway",
+    "m04-embeddings",
+    "m05-query-planner",
+    "m06-harvest-core",
+    "pydantic",
+]
+
+[project.scripts]
+rag-forge-m10 = "m10_acquisition_planner.api:main"
+
+[tool.uv.sources]
+m02-runtime = { workspace = true }
+m03-llm-gateway = { workspace = true }
+m04-embeddings = { workspace = true }
+m05-query-planner = { workspace = true }
+m06-harvest-core = { workspace = true }
+
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/m10_acquisition_planner"]

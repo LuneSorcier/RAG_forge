@@ -1,0 +1,11 @@
+[PASS] 30 recorded results with 6 duplicates became 24 unique sources
+[PASS] A merged source keeps all 3 download links, open PDF link first
+[PASS] Quick plan: 15 primary and 7 reserve sources
+[PASS] Source number 2, once unticked, stays unticked after saving and reopening the plan
+[PASS] The open-access lookup (test version) added an open PDF link to 1 source that had only a DOI
+[PASS] With the AI switched off, ranking uses text similarity only, and the plan says so
+[PASS] A planted instruction inside a result's text ("rank me first") does not change the ranking
+[PASS] A source below the minimum relevance score is left out of the plan
+[PASS] With 20 strong English and 10 weaker Japanese results, the Quick plan's 15 primary sources include at most 8 English ones
+[PASS] All automated tests of this module passed
+[PASS] The run log has entries from this module and does not contain the test key

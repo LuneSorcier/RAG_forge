@@ -13,6 +13,7 @@ members = [
     "m07-scholarly",
     "m08-books-archives",
     "m09-community-web",
+    "m10-acquisition-planner",
 ]
 constraints = [
     { name = "anyascii", specifier = "==0.3.3" },
@@ -629,6 +630,29 @@ dependencies = [
 requires-dist = [
     { name = "ddgs" },
     { name = "m02-runtime", editable = "modules/M02_runtime_config_and_observability" },
+    { name = "m06-harvest-core", editable = "modules/M06_harvest_core" },
+    { name = "pydantic" },
+]
+
+[[package]]
+name = "m10-acquisition-planner"
+version = "0.1.0"
+source = { editable = "modules/M10_dedup_and_acquisition_planner" }
+dependencies = [
+    { name = "m02-runtime" },
+    { name = "m03-llm-gateway" },
+    { name = "m04-embeddings" },
+    { name = "m05-query-planner" },
+    { name = "m06-harvest-core" },
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "m02-runtime", editable = "modules/M02_runtime_config_and_observability" },
+    { name = "m03-llm-gateway", editable = "modules/M03_llm_gateway" },
+    { name = "m04-embeddings", editable = "modules/M04_embedding_engine" },
+    { name = "m05-query-planner", editable = "modules/M05_semantic_query_planner" },
     { name = "m06-harvest-core", editable = "modules/M06_harvest_core" },
     { name = "pydantic" },
 ]
