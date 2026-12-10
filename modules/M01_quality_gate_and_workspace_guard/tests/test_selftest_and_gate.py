@@ -7,13 +7,16 @@ from m01_quality_gate.api import check_gate, compute_module_tree_hash, dispatch_
 from m01_quality_gate.contracts import GateRequest
 
 
-def _fixture_clean_repo() -> Path:
-    return Path(__file__).resolve().parent / "fixtures" / "clean_repo"
+def _copy_clean_repo(dest: Path) -> None:
+    ignored = shutil.ignore_patterns(".mypy_cache", ".pytest_cache", ".ruff_cache", "__pycache__")
+    shutil.copytree(
+        Path(__file__).resolve().parent / "fixtures" / "clean_repo", dest, ignore=ignored
+    )
 
 
 def test_check_gate_passes_on_isolated_clean_repo(tmp_path: Path) -> None:
     copy_root = tmp_path / "clean_copy"
-    shutil.copytree(_fixture_clean_repo(), copy_root)
+    _copy_clean_repo(copy_root)
     report = check_gate(GateRequest(repo_root=copy_root, module_ids=()))
     assert report.passed is True
     assert report.violations == ()
@@ -22,7 +25,7 @@ def test_check_gate_passes_on_isolated_clean_repo(tmp_path: Path) -> None:
 
 def test_check_gate_single_module_target_detects_comment(tmp_path: Path) -> None:
     copy_root = tmp_path / "targeted_repo"
-    shutil.copytree(_fixture_clean_repo(), copy_root)
+    _copy_clean_repo(copy_root)
     target = copy_root / "modules" / "M01_sample_alpha" / "src" / "m01_sample_alpha" / "api.py"
     target.write_text("# forbidden\n" + target.read_text(encoding="utf-8"), encoding="utf-8")
     report = check_gate(GateRequest(repo_root=copy_root, module_ids=("M01",)))
@@ -44,8 +47,8 @@ def test_dispatch_launch_with_no_verb_prints_available_verbs(
 def test_compute_module_tree_hash_matches_normalized_line_endings(tmp_path: Path) -> None:
     copy_a = tmp_path / "lf_repo"
     copy_b = tmp_path / "crlf_repo"
-    shutil.copytree(_fixture_clean_repo(), copy_a)
-    shutil.copytree(_fixture_clean_repo(), copy_b)
+    _copy_clean_repo(copy_a)
+    _copy_clean_repo(copy_b)
     target_b = copy_b / "modules" / "M01_sample_alpha" / "src" / "m01_sample_alpha" / "api.py"
     raw = target_b.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
     target_b.write_bytes(raw)

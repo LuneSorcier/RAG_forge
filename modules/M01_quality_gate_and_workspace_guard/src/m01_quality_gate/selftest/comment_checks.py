@@ -4,12 +4,19 @@ from pathlib import Path
 from m01_quality_gate.comment_rules import scan_file_comments
 from m01_quality_gate.contracts import AcceptanceCheck
 
+FIXTURE_IGNORE_PATTERNS: tuple[str, ...] = (
+    ".mypy_cache",
+    ".pytest_cache",
+    ".ruff_cache",
+    "__pycache__",
+)
+
 
 def clone_clean_repo(fixture_root: Path, tmp_root: Path, case_name: str) -> Path:
     dest = tmp_root / case_name
     if dest.exists():
         shutil.rmtree(dest)
-    shutil.copytree(fixture_root, dest)
+    shutil.copytree(fixture_root, dest, ignore=shutil.ignore_patterns(*FIXTURE_IGNORE_PATTERNS))
     return dest
 
 

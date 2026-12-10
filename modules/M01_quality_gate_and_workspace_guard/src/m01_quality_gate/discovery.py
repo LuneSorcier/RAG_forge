@@ -54,17 +54,27 @@ def _is_skipped_relative(rel_posix: str, parts: tuple[str, ...], spec: GitIgnore
     return spec.match_file(rel_posix)
 
 
+def _is_skipped_dir(rel_dir: Path, dir_name: str, spec: GitIgnoreSpec) -> bool:
+    if dir_name in ALWAYS_SKIPPED_DIRS:
+        return True
+    rel_posix = (rel_dir / dir_name).as_posix() if rel_dir != Path() else dir_name
+    return spec.match_file(f"{rel_posix}/")
+
+
 def iter_tracked_files(repo_root: Path) -> tuple[Path, ...]:
     spec = load_gitignore_spec(repo_root)
     collected: list[Path] = []
-    for path in sorted(repo_root.rglob("*")):
-        if not path.is_file():
-            continue
-        rel_path = path.relative_to(repo_root)
-        if _is_skipped_relative(rel_path.as_posix(), rel_path.parts, spec):
-            continue
-        collected.append(path)
-    return tuple(collected)
+    for dir_path, dir_names, file_names in repo_root.walk():
+        rel_dir = dir_path.relative_to(repo_root)
+        dir_names[:] = sorted(
+            name for name in dir_names if not _is_skipped_dir(rel_dir, name, spec)
+        )
+        for file_name in sorted(file_names):
+            file_path = dir_path / file_name
+            rel_path = file_path.relative_to(repo_root)
+            if not _is_skipped_relative(rel_path.as_posix(), rel_path.parts, spec):
+                collected.append(file_path)
+    return tuple(sorted(collected))
 
 
 def module_number_from_name(folder_name: str) -> int | None:

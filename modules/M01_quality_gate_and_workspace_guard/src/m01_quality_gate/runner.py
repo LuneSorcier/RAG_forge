@@ -69,14 +69,13 @@ def _build_uv_env(repo_root: Path) -> dict[str, str]:
 def _build_python_env(repo_root: Path, module_dir: Path | None) -> dict[str, str]:
     env = dict(os.environ)
     env["PYTHONUTF8"] = "1"
-    src_paths = [
-        str(mod_dir / "src")
-        for mod_dir in list_module_dirs(repo_root)
-        if (mod_dir / "src").is_dir()
+    mod_dirs = list_module_dirs(repo_root)
+    src_paths = [str(mod_dir / "src") for mod_dir in mod_dirs if (mod_dir / "src").is_dir()]
+    typings_dirs = [module_dir] if module_dir is not None else list(mod_dirs)
+    typings_paths = [
+        str(mod_dir / "typings") for mod_dir in typings_dirs if (mod_dir / "typings").is_dir()
     ]
-    mypy_paths = list(src_paths)
-    if module_dir is not None and (module_dir / "typings").is_dir():
-        mypy_paths.insert(0, str(module_dir / "typings"))
+    mypy_paths = typings_paths + src_paths
     if src_paths:
         existing_py = env.get("PYTHONPATH", "")
         env["PYTHONPATH"] = os.pathsep.join(src_paths + ([existing_py] if existing_py else []))
@@ -103,39 +102,29 @@ def _target_paths(repo_root: Path, target_dirs: tuple[Path, ...]) -> list[str]:
     return [str(mod_dir.relative_to(repo_root)) for mod_dir in dirs if mod_dir.is_dir()]
 
 
-def run_ruff_check(repo_root: Path, target_dirs: tuple[Path, ...]) -> list[GateViolation]:
+def _run_ruff(
+    repo_root: Path,
+    target_dirs: tuple[Path, ...],
+    extra_args: tuple[str, ...],
+    rule_id: GateRuleId,
+) -> list[GateViolation]:
     paths = _target_paths(repo_root, target_dirs)
     if not paths or not (repo_root / "pyproject.toml").is_file():
         return []
-    cmd = [
-        _tool_executable("ruff"),
-        "check",
-        "--config",
-        str(repo_root / "pyproject.toml"),
-        *paths,
-    ]
+    cfg = str(repo_root / "pyproject.toml")
+    cmd = [_tool_executable("ruff"), *extra_args, "--config", cfg, *paths]
     proc = subprocess.run(cmd, cwd=repo_root, capture_output=True, text=True, check=False)
     if proc.returncode == 0:
         return []
-    return [_tool_violation("RUFF_ERROR", paths[0], proc.stdout or proc.stderr)]
+    return [_tool_violation(rule_id, paths[0], proc.stdout or proc.stderr)]
+
+
+def run_ruff_check(repo_root: Path, target_dirs: tuple[Path, ...]) -> list[GateViolation]:
+    return _run_ruff(repo_root, target_dirs, ("check",), "RUFF_ERROR")
 
 
 def run_ruff_format_check(repo_root: Path, target_dirs: tuple[Path, ...]) -> list[GateViolation]:
-    paths = _target_paths(repo_root, target_dirs)
-    if not paths or not (repo_root / "pyproject.toml").is_file():
-        return []
-    cmd = [
-        _tool_executable("ruff"),
-        "format",
-        "--check",
-        "--config",
-        str(repo_root / "pyproject.toml"),
-        *paths,
-    ]
-    proc = subprocess.run(cmd, cwd=repo_root, capture_output=True, text=True, check=False)
-    if proc.returncode == 0:
-        return []
-    return [_tool_violation("FORMAT_ERROR", paths[0], proc.stdout or proc.stderr)]
+    return _run_ruff(repo_root, target_dirs, ("format", "--check"), "FORMAT_ERROR")
 
 
 def _collect_module_mypy_targets(module_dir: Path, pkg_dir: Path) -> list[str]:
@@ -155,59 +144,64 @@ def run_mypy_check(repo_root: Path, target_dirs: tuple[Path, ...]) -> list[GateV
     if not (repo_root / "pyproject.toml").is_file():
         return []
     dirs = target_dirs if target_dirs else list_module_dirs(repo_root)
-    violations: list[GateViolation] = []
+    targets: list[str] = []
+    first_rel = ""
     for mod_dir in dirs:
         pkg_dir = find_module_package_dir(mod_dir)
         if pkg_dir is None:
             continue
-        targets = _collect_module_mypy_targets(mod_dir, pkg_dir)
-        cmd = [
-            _tool_executable("mypy"),
-            "--config-file",
-            str(repo_root / "pyproject.toml"),
-            *targets,
-        ]
-        env = _build_python_env(repo_root, mod_dir)
-        proc = subprocess.run(
-            cmd, cwd=repo_root, env=env, capture_output=True, text=True, check=False
-        )
-        if proc.returncode != 0:
-            rel_dir = mod_dir.relative_to(repo_root).as_posix()
-            violations.append(_tool_violation("MYPY_ERROR", rel_dir, proc.stdout or proc.stderr))
-    return violations
+        if not first_rel:
+            first_rel = mod_dir.relative_to(repo_root).as_posix()
+        targets.extend(_collect_module_mypy_targets(mod_dir, pkg_dir))
+    if not targets:
+        return []
+    cmd = [_tool_executable("mypy"), "--config-file", str(repo_root / "pyproject.toml"), *targets]
+    env = _build_python_env(repo_root, dirs[0] if len(dirs) == 1 else None)
+    proc = subprocess.run(cmd, cwd=repo_root, env=env, capture_output=True, text=True, check=False)
+    if proc.returncode == 0:
+        return []
+    return [_tool_violation("MYPY_ERROR", first_rel, proc.stdout or proc.stderr)]
+
+
+def _run_pytest_dirs(
+    repo_root: Path,
+    test_dirs: list[Path],
+    single_module_dir: Path | None,
+) -> tuple[bool, str]:
+    cfg = str(repo_root / "pyproject.toml")
+    cmd = [_tool_executable("pytest"), "-c", cfg, "--rootdir", str(repo_root)]
+    for tests_dir in test_dirs:
+        if (tests_dir / "fixtures").is_dir():
+            cmd.extend(["--ignore", str(tests_dir / "fixtures")])
+    cmd.extend([*(str(item) for item in test_dirs), "-q"])
+    env = _build_python_env(repo_root, single_module_dir)
+    proc = subprocess.run(cmd, cwd=repo_root, env=env, capture_output=True, text=True, check=False)
+    return (proc.returncode == 0, proc.stdout or proc.stderr)
 
 
 def run_pytest_for_module(repo_root: Path, module_dir: Path) -> tuple[bool, str]:
     tests_dir = module_dir / "tests"
     if not tests_dir.is_dir() or not list(tests_dir.glob("test_*.py")):
         return (True, "no tests")
-    cmd = [
-        _tool_executable("pytest"),
-        "-c",
-        str(repo_root / "pyproject.toml"),
-        "--rootdir",
-        str(repo_root),
-    ]
-    fixtures_dir = tests_dir / "fixtures"
-    if fixtures_dir.is_dir():
-        cmd.extend(["--ignore", str(fixtures_dir)])
-    cmd.extend([str(tests_dir), "-q"])
-    env = _build_python_env(repo_root, module_dir)
-    proc = subprocess.run(cmd, cwd=repo_root, env=env, capture_output=True, text=True, check=False)
-    return (proc.returncode == 0, proc.stdout or proc.stderr)
+    return _run_pytest_dirs(repo_root, [tests_dir], module_dir)
 
 
 def run_pytest_check(repo_root: Path, target_dirs: tuple[Path, ...]) -> list[GateViolation]:
     if not (repo_root / "pyproject.toml").is_file():
         return []
     dirs = target_dirs if target_dirs else list_module_dirs(repo_root)
-    violations: list[GateViolation] = []
-    for mod_dir in dirs:
-        passed, output = run_pytest_for_module(repo_root, mod_dir)
-        if not passed:
-            rel_dir = mod_dir.relative_to(repo_root).as_posix()
-            violations.append(_tool_violation("TEST_FAILURE", rel_dir, output))
-    return violations
+    test_dirs = [
+        mod_dir / "tests"
+        for mod_dir in dirs
+        if (mod_dir / "tests").is_dir() and list((mod_dir / "tests").glob("test_*.py"))
+    ]
+    if not test_dirs:
+        return []
+    passed, output = _run_pytest_dirs(repo_root, test_dirs, dirs[0] if len(dirs) == 1 else None)
+    if passed:
+        return []
+    first_rel = test_dirs[0].parent.relative_to(repo_root).as_posix()
+    return [_tool_violation("TEST_FAILURE", first_rel, output)]
 
 
 def run_lock_check(repo_root: Path) -> list[GateViolation]:
