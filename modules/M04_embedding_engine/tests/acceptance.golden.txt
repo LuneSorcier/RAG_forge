@@ -1,0 +1,9 @@
+[PASS] The model is stored in the app's .runtime\models folder
+[PASS] Each sentence becomes 384 numbers
+[PASS] "O gato dorme no sofá" is closer to "The cat sleeps on the couch" than to "Quarterly tax invoice"
+[PASS] "búsqueda híbrida" is closer to "hybrid search" than to "chocolate cake"
+[PASS] "ハイブリッド検索" (Japanese), "гибридный поиск" (Russian) and "हाइब्रिड खोज" (Hindi) are each closer to "hybrid search" than to "chocolate cake"
+[PASS] Works with internet access blocked (offline mode)
+[PASS] A model name that does not exist is refused with "embedding model not available"
+[PASS] All automated tests of this module passed
+[PASS] The run log has entries from this module and does not contain the test key
