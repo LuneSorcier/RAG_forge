@@ -1,0 +1,16 @@
+[PASS] This computer's database engine supports keyword search and meaning-based search
+[PASS] 3 sample sources saved: 3 Markdown files and 27 text pieces; the manifest lists 3 saved and 1 rejected
+[PASS] Searching "hybrid search" returns "Sample Source B" first, with its page number
+[PASS] Searching "busca híbrida" with accents and "busca hibrida" without accents gives the same first result
+[PASS] A search containing quotes, dashes and colons is answered, not refused
+[PASS] After moving the pack to another folder, the same search gives the same first result
+[PASS] A crash while saving a 4th source left nothing half-saved, and the exported files match the database
+[PASS] After the pack is finished, its database is the single file index.sqlite, with no leftover temporary files beside it
+[PASS] A pack built with a different embedding model falls back to keyword search instead of giving wrong results
+[PASS] A second program can search while a save is running
+[PASS] Every corpus file starts with its title, authors, licence and link
+[PASS] A test cookie value and the test key appear nowhere in the manifest
+[PASS] Searching "混合检索" finds the Chinese test text, "ハイブリッド" the Japanese one and "खोज" the Hindi one
+[PASS] Searching Arabic "بحث" with and without short-vowel marks gives the same first result
+[PASS] All automated tests of this module passed
+[PASS] The run log has entries from this module and does not contain the test key
