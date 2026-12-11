@@ -218,3 +218,16 @@ def test_corrupt_pack_is_unavailable_and_skipped(context: RuntimeContext) -> Non
         with pytest.raises(PackStoreUnavailable):
             open_pack_reader(context, slug, fake_factory)
     assert [item.topic_slug for item in list_packs(context)] == ["demo-good"]
+
+
+def test_corrupt_pack_writer_is_unavailable_and_releases_file(context: RuntimeContext) -> None:
+    folder = context.paths.knowledge_bases_dir / "demo-corrupt-w"
+    folder.mkdir(parents=True)
+    (folder / "index.sqlite").write_bytes(b"not a database" * 100)
+    with (
+        pytest.raises(PackStoreUnavailable),
+        open_pack_writer(context, _request("demo-corrupt-w"), FakeEmbeddingEngine()),
+    ):
+        pass
+    delete_pack(context, "demo-corrupt-w")
+    assert not pack_exists(context, "demo-corrupt-w")

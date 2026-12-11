@@ -21,28 +21,41 @@ def _configure(connection: sqlite3.Connection) -> sqlite3.Connection:
 def _load_vector_extension(connection: sqlite3.Connection) -> str | None:
     try:
         connection.enable_load_extension(True)
-        sqlite_vec.load(connection)
-        connection.enable_load_extension(False)
+        try:
+            sqlite_vec.load(connection)
+        finally:
+            connection.enable_load_extension(False)
     except (AttributeError, sqlite3.Error, OSError) as error:
         return f"{type(error).__name__}: {error}"
     return None
 
 
+def _require_vector_extension(connection: sqlite3.Connection) -> None:
+    if _load_vector_extension(connection) is not None:
+        raise PackStoreUnavailable(VECTOR_UNAVAILABLE_MESSAGE)
+
+
 def open_write_connection(database_file: Path) -> sqlite3.Connection:
     connection = sqlite3.connect(database_file, isolation_level=None, check_same_thread=False)
-    _configure(connection)
-    if _load_vector_extension(connection) is not None:
+    try:
+        _configure(connection)
+        _require_vector_extension(connection)
+        connection.execute("PRAGMA journal_mode = DELETE")
+    except BaseException:
         connection.close()
-        raise PackStoreUnavailable(VECTOR_UNAVAILABLE_MESSAGE)
-    connection.execute("PRAGMA journal_mode = DELETE")
+        raise
     return connection
 
 
 def open_read_connection(database_file: Path) -> tuple[sqlite3.Connection, bool]:
     uri = f"{database_file.resolve().as_uri()}?mode=ro"
     connection = sqlite3.connect(uri, uri=True, isolation_level=None, check_same_thread=False)
-    _configure(connection)
-    vector_loaded = _load_vector_extension(connection) is None
+    try:
+        _configure(connection)
+        vector_loaded = _load_vector_extension(connection) is None
+    except BaseException:
+        connection.close()
+        raise
     return connection, vector_loaded
 
 

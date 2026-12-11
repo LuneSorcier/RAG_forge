@@ -231,6 +231,29 @@ def _discard_new_pack(pack_dir: Path, database_file: Path) -> None:
         pack_dir.rmdir()
 
 
+def _open_writer_connection(
+    context: RuntimeContext,
+    request: PackOpenRequest,
+    engine: EmbeddingEngine,
+    database_file: Path,
+    *,
+    existed: bool,
+) -> sqlite3.Connection:
+    connection: sqlite3.Connection | None = None
+    try:
+        connection = open_write_connection(database_file)
+        _prepare(connection, context, request, engine)
+    except (PackStoreUnavailable, sqlite3.Error) as error:
+        if connection is not None:
+            connection.close()
+        if not existed:
+            _discard_new_pack(database_file.parent, database_file)
+        if isinstance(error, sqlite3.Error):
+            raise corrupt_pack(request.topic_slug) from error
+        raise
+    return connection
+
+
 @contextmanager
 def writer_session(
     context: RuntimeContext, request: PackOpenRequest, engine: EmbeddingEngine
@@ -239,21 +262,7 @@ def writer_session(
     database_file = pack_dir / DATABASE_FILE
     existed = database_file.is_file()
     pack_dir.mkdir(parents=True, exist_ok=True)
-    try:
-        connection = open_write_connection(database_file)
-    except PackStoreUnavailable:
-        if not existed:
-            _discard_new_pack(pack_dir, database_file)
-        raise
-    try:
-        _prepare(connection, context, request, engine)
-    except (PackStoreUnavailable, sqlite3.Error) as error:
-        connection.close()
-        if not existed:
-            _discard_new_pack(pack_dir, database_file)
-        if isinstance(error, sqlite3.Error):
-            raise corrupt_pack(request.topic_slug) from error
-        raise
+    connection = _open_writer_connection(context, request, engine, database_file, existed=existed)
     context.logger.event(
         MODULE_ID,
         "INFO",
