@@ -64,6 +64,27 @@ def test_ocr_model_status_and_download_verified_spec(tmp_path: Path) -> None:
                     target_path=tmp_path / "bad.onnx",
                 ),
             )
+        assert not (tmp_path / "bad.part").exists()
+
+
+def test_download_verified_spec_cleans_part_on_http_error(tmp_path: Path) -> None:
+    def _error_handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, content=b"err")
+
+    with (
+        httpx.Client(transport=httpx.MockTransport(_error_handler)) as client,
+        pytest.raises(httpx.HTTPStatusError),
+    ):
+        download_verified_spec(
+            client,
+            OcrDownloadSpec(
+                url="https://example.org/failed.onnx",
+                sha256="0" * 64,
+                target_path=tmp_path / "failed.onnx",
+            ),
+        )
+    assert not (tmp_path / "failed.part").exists()
+    assert not (tmp_path / "failed.onnx").exists()
 
 
 def test_fetch_ocr_models_downloads_only_requested_scripts(tmp_path: Path) -> None:

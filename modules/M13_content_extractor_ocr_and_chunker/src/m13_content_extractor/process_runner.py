@@ -52,6 +52,8 @@ def _terminate_child(process: multiprocessing.process.BaseProcess) -> None:
     if process.is_alive():
         process.kill()
     process.join(timeout=KILL_JOIN_TIMEOUT_SECONDS)
+    if not process.is_alive():
+        process.close()
 
 
 def _to_document_sections(raw_sections: tuple[_WorkerSection, ...]) -> tuple[DocumentSection, ...]:
@@ -183,10 +185,8 @@ def _wait_for_child(
     try:
         while process.is_alive():
             if context.cancel.is_cancelled():
-                _terminate_child(process)
                 context.cancel.raise_if_cancelled()
             if context.clock.monotonic() - started >= timeout_seconds:
-                _terminate_child(process)
                 return False
             process.join(timeout=POLL_INTERVAL_SECONDS)
         process.join(timeout=KILL_JOIN_TIMEOUT_SECONDS)

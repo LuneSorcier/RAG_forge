@@ -87,17 +87,22 @@ def download_verified_spec(client: httpx.Client, spec: OcrDownloadSpec) -> None:
     spec.target_path.parent.mkdir(parents=True, exist_ok=True)
     part_path = spec.target_path.with_suffix(".part")
     digest = hashlib.sha256()
-    with client.stream("GET", spec.url) as response:
-        response.raise_for_status()
-        with part_path.open("wb") as handle:
-            for chunk in response.iter_bytes(DOWNLOAD_CHUNK_SIZE):
-                digest.update(chunk)
-                handle.write(chunk)
-    actual_sha = digest.hexdigest()
-    if actual_sha != spec.sha256:
-        part_path.unlink(missing_ok=True)
-        raise OcrChecksumError.mismatch(spec.target_path.name, actual_sha)
-    part_path.replace(spec.target_path)
+    replaced = False
+    try:
+        with client.stream("GET", spec.url) as response:
+            response.raise_for_status()
+            with part_path.open("wb") as handle:
+                for chunk in response.iter_bytes(DOWNLOAD_CHUNK_SIZE):
+                    digest.update(chunk)
+                    handle.write(chunk)
+        actual_sha = digest.hexdigest()
+        if actual_sha != spec.sha256:
+            raise OcrChecksumError.mismatch(spec.target_path.name, actual_sha)
+        part_path.replace(spec.target_path)
+        replaced = True
+    finally:
+        if not replaced:
+            part_path.unlink(missing_ok=True)
 
 
 def _build_download_specs(

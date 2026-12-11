@@ -1,4 +1,5 @@
 import json
+import shutil
 from functools import partial
 from pathlib import Path
 
@@ -88,14 +89,18 @@ def _run_all_checks(lab: SelfTestLab) -> list[SelfTestCheck]:
 
 def run_m13_selftest(app_root: Path, cache_root: Path | None, report_path: Path) -> int:
     request = RuntimeOpenRequest(repo_root=app_root, process_kind="selftest", cache_root=cache_root)
+    work_dir = app_root / "m13_selftest_work"
     with open_runtime(request) as context:
         context.logger.event(MODULE_ID, "INFO", "selftest_started", {})
         lab = SelfTestLab(
             context=context,
             fixtures_dir=_resolve_fixtures_dir(),
-            work_dir=app_root / "m13_selftest_work",
+            work_dir=work_dir,
         )
-        checks = _run_all_checks(lab)
+        try:
+            checks = _run_all_checks(lab)
+        finally:
+            shutil.rmtree(work_dir, ignore_errors=True)
         passed_count = sum(1 for item in checks if item.passed)
         context.logger.event(
             MODULE_ID,
