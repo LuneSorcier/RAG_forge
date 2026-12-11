@@ -98,10 +98,11 @@ def transaction(connection: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
     connection.execute("COMMIT")
 
 
-def create_schema(connection: sqlite3.Connection, dimensions: int) -> None:
+def create_schema(connection: sqlite3.Connection, dimensions: int, meta: Mapping[str, str]) -> None:
     with transaction(connection):
         for statement in _table_statements(dimensions):
             connection.execute(statement)
+        write_meta(connection, meta)
 
 
 def has_schema(connection: sqlite3.Connection) -> bool:

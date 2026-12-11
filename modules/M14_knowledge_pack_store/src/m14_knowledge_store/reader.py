@@ -18,7 +18,7 @@ from m14_knowledge_store.contracts import (
     RetrievalSettings,
     SourceSummary,
 )
-from m14_knowledge_store.errors import missing_pack
+from m14_knowledge_store.errors import corrupt_pack, missing_pack
 from m14_knowledge_store.exports import build_manifest
 from m14_knowledge_store.retrieval import (
     build_hits,
@@ -37,9 +37,14 @@ type EngineFactory = Callable[[str, int], EmbeddingEngine | None]
 def read_session(database_file: Path) -> Iterator[tuple[sqlite3.Connection, bool]]:
     if not database_file.is_file():
         raise missing_pack(database_file.parent.name)
-    connection, vector_loaded = open_read_connection(database_file)
+    try:
+        connection, vector_loaded = open_read_connection(database_file)
+    except sqlite3.Error as error:
+        raise corrupt_pack(database_file.parent.name) from error
     try:
         yield connection, vector_loaded
+    except (sqlite3.Error, KeyError, ValueError) as error:
+        raise corrupt_pack(database_file.parent.name) from error
     finally:
         connection.close()
 
@@ -157,6 +162,8 @@ def open_reader(
     database_file = pack_dir / DATABASE_FILE
     with read_session(database_file) as (connection, vector_loaded):
         meta = read_meta(connection)
+        int(meta["embedding_dimensions"])
+        summary_from(connection)
     engine = _usable_engine(meta, engine_factory, vector_loaded=vector_loaded)
     context.logger.event(
         MODULE_ID,

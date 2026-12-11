@@ -21,7 +21,14 @@ from m14_knowledge_store.contracts import (
     SourceCommitRecord,
     SourceOutcomeRecord,
 )
-from m14_knowledge_store.errors import other_model, wrong_vector_count
+from m14_knowledge_store.errors import (
+    corrupt_pack,
+    incomplete_pack,
+    invalid_dimensions,
+    other_dimensions,
+    other_model,
+    wrong_vector_count,
+)
 from m14_knowledge_store.exports import write_exports
 from m14_knowledge_store.records import (
     chunk_id_for,
@@ -44,6 +51,7 @@ from m14_knowledge_store.schema import (
 from m14_knowledge_store.search_text import search_form
 
 DATABASE_FILE: str = "index.sqlite"
+REQUIRED_META_KEYS: tuple[str, ...] = ("topic_slug", "embedding_model", "embedding_dimensions")
 
 
 class SqlitePackWriter(PackWriter):
@@ -203,14 +211,18 @@ def _prepare(
     request: PackOpenRequest,
     engine: EmbeddingEngine,
 ) -> None:
+    if engine.dimensions < 1:
+        raise invalid_dimensions(engine.dimensions)
     if not has_schema(connection):
-        create_schema(connection, engine.dimensions)
-        with transaction(connection):
-            write_meta(connection, _initial_meta(context, request, engine))
+        create_schema(connection, engine.dimensions, _initial_meta(context, request, engine))
         return
     meta = read_meta(connection)
+    if any(key not in meta for key in REQUIRED_META_KEYS):
+        raise incomplete_pack(request.topic_slug)
     if meta.get("embedding_model") != engine.model_id:
         raise other_model(meta.get("embedding_model"))
+    if meta.get("embedding_dimensions") != str(engine.dimensions):
+        raise other_dimensions(meta.get("embedding_dimensions"))
 
 
 def _discard_new_pack(pack_dir: Path, database_file: Path) -> None:
@@ -235,12 +247,20 @@ def writer_session(
         raise
     try:
         _prepare(connection, context, request, engine)
-        context.logger.event(
-            MODULE_ID,
-            "INFO",
-            "pack_writer_opened",
-            {"topic_slug": request.topic_slug, "embedding_model": engine.model_id},
-        )
+    except (PackStoreUnavailable, sqlite3.Error) as error:
+        connection.close()
+        if not existed:
+            _discard_new_pack(pack_dir, database_file)
+        if isinstance(error, sqlite3.Error):
+            raise corrupt_pack(request.topic_slug) from error
+        raise
+    context.logger.event(
+        MODULE_ID,
+        "INFO",
+        "pack_writer_opened",
+        {"topic_slug": request.topic_slug, "embedding_model": engine.model_id},
+    )
+    try:
         yield SqlitePackWriter(connection, context, engine)
     finally:
         connection.close()

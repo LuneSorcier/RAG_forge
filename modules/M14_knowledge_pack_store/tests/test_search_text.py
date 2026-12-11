@@ -48,3 +48,9 @@ def test_snippet_is_cut_from_original_text() -> None:
     snippet = make_snippet(text, "busca")
     assert "busca híbrida" in snippet
     assert snippet.startswith("…")
+
+
+def test_keyword_expression_drops_nul_bytes() -> None:
+    assert keyword_match_expression("hybrid\x00search") == '"hybrid search"'
+    assert keyword_match_expression("\x00") is None
+    assert "\x00" not in search_form("a\x00b")

@@ -1,7 +1,7 @@
 import builtins
-from typing import Literal, Protocol
+from typing import Literal, Protocol, Self
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from m02_runtime.contracts import CanonicalSourceId, ExecutionMode, LanguageCode, SourceKind
 
@@ -36,6 +36,7 @@ __all__ = (
 
 MODULE_ID: str = "M14"
 PACK_FORMAT_VERSION: Literal["1"] = "1"
+PAGE_ORDER_MESSAGE: str = "page_end must not be before page_start"
 VECTOR_UNAVAILABLE_MESSAGE: str = "vector search is not available on this computer"
 
 type AcquisitionChannel = Literal["open_link", "open_access_locator", "extended_access"]
@@ -62,9 +63,16 @@ class PackOpenRequest(BaseModel, frozen=True, extra="forbid"):
 class ChunkInput(BaseModel, frozen=True, extra="forbid"):
     chunk_index: int = Field(ge=0, description="Position of the piece inside its source")
     heading_path: tuple[str, ...] = Field(description="Headings above the piece")
-    page_start: int | None = Field(description="First page of the piece, when known")
-    page_end: int | None = Field(description="Last page of the piece, when known")
+    page_start: int | None = Field(ge=1, description="First page of the piece, when known")
+    page_end: int | None = Field(ge=1, description="Last page of the piece, when known")
     text: str = Field(min_length=1, description="Text of the piece")
+
+    @model_validator(mode="after")
+    def _pages_in_order(self) -> Self:
+        start, end = self.page_start, self.page_end
+        if start is not None and end is not None and end < start:
+            raise ValueError(PAGE_ORDER_MESSAGE)
+        return self
 
 
 class SourceCommitRecord(BaseModel, frozen=True, extra="forbid"):
@@ -80,7 +88,7 @@ class SourceCommitRecord(BaseModel, frozen=True, extra="forbid"):
     acquisition_channel: AcquisitionChannel
     resolved_url: str
     sha256_hex: str
-    byte_size: int
+    byte_size: int = Field(ge=0, description="Size of the downloaded file in bytes")
     verdict_code: Literal["VALID_EMBEDDED_TEXT", "VALID_OCR_TEXT"]
     language: LanguageCode | None
     linked_documents: tuple[str, ...]
@@ -105,7 +113,7 @@ class SourceOutcomeRecord(BaseModel, frozen=True, extra="forbid"):
     acquisition_channel: AcquisitionChannel | None = None
     resolved_url: str | None = None
     sha256_hex: str | None = None
-    byte_size: int | None = None
+    byte_size: int | None = Field(default=None, ge=0, description="File size in bytes")
     verdict_code: str | None = None
 
 

@@ -9,6 +9,7 @@ from m04_embeddings.contracts import EmbeddingEngine, EmbeddingModelUnavailable
 from m14_knowledge_store.contracts import (
     MODULE_ID,
     PackDeleteRefused,
+    PackStoreUnavailable,
     PackSummary,
 )
 from m14_knowledge_store.errors import invalid_slug
@@ -52,8 +53,13 @@ def summarize_packs(context: RuntimeContext) -> tuple[PackSummary, ...]:
         database_file = folder / DATABASE_FILE
         if not database_file.is_file():
             continue
-        with read_session(database_file) as (connection, _):
-            summaries.append(summary_from(connection))
+        try:
+            with read_session(database_file) as (connection, _):
+                summaries.append(summary_from(connection))
+        except PackStoreUnavailable:
+            context.logger.event(
+                MODULE_ID, "WARNING", "pack_unreadable", {"topic_slug": folder.name}
+            )
     return tuple(summaries)
 
 

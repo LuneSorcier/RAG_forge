@@ -1,8 +1,11 @@
 import json
 from collections.abc import Iterator
 from pathlib import Path
+from typing import override
 
 import pytest
+import sqlite_vec
+from pydantic import ValidationError
 
 from m02_runtime.api import RuntimeContext, open_runtime
 from m02_runtime.contracts import CanonicalSourceId, RuntimeOpenRequest
@@ -17,9 +20,12 @@ from m14_knowledge_store.api import (
     write_sample_pack,
 )
 from m14_knowledge_store.contracts import (
+    VECTOR_UNAVAILABLE_MESSAGE,
+    ChunkInput,
     HybridQueryRequest,
     PackDeleteRefused,
     PackOpenRequest,
+    PackStoreUnavailable,
     SourceOutcomeRecord,
 )
 from m14_knowledge_store.records import clean_url, corpus_file_for
@@ -109,3 +115,106 @@ def test_corpus_file_name_is_file_safe() -> None:
     name = corpus_file_for("Hybrid Search: A Survey", "doi:10.1/x")
     assert name.startswith("corpus/hybrid-search-a-survey-")
     assert name.endswith(".md")
+
+
+class OtherDimensionsEngine(FakeEmbeddingEngine):
+    @property
+    @override
+    def dimensions(self) -> int:
+        return 8
+
+
+class ZeroDimensionsEngine(FakeEmbeddingEngine):
+    @property
+    @override
+    def dimensions(self) -> int:
+        return 0
+
+
+def _request(slug: str) -> PackOpenRequest:
+    return PackOpenRequest(topic_slug=slug, canonical_title="t", brief_hash="b")
+
+
+def _refuse_load(_connection: object) -> None:
+    raise OSError("blocked")
+
+
+def test_clean_url_handles_bad_ports_and_ipv6() -> None:
+    assert clean_url("http://[::1]:8080/a.pdf?x=1") == "http://[::1]:8080/a.pdf"
+    assert clean_url("http://u:p@example.org:notaport/a.pdf?q#f") == (
+        "http://example.org:notaport/a.pdf"
+    )
+    assert clean_url("http://example.org:99999/a.pdf") == "http://example.org:99999/a.pdf"
+    assert clean_url("https://[broken/a.pdf#x") == "https://[broken/a.pdf"
+
+
+def test_writer_refuses_without_vector_extension(
+    context: RuntimeContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sqlite_vec, "load", _refuse_load)
+    with (
+        pytest.raises(PackStoreUnavailable, match=VECTOR_UNAVAILABLE_MESSAGE),
+        open_pack_writer(context, _request("demo-novec"), FakeEmbeddingEngine()),
+    ):
+        pass
+    assert not (context.paths.knowledge_bases_dir / "demo-novec").exists()
+
+
+def test_reader_falls_back_without_vector_extension(
+    context: RuntimeContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_sample_pack(context, "demo-kw")
+    monkeypatch.setattr(sqlite_vec, "load", _refuse_load)
+    reader = open_pack_reader(context, "demo-kw", fake_factory)
+    response = reader.search(HybridQueryRequest(query_text="hybrid search"))
+    assert response.retrieval_mode == "keyword_only"
+
+
+def test_writer_refuses_other_dimensions_and_cleans_failed_new_pack(
+    context: RuntimeContext,
+) -> None:
+    write_sample_pack(context, "demo-dims")
+    with (
+        pytest.raises(PackStoreUnavailable, match="dimensions"),
+        open_pack_writer(context, _request("demo-dims"), OtherDimensionsEngine()),
+    ):
+        pass
+    with (
+        pytest.raises(PackStoreUnavailable, match="at least 1"),
+        open_pack_writer(context, _request("demo-zero"), ZeroDimensionsEngine()),
+    ):
+        pass
+    assert not (context.paths.knowledge_bases_dir / "demo-zero").exists()
+
+
+def test_records_reject_bad_numbers() -> None:
+    with pytest.raises(ValidationError):
+        ChunkInput(chunk_index=0, heading_path=(), page_start=0, page_end=None, text="x")
+    with pytest.raises(ValidationError):
+        ChunkInput(chunk_index=0, heading_path=(), page_start=None, page_end=-1, text="x")
+    with pytest.raises(ValidationError):
+        ChunkInput(chunk_index=0, heading_path=(), page_start=3, page_end=2, text="x")
+    with pytest.raises(ValidationError):
+        SourceOutcomeRecord(
+            canonical_id=CanonicalSourceId("url:x"),
+            title="x",
+            authors=(),
+            source_kind="book",
+            outcome="failed",
+            reason_code="r",
+            detail="d",
+            byte_size=-1,
+        )
+    with pytest.raises(ValidationError):
+        HybridQueryRequest(query_text="x", top_k=0)
+
+
+def test_corrupt_pack_is_unavailable_and_skipped(context: RuntimeContext) -> None:
+    write_sample_pack(context, "demo-good")
+    for slug, content in (("demo-empty", b""), ("demo-junk", b"not a database" * 100)):
+        folder = context.paths.knowledge_bases_dir / slug
+        folder.mkdir(parents=True)
+        (folder / "index.sqlite").write_bytes(content)
+        with pytest.raises(PackStoreUnavailable):
+            open_pack_reader(context, slug, fake_factory)
+    assert [item.topic_slug for item in list_packs(context)] == ["demo-good"]

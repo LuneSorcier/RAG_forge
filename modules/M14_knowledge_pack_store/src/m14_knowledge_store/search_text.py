@@ -17,7 +17,7 @@ def _spaced_character(char: str) -> str:
 
 
 def search_form(text: str) -> str:
-    normalized = unicodedata.normalize("NFKC", text)
+    normalized = unicodedata.normalize("NFKC", text.replace("\x00", " "))
     return "".join(_spaced_character(char) for char in normalized)
 
 

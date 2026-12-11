@@ -24,10 +24,25 @@ def utc_stamp(moment: datetime) -> str:
 def clean_url(url: str | None) -> str | None:
     if url is None:
         return None
-    parts = urlsplit(url.strip())
-    host = parts.hostname or ""
-    netloc = f"{host}:{parts.port}" if parts.port is not None else host
+    try:
+        parts = urlsplit(url.strip())
+        host = parts.hostname or ""
+        port = parts.port
+    except ValueError:
+        return _fallback_url(url.strip())
+    shown_host = f"[{host}]" if ":" in host else host
+    netloc = f"{shown_host}:{port}" if port is not None else shown_host
     return urlunsplit((parts.scheme, netloc, parts.path, "", ""))
+
+
+def _fallback_url(url: str) -> str:
+    base = url.split("#", 1)[0].split("?", 1)[0]
+    scheme, separator, rest = base.partition("://")
+    if not separator:
+        return base
+    authority, slash, path = rest.partition("/")
+    host = authority.rsplit("@", 1)[-1].lower()
+    return f"{scheme.lower()}://{host}{slash}{path}"
 
 
 def corpus_file_for(title: str, canonical_id: str) -> str:
