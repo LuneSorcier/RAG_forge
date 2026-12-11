@@ -4,7 +4,7 @@ from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 from typing import override
 
-from playwright.sync_api import BrowserContext, Page, sync_playwright
+from playwright.sync_api import BrowserContext, Page, Playwright, sync_playwright
 from playwright.sync_api import Error as PlaywrightError
 from pydantic import SecretStr
 
@@ -47,8 +47,8 @@ class PlaywrightPage(BrowserPage):
             element.wait_for(state="attached", timeout=self._timeout_ms)
             for name in names:
                 value = element.get_attribute(name, timeout=self._timeout_ms)
-                if value:
-                    return value
+                if value and value.strip():
+                    return value.strip()
         except PlaywrightError:
             return None
         return None
@@ -68,8 +68,12 @@ class PlaywrightPage(BrowserPage):
 
     @override
     def cookies_for(self, url: str) -> tuple[SessionCookie, ...]:
+        try:
+            cookies = self._session.cookies([url])
+        except PlaywrightError as error:
+            raise BrowserStepError.navigation(self._page.url, error.message) from error
         found: list[SessionCookie] = []
-        for cookie in self._session.cookies([url]):
+        for cookie in cookies:
             name = cookie.get("name", "")
             domain = cookie.get("domain", "")
             if name and domain:
@@ -85,7 +89,10 @@ class PlaywrightPage(BrowserPage):
 
     @override
     def user_agent(self) -> str:
-        return str(self._page.evaluate("() => navigator.userAgent"))
+        try:
+            return str(self._page.evaluate("() => navigator.userAgent"))
+        except PlaywrightError as error:
+            raise BrowserStepError.navigation(self._page.url, error.message) from error
 
 
 class PlaywrightLauncher(BrowserLauncher):
@@ -99,16 +106,26 @@ class PlaywrightLauncher(BrowserLauncher):
 
     @contextmanager
     def _session(self, *, headless: bool) -> Iterator[BrowserPage]:
+        previous = os.environ.get(BROWSERS_PATH_VARIABLE)
         os.environ[BROWSERS_PATH_VARIABLE] = str(self._browsers_dir)
-        with sync_playwright() as driver:
-            try:
-                browser = driver.chromium.launch(headless=headless)
-            except PlaywrightError as error:
-                raise BrowserStepError.launch_failed(error.message) from error
-            try:
-                session = browser.new_context()
-                page = session.new_page()
-                page.set_default_timeout(self._timeout_ms)
-                yield PlaywrightPage(session, page, self._timeout_ms)
-            finally:
-                browser.close()
+        try:
+            with sync_playwright() as driver:
+                yield from self._browse(driver, headless=headless)
+        finally:
+            if previous is None:
+                os.environ.pop(BROWSERS_PATH_VARIABLE, None)
+            else:
+                os.environ[BROWSERS_PATH_VARIABLE] = previous
+
+    def _browse(self, driver: Playwright, *, headless: bool) -> Iterator[BrowserPage]:
+        try:
+            browser = driver.chromium.launch(headless=headless)
+        except PlaywrightError as error:
+            raise BrowserStepError.launch_failed(error.message) from error
+        try:
+            session = browser.new_context()
+            page = session.new_page()
+            page.set_default_timeout(self._timeout_ms)
+            yield PlaywrightPage(session, page, self._timeout_ms)
+        finally:
+            browser.close()

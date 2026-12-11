@@ -92,8 +92,9 @@ class PortalApp:
         return [payload]
 
     def _route(self, environ: WSGIEnvironment, path: str) -> tuple[HTTPStatus, HeaderList, bytes]:
-        if path == "/signin/submit":
+        if path == "/signin/done":
             self.signed_in.set()
+        if path == "/signin/submit":
             return HTTPStatus.SEE_OTHER, [("Location", "/signin/done")], b""
         if path == "/portal/search":
             return self._portal_results(environ, list(HTML_HEADERS))

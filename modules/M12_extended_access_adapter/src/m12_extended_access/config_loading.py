@@ -70,12 +70,11 @@ def lookup_adapter(merged: dict[str, JsonValue], adapter_name: str) -> SelectorL
     block = adapters.get(adapter_name) if isinstance(adapters, dict) else None
     if not isinstance(block, dict):
         return SelectorLookup(None, f"selectors.yaml: adapter {adapter_name} not found")
-    if not block.get(DOWNLOAD_LINK_KEY):
+    raw_link = block.get(DOWNLOAD_LINK_KEY)
+    if raw_link is None or (isinstance(raw_link, str) and not raw_link.strip()):
         return SelectorLookup(None, f"selectors.yaml: adapter {adapter_name} has no download_link")
     try:
-        manifest = SelectorManifest.model_validate(
-            {"version": str(merged.get("version", "")), "adapters": {adapter_name: block}}
-        )
+        manifest = SelectorManifest.model_validate({**merged, ADAPTERS_KEY: {adapter_name: block}})
     except ValidationError as error:
         raise ConfigInvalid.for_problem("selectors", adapter_name, str(error)) from error
     return SelectorLookup(manifest.adapters[adapter_name], None)

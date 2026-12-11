@@ -1,6 +1,6 @@
-from typing import Literal, Protocol
+from typing import Annotated, Literal, Protocol, Self
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, BeforeValidator, Field, model_validator
 
 from m02_runtime.contracts import CanonicalSourceId
 
@@ -34,6 +34,37 @@ type EndpointStatus = Literal[
     "invalid_selectors",
 ]
 
+
+class ContractValueError(ValueError):
+    @classmethod
+    def boolean(cls) -> Self:
+        return cls("a boolean is not a number")
+
+    @classmethod
+    def blank(cls) -> Self:
+        return cls("the value must not be blank")
+
+    @classmethod
+    def inverted(cls) -> Self:
+        return cls("request_delay_seconds.min must not exceed max")
+
+
+def _reject_bool(value: object) -> object:
+    if isinstance(value, bool):
+        raise ContractValueError.boolean()
+    return value
+
+
+def _reject_blank(value: object) -> object:
+    if isinstance(value, str) and not value.strip():
+        raise ContractValueError.blank()
+    return value
+
+
+type NumberInput = Annotated[float, BeforeValidator(_reject_bool)]
+type WholeInput = Annotated[int, BeforeValidator(_reject_bool)]
+type TextInput = Annotated[str, BeforeValidator(_reject_blank)]
+
 MODULE_ID: str = "M12"
 ENDPOINT_WARNING: str = "Check config/extended_sources_config.yaml"
 MAX_CONSECUTIVE_FAILURES: int = 3
@@ -41,12 +72,14 @@ DEFAULT_MIRRORS_FILE: str = "config/extended_sources_mirrors.txt"
 
 
 class HandoffNotice(BaseModel, frozen=True, extra="forbid"):
-    handoff_id: str = Field(min_length=1, description="Unique id of this operator handoff")
+    handoff_id: TextInput = Field(min_length=1, description="Unique id of this operator handoff")
     canonical_id: CanonicalSourceId = Field(description="Source the operator is helping with")
     title: str = Field(description="Title of the source being acquired")
     page_url: str = Field(description="Page shown in the visible browser that needs the operator")
     instruction: str = Field(description="Plain-language instruction shown to the operator")
-    timeout_seconds: int = Field(ge=1, description="Seconds the operator has before timing out")
+    timeout_seconds: WholeInput = Field(
+        ge=1, description="Seconds the operator has before timing out"
+    )
 
 
 class HandoffDecision(BaseModel, frozen=True, extra="forbid"):
@@ -58,13 +91,21 @@ class OperatorHandoff(Protocol):
 
 
 class RequestDelayRange(BaseModel, frozen=True, extra="forbid"):
-    min: float = Field(ge=0.0, allow_inf_nan=False, description="Shortest jittered delay")
-    max: float = Field(ge=0.0, allow_inf_nan=False, description="Longest jittered delay")
+    min: NumberInput = Field(ge=0.0, allow_inf_nan=False, description="Shortest jittered delay")
+    max: NumberInput = Field(ge=0.0, allow_inf_nan=False, description="Longest jittered delay")
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Self:
+        if self.min > self.max:
+            raise ContractValueError.inverted()
+        return self
 
 
 class ExtendedSourceEntry(BaseModel, frozen=True, extra="forbid"):
     enabled: bool = Field(description="Whether the operator turned this source on")
-    adapter: str = Field(min_length=1, description="Name of the selector block in selectors.yaml")
+    adapter: TextInput = Field(
+        min_length=1, description="Name of the selector block in selectors.yaml"
+    )
     base_url: str = Field(description="Primary endpoint address chosen by the operator")
     fallback_urls: tuple[str, ...] = Field(
         default=(), description="Backup endpoint addresses tried after base_url"
@@ -80,10 +121,10 @@ class ExtendedSourcesConfig(BaseModel, frozen=True, extra="forbid"):
     request_delay_seconds: RequestDelayRange = Field(
         description="Jittered pause range between browser navigations"
     )
-    health_check_timeout_seconds: int = Field(
+    health_check_timeout_seconds: WholeInput = Field(
         ge=1, description="Seconds allowed for each endpoint probe and page action"
     )
-    human_handoff_timeout_seconds: int = Field(
+    human_handoff_timeout_seconds: WholeInput = Field(
         ge=1, description="Seconds the operator has to answer a handoff"
     )
     mirrors_file: str = Field(
@@ -95,7 +136,9 @@ class ExtendedSourcesConfig(BaseModel, frozen=True, extra="forbid"):
 
 
 class AdapterSelectors(BaseModel, frozen=True, extra="forbid"):
-    download_link: str = Field(min_length=1, description="Selector of the final download element")
+    download_link: TextInput = Field(
+        min_length=1, description="Selector of the final download element"
+    )
     search_input: str | None = Field(default=None, description="Selector of the search box")
     submit_button: str | None = Field(default=None, description="Selector of the search button")
     result_items: str | None = Field(default=None, description="Selector of result links")
@@ -115,7 +158,9 @@ class EndpointHealthReport(BaseModel, frozen=True, extra="forbid"):
     configured_url: str | None = Field(default=None, description="The source's base_url")
     active_url: str | None = Field(default=None, description="First endpoint that answered")
     status: EndpointStatus = Field(description="Health verdict of the source")
-    http_status: int | None = Field(default=None, description="HTTP status of the last probe")
+    http_status: WholeInput | None = Field(
+        default=None, description="HTTP status of the last probe"
+    )
     warning_message: str | None = Field(default=None, description="Operator-facing warning")
 
 

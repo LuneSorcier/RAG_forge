@@ -6,13 +6,17 @@ from m11_staging_guard.contracts import SessionCookie
 
 
 class BrowserStepError(builtins.Exception):
+    status_code: int | None = None
+
     @classmethod
     def navigation(cls, url: str, reason: str) -> Self:
         return cls(f"Navigation to {url} failed: {reason}")
 
     @classmethod
     def http_status(cls, url: str, status: int) -> Self:
-        return cls(f"Endpoint {url} answered HTTP {status}")
+        error = cls(f"Endpoint {url} answered HTTP {status}")
+        error.status_code = status
+        return error
 
     @classmethod
     def no_match(cls, selector_key: str) -> Self:

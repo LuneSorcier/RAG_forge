@@ -38,6 +38,7 @@ class AccessSettings:
     execution_mode: ExecutionMode
     delay: RequestDelayRange
     handoff_timeout_seconds: int
+    configured: bool = False
 
 
 def _result(status: str, detail: str) -> ExtendedFetchResult:
@@ -73,11 +74,11 @@ class ExtendedAccessAdapter(ExtendedAccessPort):
 
     @override
     def find(self, target: AcquisitionTarget) -> ExtendedFetchResult:
-        if not self._plans:
-            return _result("skipped_unconfigured", "Extended access is not configured")
         matching = [plan for plan in self._plans if identifier_for(plan.entry, target)]
-        if not matching:
-            return _result("unavailable", "No extended source supports this target")
+        refusal = self._refusal(matching)
+        if refusal is not None:
+            return refusal
+        self._context.cancel.raise_if_cancelled()
         headless = self._settings.execution_mode == "full_auto"
         try:
             with self._launcher.launch(headless=headless) as page:
@@ -87,10 +88,24 @@ class ExtendedAccessAdapter(ExtendedAccessPort):
         self._log("extended_find", target, {"status": result.status})
         return result
 
+    def _refusal(self, matching: list[SourcePlan]) -> ExtendedFetchResult | None:
+        if not self._plans:
+            return (
+                _result("unavailable", "No healthy extended endpoints are available")
+                if self._settings.configured
+                else _result("skipped_unconfigured", "Extended access is not configured")
+            )
+        if not matching:
+            return _result("unavailable", "No extended source supports this target")
+        if not any(self._usable(url) for plan in matching for url in plan.urls):
+            return _result("unavailable", "Every extended endpoint was skipped after failures")
+        return None
+
     def _try_sources(
         self, page: BrowserPage, plans: list[SourcePlan], target: AcquisitionTarget
     ) -> ExtendedFetchResult:
         for plan in plans:
+            self._context.cancel.raise_if_cancelled()
             result = self._try_source(page, plan, target)
             if result is not None:
                 return result
@@ -105,7 +120,8 @@ class ExtendedAccessAdapter(ExtendedAccessPort):
             page, lambda current: self._gate(current, target, indicators), self._pause
         )
         for url in plan.urls:
-            if self._failures[url] >= MAX_CONSECUTIVE_FAILURES:
+            self._context.cancel.raise_if_cancelled()
+            if not self._usable(url):
                 continue
             try:
                 result = engine.run(StepRequest(plan.selectors, identifier, url))
@@ -115,6 +131,9 @@ class ExtendedAccessAdapter(ExtendedAccessPort):
             self._failures[url] = 0
             return result
         return None
+
+    def _usable(self, url: str) -> bool:
+        return self._failures[url] < MAX_CONSECUTIVE_FAILURES
 
     def _record_failure(self, url: str, source_name: str, reason: str) -> None:
         self._failures[url] += 1
@@ -172,6 +191,7 @@ class ExtendedAccessAdapter(ExtendedAccessPort):
     def _pause(self) -> None:
         delay = self._settings.delay
         low, high = sorted((delay.min, delay.max))
+        self._context.cancel.raise_if_cancelled()
         self._context.clock.sleep(self._jitter.uniform(low, high))
 
     def _log(self, event: str, target: AcquisitionTarget, extra: dict[str, str]) -> None:

@@ -2,11 +2,10 @@ from m02_runtime.api import RuntimeContext
 from m02_runtime.contracts import ExecutionMode
 from m11_staging_guard.contracts import ExtendedAccessPort
 from m12_extended_access.assembly import assemble_adapter
-from m12_extended_access.browser_install import install_chromium
+from m12_extended_access.browser_install import install_with_logging
 from m12_extended_access.cli import run_cli
 from m12_extended_access.config_loading import extended_access_configured, load_sources_config
 from m12_extended_access.contracts import (
-    MODULE_ID,
     EndpointHealthReport,
     InstallReport,
     OperatorHandoff,
@@ -49,12 +48,7 @@ def check_endpoints(context: RuntimeContext) -> tuple[EndpointHealthReport, ...]
 
 
 def install_browser(context: RuntimeContext) -> InstallReport:
-    context.logger.event(MODULE_ID, "INFO", "browser_install_started", {})
-    report = install_chromium(context.paths.browsers_dir)
-    context.logger.event(
-        MODULE_ID, "INFO" if report.ok else "ERROR", "browser_install_finished", {"ok": report.ok}
-    )
-    return report
+    return install_with_logging(context)
 
 
 def main() -> None:

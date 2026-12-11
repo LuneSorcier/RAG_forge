@@ -39,12 +39,13 @@ def _skipped(name: str) -> EndpointHealthReport:
 def _probe(
     context: RuntimeContext, page: _LazyPage, name: str, url: str
 ) -> tuple[bool, int | None]:
+    context.cancel.raise_if_cancelled()
     try:
         status = open_checked(page.get(), url)
     except BrowserStepError as error:
         payload = {"source": name, "url": url, "reason": str(error), "warning": ENDPOINT_WARNING}
         context.logger.event(MODULE_ID, "WARNING", "endpoint_unhealthy", payload)
-        return False, None
+        return False, error.status_code
     context.logger.event(MODULE_ID, "INFO", "endpoint_healthy", {"source": name, "url": url})
     return True, status
 
@@ -56,8 +57,10 @@ def _probe_source(
     urls: tuple[str, ...],
 ) -> EndpointHealthReport:
     warning: str | None = None
+    last_status: int | None = None
     for url in urls:
         answered, status = _probe(context, page, name, url)
+        last_status = status
         if answered:
             verdict: EndpointStatus = "healthy" if url == urls[0] else "rotated_healthy"
             return EndpointHealthReport(
@@ -73,6 +76,7 @@ def _probe_source(
         source_name=name,
         configured_url=urls[0] if urls else None,
         status="degraded_unavailable",
+        http_status=last_status,
         warning_message=ENDPOINT_WARNING,
     )
 
@@ -101,6 +105,7 @@ def check_source_endpoints(
     with ExitStack() as stack:
         page = _LazyPage(launcher, stack)
         for name, entry in config.sources.items():
+            context.cancel.raise_if_cancelled()
             if name not in active:
                 reports.append(_skipped(name))
                 continue

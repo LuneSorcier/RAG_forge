@@ -67,6 +67,7 @@ def assemble_adapter(
         handoff_timeout_seconds=(
             config.human_handoff_timeout_seconds if config else DEFAULT_HANDOFF_SECONDS
         ),
+        configured=bool(active_sources(config)),
     )
     context.logger.event(
         MODULE_ID,

@@ -4,8 +4,7 @@ from pathlib import Path
 
 from m02_runtime.api import open_runtime
 from m02_runtime.contracts import RuntimeOpenRequest
-from m12_extended_access.browser_install import install_chromium
-from m12_extended_access.contracts import MODULE_ID
+from m12_extended_access.browser_install import install_with_logging
 from m12_extended_access.demo import run_demo_handoff
 from m12_extended_access.selftest.harness import run_m12_selftest
 
@@ -27,9 +26,7 @@ def _build_parser() -> argparse.ArgumentParser:
 def _install(app_root: Path) -> int:
     request = RuntimeOpenRequest(repo_root=app_root, process_kind="cli")
     with open_runtime(request) as context:
-        context.logger.event(MODULE_ID, "INFO", "browser_install_started", {})
-        report = install_chromium(context.paths.browsers_dir)
-        context.logger.event(MODULE_ID, "INFO", "browser_install_finished", {"ok": report.ok})
+        report = install_with_logging(context)
     print(report.detail, flush=True)
     return 0 if report.ok else 1
 
