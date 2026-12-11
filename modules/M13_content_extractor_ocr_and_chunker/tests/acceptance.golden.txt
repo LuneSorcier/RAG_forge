@@ -1,0 +1,19 @@
+[PASS] Clean PDF: accepted, text read directly, 3 pages, its 3 chapter headings kept
+[PASS] Scanned Portuguese page: accepted after text recognition (OCR); "ação" and "informação" read correctly
+[PASS] Scanned Russian page: accepted after text recognition with the Cyrillic model; "информация" read correctly
+[PASS] Scanned Chinese page: accepted after text recognition with the Chinese model; "信息检索" read correctly
+[PASS] Scanned page in a writing system with no installed recognition model (test setting): rejected as empty, with a reason naming the writing system
+[PASS] EPUB book: accepted, chapters in reading order, headings kept
+[PASS] Web page: accepted, main text kept, menus, cookie banner and scripts removed, its 2 linked PDF files listed
+[PASS] Japanese text without spaces: accepted and cut at sentence ends
+[PASS] Markdown file: accepted, headings kept
+[PASS] Plain text file: accepted
+[PASS] Login page saved as .pdf: rejected as a web error page, 0 text pieces
+[PASS] File of random bytes: rejected as corrupt
+[PASS] PDF cut off halfway: rejected as corrupt
+[PASS] Empty 2-page PDF: rejected as empty
+[PASS] Deliberately slow file: stopped after 2 seconds (test setting), rejected as too slow, and the file could be deleted at once
+[PASS] EPUB that unpacks to more than the size limit: rejected as too large
+[PASS] Every text piece is at most 480 tokens and records its page numbers and section headings
+[PASS] All automated tests of this module passed
+[PASS] The run log has entries from this module and does not contain the test key

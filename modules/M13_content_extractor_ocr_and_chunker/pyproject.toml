@@ -1,0 +1,28 @@
+[project]
+name = "m13-content-extractor"
+version = "0.1.0"
+requires-python = "==3.12.*"
+dependencies = [
+  "httpx",
+  "m02-runtime",
+  "markdownify",
+  "onnxruntime",
+  "pydantic",
+  "pypdfium2",
+  "rapidocr",
+  "selectolax",
+  "trafilatura",
+]
+
+[project.scripts]
+rag-forge-m13 = "m13_content_extractor.api:main"
+
+[tool.uv.sources]
+m02-runtime = { workspace = true }
+
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/m13_content_extractor"]

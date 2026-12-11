@@ -1,0 +1,42 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /Outlines 4 0 R /PageMode /UseOutlines >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [8 0 R 9 0 R 10 0 R] /Count 3 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Outlines /First 5 0 R /Last 7 0 R /Count 3 >>
+endobj
+5 0 obj
+<< /Title (Chapter 1 Foundations) /Parent 4 0 R /Next 6 0 R /Dest [8 0 R /Fit] >>
+endobj
+6 0 obj
+<< /Title (Chapter 2 Integrity Verification) /Parent 4 0 R /Prev 5 0 R /Next 7 0 R /Dest [9 0 R /Fit] >>
+endobj
+7 0 obj
+<< /Title (Chapter 3 Heading-Aware Chunking) /Parent 4 0 R /Prev 6 0 R /Dest [10 0 R /Fit] >>
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 11 0 R >>
+endobj
+9 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 12 0 R >>
+endobj
+10 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 13 0 R >>
+endobj
+11 0 obj
+<< /Length 472 >>
+stream
+BT /F1 12 Tf 50 740 Td 16 TL
+(Chapter One: Foundations of Retrieval. Hybrid retrieval combines lexical an) Tj T*
+(d dense vector search for offline knowledge packs. Hybrid retrieval combine) Tj T*
+(s lexical and dense vector search for offline knowledge packs. Hybrid retri) Tj T*
+(eval combines lexical and dense vector search for offline knowledge packs. ) Tj T*
+(Hybrid retrieval combines lexical and dense vector search for offline knowl) Tj T*
+(edge packs. )
