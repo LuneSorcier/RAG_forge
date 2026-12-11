@@ -1,0 +1,11 @@
+[PASS] With no endpoint address filled in, the step is skipped as not configured, no browser starts and no selector file is read
+[PASS] An endpoint answering 503 gives the warning "Check config/extended_sources_config.yaml" and switches to the backup address
+[PASS] On the test DOI portal, the default "academic_portal" steps find the download link and hand it to the staging guard
+[PASS] A new page pattern added only in the test selector files (search box, result list, mirror list, download link) works without any code change
+[PASS] A selector block without a download link is refused with "selectors.yaml: adapter test_pattern has no download_link"
+[PASS] A sign-in page in Full-Auto Mode defers the source for the operator, and the build goes on
+[PASS] In Review-Plan Mode, an operator who does not answer within 3 seconds (test setting) is treated as no answer, and the source is deferred
+[PASS] An endpoint that fails 3 times in a row is skipped for the rest of the run
+[PASS] The module's code contains 0 web addresses
+[PASS] All automated tests of this module passed
+[PASS] The run log has entries from this module and does not contain the test key
