@@ -1,0 +1,16 @@
+[PASS] Full-Auto demo build finished: 5 saved, 1 rejected (web login page), status completed
+[PASS] The reserve source replaced the rejected one
+[PASS] Review-Plan demo build paused with 6 sources; after unticking 2, only 4 were downloaded (3 saved, 1 rejected)
+[PASS] The build was stopped after 2 sources were saved; the resumed build skipped those 2, processed the remaining 4 (3 saved, 1 rejected), and saved no source twice
+[PASS] Cancelling during the 3rd source ended the build as cancelled, with 2 saved and no raw file left
+[PASS] With the real embedding model, a cooking text is rejected as off-topic and a RAG paper is accepted
+[PASS] With the real embedding model, a Japanese paper about retrieval-augmented generation is accepted for an English brief
+[PASS] Building a pack that already exists is refused with "This pack already exists. Use resume to continue it."
+[PASS] In the sign-in demo, Full-Auto defers the source that needs the operator and lists it at the end
+[PASS] In the sign-in demo with Review-Plan Mode, the operator prompt is shown, and after "done" the source is saved
+[PASS] The run log contains events from every step: plan, harvest, rank, download, extract, store
+[PASS] Searching the demo pack for "hybrid search" returns at least 1 result with title and page
+[PASS] The health check lists 7 requirements, each marked OK or MISSING
+[PASS] All automated tests of this module passed
+[PASS] The run log has entries from this module and does not contain the test key
+[PASS] The judge's own folder watcher saw at most 1 raw file, and 0 at the end

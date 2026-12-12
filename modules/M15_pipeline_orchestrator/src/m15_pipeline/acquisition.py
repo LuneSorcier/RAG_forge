@@ -1,0 +1,98 @@
+from dataclasses import dataclass
+
+from m02_runtime.api import RuntimeContext
+from m02_runtime.contracts import Cancelled
+from m10_acquisition_planner.contracts import AcquisitionPlan, PlannedSourceItem
+from m11_staging_guard.api import limits_from_settings, open_staging_guard
+from m11_staging_guard.contracts import BuildFolderBusy, StagingDeleteFailed, StagingGuard
+from m14_knowledge_store.contracts import PackSourceOutcome, PackWriter
+from m15_pipeline.contracts import MODULE_ID, BuildSettings, BuildStatus, BuildSummary
+from m15_pipeline.events import EventEmitter
+from m15_pipeline.services import AcquisitionServices
+from m15_pipeline.source_runner import SourceRunner, SourceRunSetup
+from m15_pipeline.summary import RunTally, build_summary, finish_run
+from m15_pipeline.topic_check import topic_query_text
+
+
+@dataclass(frozen=True)
+class AcquisitionJob:
+    plan: AcquisitionPlan
+    writer: PackWriter
+    services: AcquisitionServices
+    emitter: EventEmitter
+    settings: BuildSettings
+    retry_deferred: bool
+
+
+def _included_items(plan: AcquisitionPlan) -> tuple[PlannedSourceItem, ...]:
+    return tuple(item for item in plan.items if item.included)
+
+
+def _should_process(previous: PackSourceOutcome | None, *, retry_deferred: bool) -> bool:
+    if previous is None:
+        return True
+    return previous == "deferred_human" and retry_deferred
+
+
+def _runner_for(context: RuntimeContext, job: AcquisitionJob, guard: StagingGuard) -> SourceRunner:
+    return SourceRunner(
+        SourceRunSetup(
+            context=context,
+            guard=guard,
+            writer=job.writer,
+            engine=job.services.engine,
+            emitter=job.emitter,
+            settings=job.settings,
+            topic_query=topic_query_text(job.plan.canonical_title, job.plan.core_themes),
+        )
+    )
+
+
+def _process_items(
+    context: RuntimeContext, job: AcquisitionJob, guard: StagingGuard, tally: RunTally
+) -> None:
+    plan = job.plan
+    committed = job.writer.committed_ids()
+    recorded = {entry.canonical_id: entry.outcome for entry in job.writer.recorded_outcomes()}
+    included = _included_items(plan)
+    runner = _runner_for(context, job, guard)
+    committed_count = sum(1 for item in plan.items if item.canonical_id in committed)
+    for item in included:
+        if committed_count >= plan.source_budget:
+            break
+        if item.canonical_id in committed:
+            tally.skipped_already_committed += 1
+            continue
+        previous = recorded.get(item.canonical_id)
+        if not _should_process(previous, retry_deferred=job.retry_deferred):
+            continue
+        report = runner.run(item, len(included))
+        tally.add(report)
+        committed_count += 1 if report.outcome == "committed" else 0
+        context.cancel.raise_if_cancelled()
+
+
+def _end_of_build(context: RuntimeContext, job: AcquisitionJob, tally: RunTally) -> BuildSummary:
+    job.writer.seal()
+    for title in tally.deferred_titles:
+        job.emitter.handoff_deferred(title)
+    status: BuildStatus = "partial_with_errors" if tally.failed else "completed"
+    summary = build_summary(context, job.plan.topic_slug, status, tally)
+    return finish_run(job.emitter, summary)
+
+
+def run_acquisition(context: RuntimeContext, job: AcquisitionJob) -> BuildSummary:
+    tally = RunTally(planned=len(_included_items(job.plan)))
+    services = job.services
+    limits = limits_from_settings(context)
+    slug = job.plan.topic_slug
+    try:
+        with open_staging_guard(context, limits, services.policy, services.extended) as guard:
+            _process_items(context, job, guard, tally)
+    except Cancelled:
+        context.logger.event(MODULE_ID, "WARNING", "build_cancelled", {"topic_slug": slug})
+        return finish_run(job.emitter, build_summary(context, slug, "cancelled", tally))
+    except (BuildFolderBusy, StagingDeleteFailed) as error:
+        failure = build_summary(context, slug, "failed", tally, str(error))
+        return finish_run(job.emitter, failure)
+    return _end_of_build(context, job, tally)
