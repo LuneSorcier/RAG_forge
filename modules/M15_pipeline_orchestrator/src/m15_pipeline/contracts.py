@@ -34,11 +34,15 @@ type DoctorCheckName = Literal[
     "staging_empty",
 ]
 
+type PositiveCount = Annotated[int, Field(ge=1, strict=True)]
+type StagingCount = Annotated[int, Field(ge=0, strict=True)]
+type TopicSimilarity = Annotated[float, Field(ge=0.0, le=1.0, allow_inf_nan=False, strict=True)]
+
 
 class BuildSettings(BaseModel, frozen=True, extra="forbid"):
     default_depth_profile: DepthProfileName = Field(default="standard", description="Depth")
     default_execution_mode: ExecutionMode = Field(default="full_auto", description="Mode")
-    min_topic_similarity: float = Field(default=0.30, ge=0.0, le=1.0, description="Topic min")
+    min_topic_similarity: TopicSimilarity = Field(default=0.30, description="Topic min")
     topic_check_skip_languages: tuple[LanguageCode, ...] = Field(("yo",), description="Skip")
 
 
@@ -60,14 +64,16 @@ class ResumeCommand(BaseModel, frozen=True, extra="forbid"):
 class ConfirmPlanCommand(BaseModel, frozen=True, extra="forbid"):
     kind: Literal["confirm_plan"] = "confirm_plan"
     topic_slug: str = Field(description="Pack whose plan waits for review")
-    excluded_numbers: tuple[int, ...] = Field(default=(), description="Plan numbers unticked")
+    excluded_numbers: tuple[PositiveCount, ...] = Field(
+        default=(), description="Plan numbers unticked"
+    )
 
 
 class QueryCommand(BaseModel, frozen=True, extra="forbid"):
     kind: Literal["query"] = "query"
     topic_slug: str = Field(description="Pack to search")
     query_text: str = Field(description="Words to search for")
-    top_k: int | None = Field(default=None, ge=1, description="Number of results wanted")
+    top_k: PositiveCount | None = Field(default=None, description="Number of results wanted")
 
 
 class InspectCommand(BaseModel, frozen=True, extra="forbid"):
@@ -115,7 +121,7 @@ class OperatorNotice(BaseModel, frozen=True, extra="forbid"):
     title: str = Field(description="Title of the source that needs the operator")
     page_url: str = Field(description="Page the operator should open")
     instruction: str = Field(description="What the operator should do")
-    timeout_seconds: int = Field(ge=1, description="Seconds before the request times out")
+    timeout_seconds: PositiveCount = Field(description="Seconds before the request times out")
 
 
 class OperatorDecision(BaseModel, frozen=True, extra="forbid"):
@@ -218,21 +224,14 @@ class BuildDefaults(BaseModel, frozen=True, extra="forbid"):
     execution_mode: ExecutionMode
 
 
-type PipelineResult = (
-    BuildSummary
-    | QueryResult
-    | InspectResult
-    | ListPacksResult
-    | DoctorReport
-    | SetupResult
-    | BuildDefaults
-)
+type PackResult = QueryResult | InspectResult | ListPacksResult | DoctorReport
+type PipelineResult = BuildSummary | PackResult | SetupResult | BuildDefaults
 
 
 class EventEnvelope(BaseModel, frozen=True, extra="forbid"):
     run_id: RunId = Field(description="Run that emitted the event")
     job_id: str | None = Field(description="Job inside the run, when there is one")
-    staging_files_active: int = Field(ge=0, description="Raw files on disk when emitted")
+    staging_files_active: StagingCount = Field(description="Raw files on disk when emitted")
 
 
 class StageChanged(EventEnvelope, frozen=True, extra="forbid"):

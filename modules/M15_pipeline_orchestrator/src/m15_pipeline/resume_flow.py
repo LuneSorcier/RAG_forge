@@ -8,7 +8,7 @@ from m06_harvest_core.api import user_agent
 from m10_acquisition_planner.api import apply_operator_selection, plan_from_json, plan_to_json
 from m10_acquisition_planner.contracts import AcquisitionPlan
 from m14_knowledge_store.api import open_pack_reader, open_pack_writer, pack_exists
-from m14_knowledge_store.contracts import PackOpenRequest
+from m14_knowledge_store.contracts import PackOpenRequest, PackStoreUnavailable
 from m15_pipeline.acquisition import AcquisitionJob, run_acquisition
 from m15_pipeline.contracts import (
     BuildSettings,
@@ -90,18 +90,23 @@ def _run_pack(context: RuntimeContext, run: PackRun, emitter: EventEmitter) -> B
         brief_hash=stored.brief_hash,
         execution_mode=run.mode,
     )
-    with open_pack_writer(context, pack_request, run.services.engine) as writer:
-        plan_text = writer.load_plan_text()
-        if plan_text is None:
-            return _ended(context, emitter, request.topic_slug, NO_SAVED_PLAN_MESSAGE)
-        plan = run.rebind(plan_from_json(plan_text))
-        if request.excluded_numbers is not None:
-            plan = _selected(plan, request.excluded_numbers)
-            writer.save_plan_text(plan_to_json(plan))
-        settings = context.section("build", BuildSettings)
-        retry = run.mode == "review_plan"
-        job = AcquisitionJob(plan, writer, run.services, emitter, settings, retry_deferred=retry)
-        return run_acquisition(context, job)
+    try:
+        with open_pack_writer(context, pack_request, run.services.engine) as writer:
+            plan_text = writer.load_plan_text()
+            if plan_text is None:
+                return _ended(context, emitter, request.topic_slug, NO_SAVED_PLAN_MESSAGE)
+            plan = run.rebind(plan_from_json(plan_text))
+            if request.excluded_numbers is not None:
+                plan = _selected(plan, request.excluded_numbers)
+                writer.save_plan_text(plan_to_json(plan))
+            settings = context.section("build", BuildSettings)
+            retry = run.mode == "review_plan"
+            job = AcquisitionJob(
+                plan, writer, run.services, emitter, settings, retry_deferred=retry
+            )
+            return run_acquisition(context, job)
+    except PackStoreUnavailable as error:
+        return _ended(context, emitter, request.topic_slug, str(error))
 
 
 def _continue_pack(

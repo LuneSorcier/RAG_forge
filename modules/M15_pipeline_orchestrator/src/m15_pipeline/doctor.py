@@ -95,7 +95,11 @@ def _provision(context: RuntimeContext) -> None:
         fetch_model(context)
     except EmbeddingModelUnavailable as error:
         context.logger.event(MODULE_ID, "WARNING", "provision_model_failed", {"error": str(error)})
-    report = fetch_ocr_models(context, _search_scripts(context))
+    try:
+        report = fetch_ocr_models(context, _search_scripts(context))
+    except (OSError, ValueError, RuntimeError) as error:
+        context.logger.event(MODULE_ID, "WARNING", "provision_ocr_failed", {"error": str(error)})
+        return
     context.logger.event(
         MODULE_ID, "INFO", "provision_finished", {"ocr_installed": len(report.installed)}
     )

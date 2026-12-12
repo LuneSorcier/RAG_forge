@@ -57,7 +57,10 @@ def _process_items(
     included = _included_items(plan)
     runner = _runner_for(context, job, guard)
     committed_count = sum(1 for item in plan.items if item.canonical_id in committed)
+    prior_failed = any(outcome == "failed" for outcome in recorded.values())
+    tally.prior_failed = prior_failed
     for item in included:
+        context.cancel.raise_if_cancelled()
         if committed_count >= plan.source_budget:
             break
         if item.canonical_id in committed:
@@ -76,7 +79,9 @@ def _end_of_build(context: RuntimeContext, job: AcquisitionJob, tally: RunTally)
     job.writer.seal()
     for title in tally.deferred_titles:
         job.emitter.handoff_deferred(title)
-    status: BuildStatus = "partial_with_errors" if tally.failed else "completed"
+    status: BuildStatus = (
+        "partial_with_errors" if tally.failed or tally.prior_failed else "completed"
+    )
     summary = build_summary(context, job.plan.topic_slug, status, tally)
     return finish_run(job.emitter, summary)
 

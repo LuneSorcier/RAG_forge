@@ -28,13 +28,17 @@ def brief_draft_answer() -> str:
     return draft.model_dump_json()
 
 
-def score_batch_answer(candidate_count: int) -> str:
-    scores = tuple(
-        CandidateScore(
-            number=position,
-            score=round(TOP_SCORE - SCORE_STEP * (position - 1), 2),
-            rationale="Demo ranking fixed by the demo kit",
+def score_batch_answers(candidate_count: int, batch_size: int) -> tuple[str, ...]:
+    answers: list[str] = []
+    for start in range(0, candidate_count, batch_size):
+        size = min(batch_size, candidate_count - start)
+        scores = tuple(
+            CandidateScore(
+                number=offset,
+                score=round(TOP_SCORE - SCORE_STEP * (start + offset - 1), 2),
+                rationale="Demo ranking fixed by the demo kit",
+            )
+            for offset in range(1, size + 1)
         )
-        for position in range(1, candidate_count + 1)
-    )
-    return ScoreBatch(scores=scores).model_dump_json()
+        answers.append(ScoreBatch(scores=scores).model_dump_json())
+    return tuple(answers)

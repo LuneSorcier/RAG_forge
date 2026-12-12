@@ -1,6 +1,6 @@
 from types import MappingProxyType
 
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 
 from m02_runtime.api import RuntimeContext, write_secret, write_section
 from m03_llm_gateway.api import build_gateway
@@ -48,9 +48,13 @@ def configure_llm(context: RuntimeContext, command: ConfigureLlmCommand) -> Setu
     if wanted is None:
         context.logger.event(MODULE_ID, "WARNING", "llm_setup_refused", {"preset": command.preset})
         return SetupResult(saved=False, ai_service_reachable=False)
+    raw_key = "" if command.api_key is None else command.api_key.get_secret_value().strip()
+    if "\n" in raw_key or "\r" in raw_key:
+        context.logger.event(MODULE_ID, "WARNING", "llm_setup_refused", {"preset": command.preset})
+        return SetupResult(saved=False, ai_service_reachable=False)
     write_section(context, "llm", wanted)
-    if command.api_key is not None and command.api_key.get_secret_value().strip():
-        write_secret(context, wanted.api_key_secret, command.api_key)
+    if raw_key:
+        write_secret(context, wanted.api_key_secret, SecretStr(raw_key))
     reachable = build_gateway(context).ping()
     context.logger.event(
         MODULE_ID,

@@ -19,7 +19,7 @@ from m15_pipeline.demo.adapters import (
     OperatorGate,
     demo_candidate,
 )
-from m15_pipeline.demo.answers import brief_draft_answer, score_batch_answer
+from m15_pipeline.demo.answers import brief_draft_answer, score_batch_answers
 from m15_pipeline.demo.content import (
     HTML_TYPE,
     PDF_TYPE,
@@ -80,9 +80,9 @@ class DemoKit:
     port: int
     engine: EmbeddingEngine
 
-    def planning(self, variant: DemoVariant) -> PlanningServices:
+    def planning(self, variant: DemoVariant, llm_batch_size: int) -> PlanningServices:
         sources = _sources_for(variant)
-        answers = (brief_draft_answer(), score_batch_answer(len(sources)))
+        answers = (brief_draft_answer(), *score_batch_answers(len(sources), llm_batch_size))
         candidates = tuple(demo_candidate(source, self.port) for source in sources)
         return PlanningServices(
             llm=FakeLlmGateway(answers),

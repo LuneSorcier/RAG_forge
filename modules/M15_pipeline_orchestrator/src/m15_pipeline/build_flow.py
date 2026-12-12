@@ -12,9 +12,10 @@ from m10_acquisition_planner.contracts import (
     AcquisitionPlan,
     AcquisitionPlanRequest,
     PlannerAdapters,
+    RankingSettings,
 )
 from m14_knowledge_store.api import delete_pack, open_pack_writer, pack_exists
-from m14_knowledge_store.contracts import PackOpenRequest
+from m14_knowledge_store.contracts import PackOpenRequest, PackStoreUnavailable
 from m15_pipeline.acquisition import AcquisitionJob, run_acquisition
 from m15_pipeline.contracts import (
     PACK_EXISTS_MESSAGE,
@@ -116,18 +117,24 @@ def _store_and_run(
         brief_hash=brief.brief_hash,
         execution_mode=request.execution_mode,
     )
-    with open_pack_writer(context, pack_request, job.acquisition.engine) as writer:
-        writer.save_plan_text(plan_to_json(plan))
-        if request.execution_mode == "review_plan":
-            emitter.stage("review")
-            emitter.review_ready(review_view(plan))
-            tally = RunTally(planned=len(plan.items))
-            paused = build_summary(context, request.topic_slug, "paused_for_review", tally)
-            return finish_run(emitter, paused)
-        acquisition_job = AcquisitionJob(
-            plan, writer, job.acquisition, emitter, request.settings, retry_deferred=False
-        )
-        return run_acquisition(context, acquisition_job)
+    try:
+        with open_pack_writer(context, pack_request, job.acquisition.engine) as writer:
+            writer.save_plan_text(plan_to_json(plan))
+            if request.execution_mode == "review_plan":
+                context.cancel.raise_if_cancelled()
+                emitter.stage("review")
+                emitter.review_ready(review_view(plan))
+                tally = RunTally(planned=len(plan.items))
+                paused = build_summary(context, request.topic_slug, "paused_for_review", tally)
+                return finish_run(emitter, paused)
+            acquisition_job = AcquisitionJob(
+                plan, writer, job.acquisition, emitter, request.settings, retry_deferred=False
+            )
+            return run_acquisition(context, acquisition_job)
+    except Cancelled:
+        return _ended(context, emitter, request.topic_slug, "cancelled")
+    except PackStoreUnavailable as error:
+        return _ended(context, emitter, request.topic_slug, "failed", str(error))
 
 
 def _plan_and_acquire(context: RuntimeContext, job: BuildJob) -> BuildSummary:
@@ -168,13 +175,14 @@ def _demo_build(
     emitter: EventEmitter,
     prompt: OperatorPrompt,
 ) -> BuildSummary:
+    ranking = context.section("ranking", RankingSettings)
     if pack_exists(context, request.topic_slug):
         delete_pack(context, request.topic_slug)
     with open_demo_kit() as kit:
         gate = operator_gate(emitter, prompt)
         job = BuildJob(
             request=request,
-            planning=kit.planning(variant),
+            planning=kit.planning(variant, ranking.llm_batch_size),
             acquisition=kit.acquisition(request.execution_mode, gate, user_agent(context)),
             emitter=emitter,
         )
@@ -184,6 +192,8 @@ def _demo_build(
 def run_build(
     context: RuntimeContext, command: BuildCommand, emitter: EventEmitter, prompt: OperatorPrompt
 ) -> BuildSummary:
+    if not command.prompt.strip():
+        return _ended(context, emitter, "", "failed", EmptyPrompt().message)
     settings = context.section("build", BuildSettings)
     variant: DemoVariant | None = None if command.demo == "none" else command.demo
     demo = variant is not None

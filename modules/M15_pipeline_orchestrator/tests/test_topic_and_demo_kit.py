@@ -11,7 +11,7 @@ from m10_acquisition_planner.contracts import (
     PlannedSourceItem,
     ScoreBatch,
 )
-from m15_pipeline.demo.answers import brief_draft_answer, score_batch_answer
+from m15_pipeline.demo.answers import brief_draft_answer, score_batch_answers
 from m15_pipeline.demo.content import DEMO_THEMES, DEMO_TITLE, standard_sources
 from m15_pipeline.demo.kit import DemoKit
 from m15_pipeline.demo.pdf import build_text_pdf
@@ -64,7 +64,7 @@ def test_demo_candidates_rank_in_kit_order() -> None:
 
 def test_demo_answers_are_valid_ai_replies() -> None:
     draft = BriefDraft.model_validate_json(brief_draft_answer())
-    scores = ScoreBatch.model_validate_json(score_batch_answer(6))
+    scores = ScoreBatch.model_validate_json(score_batch_answers(6, 6)[0])
     assert draft.language_order == ("en",)
     assert [entry.number for entry in scores.scores] == [1, 2, 3, 4, 5, 6]
     assert scores.scores[0].score > scores.scores[-1].score
@@ -112,3 +112,10 @@ def test_demo_links_follow_the_new_file_server_port() -> None:
     kept = kit.rebind(_plan_with_link("https://example.org/paper.pdf"))
     assert moved.items[0].download_links[0].url == "http://127.0.0.1:40001/demo-kit/source-1.pdf"
     assert kept.items[0].download_links[0].url == "https://example.org/paper.pdf"
+
+
+def test_demo_answers_split_into_descending_batches() -> None:
+    batches = [ScoreBatch.model_validate_json(raw) for raw in score_batch_answers(6, 4)]
+    assert [[entry.number for entry in batch.scores] for batch in batches] == [[1, 2, 3, 4], [1, 2]]
+    flat = [entry.score for batch in batches for entry in batch.scores]
+    assert flat == sorted(flat, reverse=True)

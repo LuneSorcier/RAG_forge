@@ -4,9 +4,12 @@ from typing import override
 
 import pytest
 
-from m02_runtime.api import RuntimeContext, open_runtime
+from m02_runtime.api import RuntimeContext, open_runtime, write_section
 from m02_runtime.contracts import RuntimeOpenRequest
-from m14_knowledge_store.api import write_sample_pack
+from m10_acquisition_planner.api import plan_from_json
+from m10_acquisition_planner.contracts import RankingSettings
+from m14_knowledge_store.api import open_pack_reader, open_pack_writer, write_sample_pack
+from m14_knowledge_store.contracts import PackOpenRequest, SourceOutcomeRecord
 from m15_pipeline.api import run_command
 from m15_pipeline.contracts import (
     PACK_EXISTS_MESSAGE,
@@ -15,6 +18,9 @@ from m15_pipeline.contracts import (
     BuildDefaultsCommand,
     BuildSummary,
     ConfigureLlmCommand,
+    ConfirmPlanCommand,
+    DoctorCommand,
+    DoctorReport,
     ListPacksCommand,
     ListPacksResult,
     OperatorDecision,
@@ -29,6 +35,7 @@ from m15_pipeline.contracts import (
     SetupResult,
     SourceStarted,
 )
+from m15_pipeline.demo.kit import open_demo_kit
 
 TEST_KEY: str = "sk-unit-test-key-1234567"
 
@@ -121,3 +128,129 @@ def test_llm_setup_needs_a_model_for_hosted_presets(context: RuntimeContext) -> 
     assert isinstance(result, SetupResult)
     assert not result.saved
     assert not context.paths.runtime_config_file.exists()
+
+
+def test_demo_build_commits_five_when_ranking_uses_small_batches(context: RuntimeContext) -> None:
+    write_section(context, "ranking", RankingSettings(llm_batch_size=2))
+    command = BuildCommand(prompt="Offline Hybrid RAG", depth_profile="quick", demo="standard")
+    result = _run(context, command)
+    assert (result.status, result.sources_committed, result.sources_rejected) == ("completed", 5, 1)
+
+
+def test_blank_prompt_is_refused_before_any_model_is_loaded(context: RuntimeContext) -> None:
+    result = _run(context, BuildCommand(prompt="   "))
+    assert result.status == "failed"
+    assert result.failure_message == "Please type a research topic"
+
+
+def test_blank_demo_prompt_keeps_an_existing_demo_pack(context: RuntimeContext) -> None:
+    first = BuildCommand(prompt="Offline Hybrid RAG", demo="standard")
+    assert _run(context, first).status == "completed"
+    assert _run(context, BuildCommand(prompt=" ", demo="standard")).status == "failed"
+    listed = _info(context, ListPacksCommand())
+    assert isinstance(listed, ListPacksResult)
+    assert len(listed.packs) == 1
+
+
+def _no_engine(model_id: str, dimensions: int) -> None:
+    _ = (model_id, dimensions)
+
+
+def _paused_demo(context: RuntimeContext) -> str:
+    command = BuildCommand(
+        prompt="Offline Hybrid RAG", demo="standard", execution_mode="review_plan"
+    )
+    paused = _run(context, command)
+    assert paused.status == "paused_for_review"
+    return paused.topic_slug
+
+
+def test_pre_cancelled_acquisition_saves_nothing(context: RuntimeContext) -> None:
+    slug = _paused_demo(context)
+    job = context.for_job("test")
+    job.cancel.cancel()
+    result = run_command(job, ConfirmPlanCommand(topic_slug=slug), _ignore_event, DonePrompt())
+    assert isinstance(result, BuildSummary)
+    assert (result.status, result.sources_committed) == ("cancelled", 0)
+
+
+def test_resume_reports_partial_when_a_earlier_source_failed(context: RuntimeContext) -> None:
+    slug = _paused_demo(context)
+    reader = open_pack_reader(context, slug, _no_engine)
+    brief_hash = reader.get_manifest().brief_hash
+    summary = reader.summary()
+    request = PackOpenRequest(
+        topic_slug=slug,
+        canonical_title=summary.canonical_title,
+        brief_hash=brief_hash,
+        execution_mode=summary.execution_mode,
+    )
+    with open_demo_kit() as kit, open_pack_writer(context, request, kit.engine) as writer:
+        text = writer.load_plan_text()
+        assert text is not None
+        item = plan_from_json(text).items[0]
+        writer.record_outcome(
+            SourceOutcomeRecord(
+                canonical_id=item.canonical_id,
+                title=item.title,
+                authors=(),
+                source_kind=item.source_kind,
+                outcome="failed",
+                reason_code="TEST_FAILURE",
+                detail="earlier failure",
+            )
+        )
+    result = run_command(
+        context.for_job("test"), ConfirmPlanCommand(topic_slug=slug), _ignore_event, DonePrompt()
+    )
+    assert isinstance(result, BuildSummary)
+    assert result.status == "partial_with_errors"
+
+
+def test_padded_api_key_is_stripped_and_saved(context: RuntimeContext) -> None:
+    command = ConfigureLlmCommand.model_validate(
+        {
+            "preset": "custom",
+            "base_url": "http://127.0.0.1:9/v1",
+            "model": "m",
+            "api_key": f"  {TEST_KEY}  ",
+        }
+    )
+    result = _info(context, command)
+    assert isinstance(result, SetupResult)
+    assert result.saved
+    assert TEST_KEY in context.paths.secrets_file.read_text(encoding="utf-8")
+
+
+def test_api_key_with_a_line_break_is_refused_without_writing_settings(
+    context: RuntimeContext,
+) -> None:
+    command = ConfigureLlmCommand.model_validate(
+        {
+            "preset": "custom",
+            "base_url": "http://127.0.0.1:9/v1",
+            "model": "m",
+            "api_key": f"{TEST_KEY}\nextra",
+        }
+    )
+    result = _info(context, command)
+    assert isinstance(result, SetupResult)
+    assert not result.saved
+    assert not context.paths.runtime_config_file.exists()
+
+
+def test_doctor_provisioning_survives_ocr_download_errors(
+    context: RuntimeContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def _fail(ctx: RuntimeContext, scripts: object) -> object:
+        _ = (ctx, scripts)
+        raise OSError
+
+    def _skip(ctx: RuntimeContext) -> None:
+        _ = ctx
+
+    monkeypatch.setattr("m15_pipeline.doctor.fetch_model", _skip)
+    monkeypatch.setattr("m15_pipeline.doctor.fetch_ocr_models", _fail)
+    report = _info(context, DoctorCommand(provision=True))
+    assert isinstance(report, DoctorReport)
+    assert len(report.checks) == 7

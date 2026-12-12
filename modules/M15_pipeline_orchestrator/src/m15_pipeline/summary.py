@@ -13,6 +13,7 @@ class RunTally:
         self.skipped_unavailable = 0
         self.deferred_human = 0
         self.failed = 0
+        self.prior_failed = False
         self.skipped_already_committed = 0
         self.deferred_titles: list[str] = []
 

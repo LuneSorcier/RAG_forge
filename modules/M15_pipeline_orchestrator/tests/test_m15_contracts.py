@@ -7,8 +7,10 @@ from m15_pipeline.contracts import (
     BuildSettings,
     ConfigureLlmCommand,
     ConfirmPlanCommand,
+    OperatorNotice,
     PipelineCommand,
     PipelineEvent,
+    QueryCommand,
     SourceFinished,
     StageChanged,
 )
@@ -70,3 +72,31 @@ def test_api_key_is_hidden_in_command_text() -> None:
     )
     assert "sk-hidden-value-123" not in repr(command)
     assert "sk-hidden-value-123" not in command.model_dump_json()
+
+
+@pytest.mark.parametrize("value", [True, False, float("nan"), float("inf")])
+def test_topic_similarity_refuses_booleans_and_non_finite_numbers(value: object) -> None:
+    with pytest.raises(ValidationError):
+        BuildSettings.model_validate({"min_topic_similarity": value})
+
+
+@pytest.mark.parametrize("value", [True, False, 0, -1])
+def test_top_k_refuses_booleans_and_non_positive_numbers(value: object) -> None:
+    with pytest.raises(ValidationError):
+        QueryCommand.model_validate({"topic_slug": "x", "query_text": "q", "top_k": value})
+
+
+@pytest.mark.parametrize("value", [[True], [False], [0], [-2], [1, 0]])
+def test_excluded_numbers_refuse_booleans_and_non_positive_numbers(value: list[object]) -> None:
+    with pytest.raises(ValidationError):
+        ConfirmPlanCommand.model_validate({"topic_slug": "x", "excluded_numbers": value})
+
+
+def test_notice_timeout_and_staging_count_refuse_booleans() -> None:
+    fields = {"handoff_id": "h", "title": "t", "page_url": "u", "instruction": "i"}
+    with pytest.raises(ValidationError):
+        OperatorNotice.model_validate({**fields, "timeout_seconds": True})
+    with pytest.raises(ValidationError):
+        StageChanged.model_validate(
+            {"run_id": "r", "job_id": None, "staging_files_active": True, "stage": "plan"}
+        )
