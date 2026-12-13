@@ -1,22 +1,40 @@
 import queue
 import threading
+from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 
-from m02_runtime.api import RuntimeContext
+from m02_runtime.api import RuntimeContext, open_runtime
+from m02_runtime.contracts import RuntimeOpenRequest
 from m15_pipeline.contracts import (
     BuildCommand,
+    BuildSummary,
     OperatorNotice,
     OperatorPrompt,
     PipelineCommand,
-    PipelineEvent,
     PipelineResult,
+    RunFinished,
     WarningRaised,
 )
 from m17_web_ui import jobs
 from m17_web_ui.contracts import WebUiError
 from m17_web_ui.handoffs import HandoffBroker, WebOperatorPrompt
 from m17_web_ui.jobs import BuildJob, JobRegistry, StreamEnd
+
+TEST_KEY: str = "sk-M17-PYTEST-KEY-001"
+
+
+@pytest.fixture
+def web_context(tmp_path: Path) -> Iterator[RuntimeContext]:
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "secrets.env").write_text(
+        f"RAG_FORGE_LLM_API_KEY={TEST_KEY}\n", encoding="utf-8"
+    )
+    cache_root = Path(__file__).resolve().parents[3] / ".runtime"
+    request = RuntimeOpenRequest(repo_root=tmp_path, process_kind="web", cache_root=cache_root)
+    with open_runtime(request) as context:
+        yield context
 
 
 def _drain(job: BuildJob) -> list[object]:
@@ -43,6 +61,8 @@ def test_worker_turns_any_error_into_a_failed_status(
     job = registry.start(BuildCommand(prompt="x"), "x")
     items = _drain(job)
     assert isinstance(items[0], WarningRaised)
+    assert isinstance(items[-2], RunFinished)
+    assert items[-2].summary.status == "failed"
     assert items[-1] == StreamEnd("failed")
     assert job.status == "failed"
     assert not job.is_active()
@@ -105,8 +125,6 @@ def test_prompt_returns_the_delivered_decision(web_context: RuntimeContext) -> N
         instruction="Sign in",
         timeout_seconds=30,
     )
-    seen: list[PipelineEvent] = []
-    assert seen == []
     answer = threading.Thread(target=lambda: broker.deliver("h-1", "skip"))
     answer.start()
     decision = prompt.ask(notice)
@@ -127,3 +145,37 @@ def test_prompt_times_out_when_cancelled(web_context: RuntimeContext) -> None:
         timeout_seconds=30,
     )
     assert prompt.ask(notice).action == "timed_out"
+
+
+def test_second_confirm_of_a_paused_job_is_refused(
+    web_context: RuntimeContext, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def pause(
+        context: RuntimeContext, command: PipelineCommand, sink: object, prompt: OperatorPrompt
+    ) -> PipelineResult:
+        _ = (command, sink, prompt)
+        return BuildSummary(
+            run_id=context.run_id,
+            job_id=context.job_id,
+            topic_slug="slug",
+            status="paused_for_review",
+            knowledge_pack_relpath="",
+            sources_planned=0,
+            sources_committed=0,
+            sources_rejected=0,
+            sources_skipped_unavailable=0,
+            sources_deferred_human=0,
+            sources_failed=0,
+            sources_skipped_already_committed=0,
+            runtime_log_relpath="",
+        )
+
+    monkeypatch.setattr(jobs, "run_command", pause)
+    registry = JobRegistry(web_context, HandoffBroker())
+    paused = registry.start(BuildCommand(prompt="x"), "slug")
+    _drain(paused)
+    assert paused.status == "paused_for_review"
+    _drain(registry.confirm(paused.job_id, ()))
+    with pytest.raises(WebUiError) as repeat:
+        registry.confirm(paused.job_id, ())
+    assert repeat.value.status_code == 409

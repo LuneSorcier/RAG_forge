@@ -39,6 +39,20 @@ def test_no_free_port_raises() -> None:
             holder.close()
 
 
+def test_top_port_busy_raises_no_free_port_instead_of_overflowing() -> None:
+    blocker = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        try:
+            blocker.bind((LOOPBACK_HOST, 65535))
+        except OSError:
+            pytest.skip("port 65535 is not available")
+        blocker.listen(1)
+        with pytest.raises(NoFreePortError):
+            bind_listener(65535, 3)
+    finally:
+        blocker.close()
+
+
 def test_settings_defaults_match_the_spec() -> None:
     settings = WebUiSettings()
     assert (settings.port, settings.port_attempts, settings.auto_open_browser) == (8765, 10, True)

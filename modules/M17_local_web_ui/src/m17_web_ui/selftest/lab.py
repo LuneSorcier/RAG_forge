@@ -11,6 +11,7 @@ from m02_runtime.contracts import JsonValue
 from m15_pipeline.contracts import HandoffRequested, PipelineEvent, RunFinished, SourceStarted
 from m17_web_ui.app import assemble_app
 from m17_web_ui.contracts import AUTH_HEADER_NAME, AUTH_QUERY_NAME, WebBuildJobResponse
+from m17_web_ui.jobs import STATUS_FROM_SUMMARY
 from m17_web_ui.server import background_server, bind_listener
 
 SELF_TEST_TOKEN: str = "selftest-token-0123456789abcdef"
@@ -26,10 +27,6 @@ class SelfTestCheck(BaseModel, frozen=True, extra="forbid"):
     passed: bool
     expected: str
     actual: str
-
-
-class StatusFrame(BaseModel, frozen=True, extra="forbid"):
-    status: str
 
 
 def verdict(sentence: str, expected: str, actual: str) -> SelfTestCheck:
@@ -87,19 +84,16 @@ class WebLab:
         final_status = "stream_ended_without_status"
         deadline = time.monotonic() + STREAM_DEADLINE_SECONDS
         params = {AUTH_QUERY_NAME: SELF_TEST_TOKEN}
-        name = ""
         with self.client.stream("GET", job.events_url, params=params) as response:
             for line in response.iter_lines():
                 if time.monotonic() > deadline:
                     final_status = "stream_deadline_exceeded"
                     break
-                if line.startswith("event:"):
-                    name = line.removeprefix("event:").strip()
-                elif line.startswith("data:") and name == "job_status":
-                    final_status = StatusFrame.model_validate_json(line[5:].strip()).status
-                elif line.startswith("data:"):
+                if line.startswith("data:"):
                     event = _decode_event(line[5:].strip())
                     events.append(event)
+                    if isinstance(event, RunFinished):
+                        final_status = STATUS_FROM_SUMMARY[event.summary.status]
                     if on_event is not None:
                         on_event(event)
         return StreamRecord(tuple(events), final_status)

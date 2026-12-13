@@ -1,6 +1,6 @@
 from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, Field, SecretStr, field_validator
 
 from m02_runtime.contracts import DepthProfileName, ExecutionMode, LanguageCode
 from m15_pipeline.contracts import LlmPreset
@@ -32,6 +32,14 @@ class WebStartBuildPayload(BaseModel, frozen=True, extra="forbid"):
         default=None, description="Search Languages ticked in the form"
     )
     demo: Literal["none", "standard", "handoff"] = Field(default="none", description="Demo kit")
+
+    @field_validator("prompt")
+    @classmethod
+    def _prompt_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            message = "prompt must not be empty"
+            raise ValueError(message)
+        return value
 
 
 class WebResumeBuildPayload(BaseModel, frozen=True, extra="forbid"):

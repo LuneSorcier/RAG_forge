@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from m17_web_ui.contracts import LOOPBACK_HOST
 
 START_WAIT_SECONDS: float = 15.0
+MAX_PORT: int = 65535
 
 
 class NoFreePortError(OSError):
@@ -21,6 +22,8 @@ class NoFreePortError(OSError):
 def bind_listener(first_port: int, attempts: int) -> socket.socket:
     for offset in range(attempts + 1):
         port = 0 if first_port == 0 else first_port + offset
+        if port > MAX_PORT:
+            break
         candidate = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         try:
             candidate.bind((LOOPBACK_HOST, port))

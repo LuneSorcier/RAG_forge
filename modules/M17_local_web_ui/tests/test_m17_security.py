@@ -1,7 +1,13 @@
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
-from m02_runtime.api import RuntimeContext
+from m02_runtime.api import RuntimeContext, open_runtime
+from m02_runtime.contracts import RuntimeOpenRequest
+from m17_web_ui import api
 from m17_web_ui.app import assemble_app
 from m17_web_ui.contracts import AUTH_HEADER_NAME
 from m17_web_ui.handoffs import HandoffBroker
@@ -10,6 +16,19 @@ from m17_web_ui.routes import build_router
 from m17_web_ui.services import WebServices
 
 TEST_TOKEN: str = "pytest-token-0123456789"
+TEST_KEY: str = "sk-M17-PYTEST-KEY-001"
+
+
+@pytest.fixture
+def web_context(tmp_path: Path) -> Iterator[RuntimeContext]:
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config" / "secrets.env").write_text(
+        f"RAG_FORGE_LLM_API_KEY={TEST_KEY}\n", encoding="utf-8"
+    )
+    cache_root = Path(__file__).resolve().parents[3] / ".runtime"
+    request = RuntimeOpenRequest(repo_root=tmp_path, process_kind="web", cache_root=cache_root)
+    with open_runtime(request) as context:
+        yield context
 
 
 def _client(context: RuntimeContext) -> TestClient:
@@ -101,3 +120,25 @@ def test_setup_stores_the_key_and_the_reply_has_no_key(web_context: RuntimeConte
     stored = web_context.secret("RAG_FORGE_LLM_API_KEY")
     assert stored is not None
     assert stored.get_secret_value() == "sk-M17-PYTEST-STORED-77"
+
+
+def test_public_factory_app_accepts_its_own_token_and_describes_every_route(
+    web_context: RuntimeContext,
+) -> None:
+    app = api.create_app(web_context)
+    client = TestClient(app, base_url="http://127.0.0.1:8765")
+    token = str(app.state.auth_token)
+    assert client.get("/api/packs").status_code == 403
+    assert client.get("/api/packs", params={"token": token}).status_code == 200
+    routes = [route for route in app.routes if isinstance(route, APIRoute)]
+    assert all(route.description for route in routes)
+    assert "/" in {route.path for route in routes}
+
+
+def test_blank_prompt_is_refused_before_any_build_starts(web_context: RuntimeContext) -> None:
+    client = _client(web_context)
+    for prompt in ("", "   "):
+        reply = client.post(
+            "/api/builds", json={"prompt": prompt}, headers={AUTH_HEADER_NAME: TEST_TOKEN}
+        )
+        assert reply.status_code == 422

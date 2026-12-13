@@ -10,18 +10,19 @@ export function startSetupPage() {
     submitEvent.preventDefault();
     status.textContent = "Saving...";
     const typedKey = keyField.value.trim();
+    const keyChanged = typedKey !== "" && typedKey !== SAVED_DOTS;
     const payload = {
       preset: document.getElementById("setup-preset").value,
       base_url: document.getElementById("setup-url").value.trim() || null,
       model: document.getElementById("setup-model").value.trim() || null,
-      api_key: typedKey || null,
+      api_key: keyChanged ? typedKey : null,
     };
     const reply = await postJson("/api/setup", payload);
     if (!reply.ok || !reply.data.saved) {
       status.textContent = "Not saved. Check the AI service, address and model.";
       return;
     }
-    keyField.value = typedKey ? SAVED_DOTS : "";
+    keyField.value = keyChanged || typedKey === SAVED_DOTS ? SAVED_DOTS : "";
     status.textContent = reply.data.ai_service_reachable
       ? "Saved. The AI service answered."
       : "Saved. The AI service did not answer yet.";

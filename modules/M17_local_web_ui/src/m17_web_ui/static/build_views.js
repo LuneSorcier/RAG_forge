@@ -77,8 +77,11 @@ export function showHandoff(notice) {
   byId("handoff-panel").hidden = false;
 }
 
-export function showResult(text) {
+export function hideHandoff() {
   byId("handoff-panel").hidden = true;
+}
+
+export function showResult(text) {
   byId("build-result").textContent = text;
 }
 

@@ -33,14 +33,19 @@ export function postJson(path, body) {
 
 export function openEvents(eventsUrl, handlers) {
   const source = new EventSource(`${eventsUrl}?token=${encodeURIComponent(loadToken())}`);
-  const names = Object.keys(handlers);
+  const names = Object.keys(handlers).filter((name) => name !== "error");
   for (const name of names) {
     source.addEventListener(name, (message) => {
       handlers[name](JSON.parse(message.data));
     });
   }
-  source.addEventListener("job_status", () => source.close());
-  source.onerror = () => source.close();
+  source.addEventListener("run_finished", () => source.close());
+  source.onerror = () => {
+    source.close();
+    if (handlers.error) {
+      handlers.error();
+    }
+  };
   return source;
 }
 

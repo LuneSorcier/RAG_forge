@@ -6,7 +6,7 @@ from types import MappingProxyType
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from m02_runtime.api import RuntimeContext
@@ -86,5 +86,11 @@ def assemble_app(context: RuntimeContext, token: str) -> FastAPI:
     app.add_exception_handler(RequestValidationError, _invalid_response)
     _install_request_log(app, context)
     app.include_router(build_router(services))
+    app.state.auth_token = token
+
+    @app.get("/", description="Serve the local RAG Forge web interface.")
+    def index() -> FileResponse:
+        return FileResponse(static_dir() / "index.html")
+
     app.mount("/", StaticFiles(directory=static_dir(), html=True), name="static")
     return app

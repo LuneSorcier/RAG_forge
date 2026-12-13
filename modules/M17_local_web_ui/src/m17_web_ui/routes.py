@@ -1,4 +1,3 @@
-import json
 import queue
 from collections.abc import AsyncIterator
 
@@ -51,7 +50,6 @@ async def _frames(job: BuildJob) -> AsyncIterator[ServerSentEvent]:
         if item is None:
             continue
         if isinstance(item, StreamEnd):
-            yield ServerSentEvent(data=json.dumps({"status": item.status}), event="job_status")
             return
         yield item
 

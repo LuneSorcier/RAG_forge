@@ -1,5 +1,6 @@
 import { element, getJson, openEvents, postJson } from "/api.js";
 import {
+  hideHandoff,
   resetProgress,
   showHandoff,
   showPacks,
@@ -12,61 +13,80 @@ import {
   unticked,
 } from "/build_views.js";
 
-const state = { jobId: null, running: false, defaultsLoaded: false };
-
 function byId(name) {
   return document.getElementById(name);
 }
 
-function setRunning(running) {
+function setRunning(state, running) {
   state.running = running;
   byId("build-start").disabled = running;
   byId("build-cancel").hidden = !running;
 }
 
 function describe(summary) {
-  return `Finished: ${summary.status}. Saved ${summary.sources_committed} of ${summary.sources_planned} sources.`;
+  const parts = [
+    `Finished: ${summary.status}. Saved ${summary.sources_committed} of ${summary.sources_planned} sources.`,
+  ];
+  if (summary.failure_message) {
+    parts.push(summary.failure_message);
+  }
+  if (summary.sources_deferred_human > 0) {
+    parts.push(`${summary.sources_deferred_human} sources need a human sign-in. Resume in Review-Plan Mode to retry.`);
+  }
+  return parts.join(" ");
 }
 
-function follow(job) {
+function follow(state, job) {
   state.jobId = job.job_id;
   resetProgress();
-  setRunning(true);
+  setRunning(state, true);
   const track = (handler) => (event) => {
     showStaging(event);
     handler(event);
+  };
+  const finish = (event) => {
+    hideHandoff();
+    showResult(describe(event.summary));
+    setRunning(state, false);
+    showPacks((slug) => resumePack(state, slug));
   };
   openEvents(job.events_url, {
     stage_changed: track(showStage),
     source_started: track(showSourceStarted),
     source_finished: track(showSourceFinished),
-    review_ready: track((event) => showReview(event, confirmPlan)),
+    review_ready: track((event) => showReview(event, () => confirmPlan(state))),
     handoff_requested: track((event) => showHandoff(event.notice)),
+    handoff_deferred: track((event) => showResult(`Sign-in deferred: ${event.title}`)),
     warning_raised: track((event) => showResult(event.message)),
-    run_finished: track((event) => showResult(describe(event.summary))),
-    job_status: () => {
-      setRunning(false);
-      showPacks(resumePack);
+    run_finished: track(finish),
+    error: () => {
+      hideHandoff();
+      setRunning(state, false);
+      showResult("Lost the connection to the build. You can start it again.");
     },
   });
 }
 
-async function launch(path, body) {
+async function launch(state, path, body) {
   const reply = await postJson(path, body);
   if (!reply.ok) {
     showResult(typeof reply.data.detail === "string" ? reply.data.detail : "The request failed");
     return;
   }
-  follow(reply.data);
+  follow(state, reply.data);
 }
 
-function confirmPlan() {
+function confirmPlan(state) {
   byId("review-panel").hidden = true;
-  launch(`/api/builds/${encodeURIComponent(state.jobId)}/confirm`, { excluded_numbers: unticked() });
+  launch(state, `/api/builds/${encodeURIComponent(state.jobId)}/confirm`, {
+    excluded_numbers: unticked(),
+  });
 }
 
-function resumePack(topicSlug) {
-  launch(`/api/builds/${encodeURIComponent(topicSlug)}/resume`, {});
+function resumePack(state, topicSlug) {
+  launch(state, `/api/builds/${encodeURIComponent(topicSlug)}/resume`, {
+    execution_mode: byId("build-review").checked ? "review_plan" : null,
+  });
 }
 
 function chosenLanguages() {
@@ -74,9 +94,9 @@ function chosenLanguages() {
   return Array.from(boxes).map((box) => box.value);
 }
 
-function submitBuild(submitEvent) {
+function submitBuild(state, submitEvent) {
   submitEvent.preventDefault();
-  launch("/api/builds", {
+  launch(state, "/api/builds", {
     prompt: byId("build-prompt").value,
     depth_profile: byId("build-depth").value,
     execution_mode: byId("build-review").checked ? "review_plan" : "full_auto",
@@ -85,7 +105,7 @@ function submitBuild(submitEvent) {
   });
 }
 
-async function loadDefaults() {
+async function loadDefaults(state) {
   const reply = await getJson("/api/build-defaults");
   if (!reply.ok) {
     return;
@@ -108,16 +128,17 @@ async function loadDefaults() {
 }
 
 export function startBuildPage() {
-  byId("build-form").addEventListener("submit", submitBuild);
+  const state = { jobId: null, running: false, defaultsLoaded: false };
+  byId("build-form").addEventListener("submit", (submitEvent) => submitBuild(state, submitEvent));
   byId("build-cancel").addEventListener("click", () => {
     postJson(`/api/builds/${encodeURIComponent(state.jobId)}/cancel`);
   });
   document.addEventListener("pageshown", (shown) => {
     if (shown.detail === "build" && !state.running) {
       if (!state.defaultsLoaded) {
-        loadDefaults();
+        loadDefaults(state);
       }
-      showPacks(resumePack);
+      showPacks((slug) => resumePack(state, slug));
     }
   });
 }

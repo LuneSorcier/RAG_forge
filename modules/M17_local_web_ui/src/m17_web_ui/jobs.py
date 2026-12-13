@@ -14,6 +14,7 @@ from m15_pipeline.contracts import (
     PipelineEvent,
     PipelineResult,
     ResumeCommand,
+    RunFinished,
     WarningRaised,
 )
 from m17_web_ui.contracts import MODULE_ID, JobStatus, WebBuildJobResponse, WebUiError
@@ -48,6 +49,7 @@ class BuildJob:
         self.stream: queue.Queue[StreamItem] = queue.Queue()
         self._lock = threading.Lock()
         self._status: JobStatus = "running"
+        self._confirmed = False
 
     @property
     def job_id(self) -> str:
@@ -57,6 +59,14 @@ class BuildJob:
     def status(self) -> JobStatus:
         with self._lock:
             return self._status
+
+    def awaiting_confirmation(self) -> bool:
+        with self._lock:
+            return self._status == "paused_for_review" and not self._confirmed
+
+    def mark_confirmed(self) -> None:
+        with self._lock:
+            self._confirmed = True
 
     def is_active(self) -> bool:
         return self.status in ACTIVE_STATUSES
@@ -95,6 +105,25 @@ def _status_of(result: PipelineResult) -> JobStatus:
     return "failed"
 
 
+def _failed_summary(job: BuildJob, error: Exception) -> BuildSummary:
+    return BuildSummary(
+        run_id=job.context.run_id,
+        job_id=job.job_id,
+        topic_slug=job.topic_slug,
+        status="failed",
+        knowledge_pack_relpath="",
+        sources_planned=0,
+        sources_committed=0,
+        sources_rejected=0,
+        sources_skipped_unavailable=0,
+        sources_deferred_human=0,
+        sources_failed=0,
+        sources_skipped_already_committed=0,
+        failure_message=f"The build stopped with an error ({type(error).__name__})",
+        runtime_log_relpath=job.context.logger.log_file.name,
+    )
+
+
 class JobRegistry:
     def __init__(self, context: RuntimeContext, broker: HandoffBroker) -> None:
         self._context = context
@@ -104,10 +133,17 @@ class JobRegistry:
 
     def start(self, command: WebJobCommand, topic_slug: str) -> BuildJob:
         with self._lock:
-            if any(existing.is_active() for existing in self._jobs.values()):
-                raise WebUiError.busy()
-            job = BuildJob(self._context.for_job("build"), topic_slug)
-            self._jobs[job.job_id] = job
+            job = self._register(topic_slug)
+        return self._spawn(job, command)
+
+    def _register(self, topic_slug: str) -> BuildJob:
+        if any(existing.is_active() for existing in self._jobs.values()):
+            raise WebUiError.busy()
+        job = BuildJob(self._context.for_job("build"), topic_slug)
+        self._jobs[job.job_id] = job
+        return job
+
+    def _spawn(self, job: BuildJob, command: WebJobCommand) -> BuildJob:
         worker = threading.Thread(
             target=self._work, args=(job, command), name=f"build-{job.job_id}", daemon=True
         )
@@ -122,13 +158,18 @@ class JobRegistry:
         return job
 
     def confirm(self, job_id: str, excluded_numbers: tuple[int, ...]) -> BuildJob:
-        previous = self.get(job_id)
-        if previous.status != "paused_for_review":
-            raise WebUiError.not_paused(job_id)
+        with self._lock:
+            previous = self._jobs.get(job_id)
+            if previous is None:
+                raise WebUiError.unknown_job(job_id)
+            if not previous.awaiting_confirmation():
+                raise WebUiError.not_paused(job_id)
+            job = self._register(previous.topic_slug)
+            previous.mark_confirmed()
         command = ConfirmPlanCommand(
             topic_slug=previous.topic_slug, excluded_numbers=excluded_numbers
         )
-        return self.start(command, previous.topic_slug)
+        return self._spawn(job, command)
 
     def cancel(self, job_id: str) -> BuildJob:
         job = self.get(job_id)
@@ -165,6 +206,14 @@ class JobRegistry:
                     job_id=job.job_id,
                     staging_files_active=0,
                     message=f"The build stopped with an error ({type(error).__name__})",
+                )
+            )
+            job.emit(
+                RunFinished(
+                    run_id=job.context.run_id,
+                    job_id=job.job_id,
+                    staging_files_active=0,
+                    summary=_failed_summary(job, error),
                 )
             )
         finally:
