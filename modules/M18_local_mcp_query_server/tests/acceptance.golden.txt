@@ -1,0 +1,10 @@
+[PASS] The server started and offered 4 tools
+[PASS] The search tool returned 3 results from the sample pack, each with title, page and score
+[PASS] The document tool returned the full text of Sample Source A
+[PASS] The manifest tool listed 3 saved sources and 1 rejected source
+[PASS] The topic name "../secrets" was refused with "invalid topic name"
+[PASS] Nothing except the server's replies was sent over its connection to the AI app
+[PASS] The setup command printed by mcp-config starts the server, and it offers 4 tools
+[PASS] Search results are marked as untrusted text for the AI app
+[PASS] All automated tests of this module passed
+[PASS] The run log has entries from this module and does not contain the test key
