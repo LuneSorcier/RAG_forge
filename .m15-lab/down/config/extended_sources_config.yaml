@@ -1,0 +1,21 @@
+{
+  "schema_version": "1.0",
+  "enabled": true,
+  "request_delay_seconds": {
+    "min": 0.0,
+    "max": 0.1
+  },
+  "health_check_timeout_seconds": 5,
+  "human_handoff_timeout_seconds": 3,
+  "sources": {
+    "portal": {
+      "enabled": true,
+      "adapter": "academic_portal",
+      "base_url": "http://127.0.0.1:50230/down",
+      "fallback_urls": [],
+      "supported_identifiers": [
+        "doi"
+      ]
+    }
+  }
+}

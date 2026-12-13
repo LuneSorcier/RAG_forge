@@ -1,11 +1,16 @@
 from typing import override
 
 from m02_runtime.api import RuntimeContext
-from m02_runtime.contracts import ExecutionMode
+from m02_runtime.contracts import ConfigInvalid, ExecutionMode
 from m11_staging_guard.api import NoExtendedAccess
 from m11_staging_guard.contracts import ExtendedAccessPort
 from m12_extended_access.api import build_extended_access, check_endpoints, is_configured
-from m12_extended_access.contracts import HandoffDecision, HandoffNotice, OperatorHandoff
+from m12_extended_access.contracts import (
+    ENDPOINT_WARNING,
+    HandoffDecision,
+    HandoffNotice,
+    OperatorHandoff,
+)
 from m15_pipeline.contracts import OperatorNotice, OperatorPrompt
 from m15_pipeline.events import EventEmitter
 from m15_pipeline.handoff import operator_gate
@@ -35,10 +40,16 @@ def production_extended(
     prompt: OperatorPrompt,
     execution_mode: ExecutionMode,
 ) -> ExtendedAccessPort:
-    if not is_configured(context):
+    try:
+        if not is_configured(context):
+            return NoExtendedAccess()
+        reports = check_endpoints(context)
+        for report in reports:
+            if report.warning_message is not None:
+                emitter.warning(report.warning_message)
+        return build_extended_access(
+            context, OperatorBridge(emitter, prompt), execution_mode, reports
+        )
+    except ConfigInvalid as error:
+        emitter.warning(f"{ENDPOINT_WARNING}: {error}")
         return NoExtendedAccess()
-    reports = check_endpoints(context)
-    for report in reports:
-        if report.warning_message is not None:
-            emitter.warning(report.warning_message)
-    return build_extended_access(context, OperatorBridge(emitter, prompt), execution_mode, reports)

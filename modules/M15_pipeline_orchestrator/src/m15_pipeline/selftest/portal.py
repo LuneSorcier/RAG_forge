@@ -13,10 +13,11 @@ from wsgiref.types import StartResponse, WSGIEnvironment
 from m02_runtime.api import RuntimeContext
 from m02_runtime.contracts import CanonicalSourceId, JsonValue
 from m11_staging_guard.contracts import AcquisitionTarget, DestinationPolicy, DownloadLimits
+from m15_pipeline.demo.content import HYBRID_PAGE
+from m15_pipeline.demo.pdf import build_text_pdf
 
 LOOPBACK_HOST: str = "127.0.0.1"
 PORTAL_DOI: str = "10.5555/rag-forge-m15-portal"
-PAPER_PAYLOAD: bytes = b"%PDF-1.4\nM15 extended access test paper.\n%%EOF\n"
 PORTAL_FORM: str = (
     "<form action='/portal/search'><input type='search' name='request'>"
     "<button type='submit'>Find</button></form>"
@@ -48,7 +49,7 @@ def _route(path: str, query: str) -> tuple[HTTPStatus, HeaderList, bytes]:
     elif path == "/portal/search":
         code, body = HTTPStatus.OK, _search_page(query)
     elif path.startswith("/files/"):
-        code, body, kind = HTTPStatus.OK, PAPER_PAYLOAD, "application/pdf"
+        code, body, kind = HTTPStatus.OK, build_text_pdf((HYBRID_PAGE,)), "application/pdf"
     elif path == "/down":
         code, body = HTTPStatus.SERVICE_UNAVAILABLE, _html("<p>Down</p>")
     return code, [("Content-Type", kind)], body
@@ -131,13 +132,15 @@ def open_portal_lab(context: RuntimeContext) -> Iterator[PortalLab]:
     server = make_server(
         LOOPBACK_HOST, 0, _portal_app, server_class=_ThreadingServer, handler_class=_QuietHandler
     )
-    threading.Thread(
+    worker = threading.Thread(
         target=server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True
-    ).start()
+    )
+    worker.start()
     try:
         yield PortalLab(context, int(server.server_address[1]))
     finally:
         server.shutdown()
+        worker.join()
         server.server_close()
 
 

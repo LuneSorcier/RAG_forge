@@ -1,8 +1,9 @@
 import platform
 import sys
+from typing import Literal
 
 from m02_runtime.api import RuntimeContext
-from m02_runtime.contracts import LANGUAGE_SCRIPT, LogLevel, ScriptName
+from m02_runtime.contracts import LANGUAGE_SCRIPT, ConfigInvalid, LogLevel, ScriptName
 from m03_llm_gateway.api import build_gateway
 from m04_embeddings.api import build_engine, fetch_model
 from m04_embeddings.contracts import EmbeddingModelUnavailable
@@ -17,6 +18,8 @@ from m15_pipeline.contracts import (
     DoctorCommand,
     DoctorReport,
 )
+
+type ExtendedState = Literal["configured", "unconfigured", "invalid"]
 
 SUPPORTED_PYTHON: tuple[int, int] = (3, 12)
 PROVISION_FIX: str = "run: run.bat provision"
@@ -93,19 +96,45 @@ def _staging_check(context: RuntimeContext) -> DoctorCheck:
 
 def _browser_check(context: RuntimeContext) -> DoctorCheck:
     browsers_dir = context.paths.browsers_dir
-    installed = browsers_dir.is_dir() and any(browsers_dir.glob("chromium*"))
+    installed = browsers_dir.is_dir() and any(
+        entry.is_dir() and (entry / "INSTALLATION_COMPLETE").is_file()
+        for entry in browsers_dir.glob("chromium-*")
+    )
     fix = "run: run.bat m12 install-browser"
     return _check("browser", "automation browser for extended access", None if installed else fix)
 
 
+def _extended_state(context: RuntimeContext) -> ExtendedState:
+    try:
+        return "configured" if is_configured(context) else "unconfigured"
+    except ConfigInvalid as error:
+        context.logger.event(MODULE_ID, "WARNING", "extended_config_invalid", {"error": str(error)})
+        return "invalid"
+
+
+def _browser_checks(context: RuntimeContext, state: ExtendedState) -> tuple[DoctorCheck, ...]:
+    if state == "invalid":
+        fix = "fix config/extended_sources_config.yaml"
+        return (_check("browser", "extended access settings are invalid", fix),)
+    return (_browser_check(context),) if state == "configured" else ()
+
+
 def _provision_browser(context: RuntimeContext) -> None:
-    report = install_browser(context)
+    try:
+        report = install_browser(context)
+    except OSError as error:
+        context.logger.event(
+            MODULE_ID, "WARNING", "provision_browser_failed", {"error": str(error)}
+        )
+        return
     level: LogLevel = "INFO" if report.ok else "WARNING"
-    context.logger.event(MODULE_ID, level, "provision_browser_finished", {"ok": report.ok})
+    context.logger.event(
+        MODULE_ID, level, "provision_browser_finished", {"ok": report.ok, "detail": report.detail}
+    )
 
 
-def _provision(context: RuntimeContext) -> None:
-    if is_configured(context):
+def _provision(context: RuntimeContext, *, configured: bool) -> None:
+    if configured:
         _provision_browser(context)
     try:
         fetch_model(context)
@@ -122,8 +151,9 @@ def _provision(context: RuntimeContext) -> None:
 
 
 def run_doctor(context: RuntimeContext, command: DoctorCommand) -> DoctorReport:
+    state = _extended_state(context)
     if command.provision:
-        _provision(context)
+        _provision(context, configured=state == "configured")
     checks = (
         _python_check(),
         *_sqlite_checks(),
@@ -131,7 +161,7 @@ def run_doctor(context: RuntimeContext, command: DoctorCommand) -> DoctorReport:
         _ocr_check(context),
         _ai_check(context),
         _staging_check(context),
-        *((_browser_check(context),) if is_configured(context) else ()),
+        *_browser_checks(context, state),
     )
     for check in checks:
         context.logger.event(

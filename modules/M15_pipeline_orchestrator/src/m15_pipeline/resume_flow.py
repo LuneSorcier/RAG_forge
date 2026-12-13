@@ -2,7 +2,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from m02_runtime.api import RuntimeContext
-from m02_runtime.contracts import ExecutionMode
+from m02_runtime.contracts import Cancelled, ExecutionMode
 from m04_embeddings.contracts import EmbeddingEngine, EmbeddingModelUnavailable
 from m06_harvest_core.api import user_agent
 from m10_acquisition_planner.api import apply_operator_selection, plan_from_json, plan_to_json
@@ -78,6 +78,14 @@ def _ended(
     return finish_run(emitter, build_summary(context, topic_slug, status, RunTally(), message))
 
 
+def _stopped(
+    context: RuntimeContext, emitter: EventEmitter, topic_slug: str, error: Exception
+) -> BuildSummary:
+    if isinstance(error, Cancelled):
+        return finish_run(emitter, build_summary(context, topic_slug, "cancelled", RunTally()))
+    return _ended(context, emitter, topic_slug, str(error))
+
+
 def _selected(plan: AcquisitionPlan, excluded_numbers: tuple[int, ...]) -> AcquisitionPlan:
     kept = tuple(item.canonical_id for item in plan.items if item.rank not in excluded_numbers)
     return apply_operator_selection(plan, kept)
@@ -125,9 +133,9 @@ def _continue_pack(
             return _run_pack(context, PackRun(request, stored, mode, services, kit.rebind), emitter)
     try:
         engine = production_engine(context, stored.embedding_model)
-    except EmbeddingModelUnavailable as error:
-        return _ended(context, emitter, slug, str(error))
-    extended = production_extended(context, emitter, prompt, mode)
+        extended = production_extended(context, emitter, prompt, mode)
+    except (EmbeddingModelUnavailable, Cancelled) as error:
+        return _stopped(context, emitter, slug, error)
     services = production_acquisition(context, engine, extended)
     run = PackRun(request, stored, mode, services, lambda plan: plan)
     return _run_pack(context, run, emitter)

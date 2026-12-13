@@ -163,7 +163,10 @@ def _production_build(
         engine = production_engine(context)
     except EmbeddingModelUnavailable as error:
         return _ended(context, emitter, request.topic_slug, "failed", str(error))
-    extended = production_extended(context, emitter, prompt, request.execution_mode)
+    try:
+        extended = production_extended(context, emitter, prompt, request.execution_mode)
+    except Cancelled:
+        return _ended(context, emitter, request.topic_slug, "cancelled")
     job = BuildJob(
         request=request,
         planning=production_planning(context, engine),
