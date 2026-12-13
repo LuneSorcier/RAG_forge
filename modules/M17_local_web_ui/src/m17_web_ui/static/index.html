@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAG Forge</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+<h1>RAG Forge</h1>
+<nav>
+<a href="#setup" data-page="setup">Setup</a>
+<a href="#build" data-page="build">Build</a>
+<a href="#search" data-page="search">Search</a>
+</nav>
+</header>
+<main>
+<section id="page-setup" data-page="setup">
+<h2>Setup</h2>
+<form id="setup-form">
+<label>AI service
+<select id="setup-preset">
+<option value="ollama_local">Local AI (Ollama)</option>
+<option value="openai">OpenAI</option>
+<option value="gemini">Gemini</option>
+<option value="openrouter">OpenRouter</option>
+<option value="custom">Custom</option>
+</select>
+</label>
+<label>Base URL (custom only)
+<input id="setup-url" type="text" autocomplete="off">
+</label>
+<label>Model
+<input id="setup-model" type="text" autocomplete="off">
+</label>
+<label>API key
+<input id="setup-key" type="password" autocomplete="off">
+</label>
+<button type="submit">Save</button>
+<p id="setup-status" role="status"></p>
+</form>
+</section>
+<section id="page-build" data-page="build" hidden>
+<h2>Build a Knowledge Pack</h2>
+<form id="build-form">
+<label>Topic
+<input id="build-prompt" type="text" value="Offline Hybrid RAG" autocomplete="off">
+</label>
+<label>Depth
+<select id="build-depth">
+<option value="quick">Quick</option>
+<option value="standard">Standard</option>
+<option value="deep">Deep</option>
+<option value="mariana_deep">Mariana Deep</option>
+</select>
+</label>
+<label>Data
+<select id="build-demo">
+<option value="none">Real sources</option>
+<option value="standard">Demo data</option>
+<option value="handoff">Demo sign-in data</option>
+</select>
+</label>
+<label class="inline">
+<input id="build-review" type="checkbox"> Review-Plan Mode
+</label>
+<fieldset>
+<legend>Search Languages</legend>
+<div id="build-languages"></div>
+</fieldset>
+<button id="build-start" type="submit">Build</button>
+<button id="build-cancel" type="button" hidden>Cancel</button>
+</form>
+<div id="progress-panel" hidden>
+<progress id="progress-bar" value="0" max="1"></progress>
+<p id="progress-label" role="status"></p>
+<p>Raw files on disk: <strong id="staging-count">0</strong></p>
+<ol id="source-list"></ol>
+</div>
+<div id="review-panel" hidden>
+<h3>Review-Plan</h3>
+<ul id="review-list"></ul>
+<button id="review-confirm" type="button">Confirm</button>
+</div>
+<div id="handoff-panel" hidden>
+<h3>Operator action required</h3>
+<p id="handoff-title"></p>
+<p id="handoff-instruction"></p>
+<p><a id="handoff-link" target="_blank" rel="noopener noreferrer"></a></p>
+<button id="handoff-done" type="button">Done</button>
+<button id="handoff-skip" type="button">Skip</button>
+</div>
+<p id="build-result" role="status"></p>
+<h3>Saved packs</h3>
+<ul id="pack-list"></ul>
+</section>
+<section id="page-search" data-page="search" hidden>
+<h2>Search</h2>
+<form id="search-form">
+<label>Pack
+<select id="search-pack"></select>
+</label>
+<label>Query
+<input id="search-query" type="text" autocomplete="off">
+</label>
+<button type="submit">Search</button>
+</form>
+<p id="search-status" role="status"></p>
+<ol id="search-results"></ol>
+</section>
+</main>
+<script type="module" src="/app.js"></script>
+</body>
+</html>

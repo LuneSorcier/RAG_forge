@@ -1,0 +1,12 @@
+[PASS] The web page opens only from this computer, not from the network
+[PASS] A demo build started from the web page showed progress for 6 sources and ended "completed"
+[PASS] Review-Plan: the plan was shown, 2 sources were unticked, and only 4 were downloaded
+[PASS] The Cancel button stopped a running demo build, which ended "cancelled"
+[PASS] A second build started while one is running is refused with "A build is already running"
+[PASS] In the sign-in demo, the web page showed the operator prompt, and clicking Done continued the build
+[PASS] A search for "hybrid search" returned at least 1 result with title and page
+[PASS] A request coming from another website was refused
+[PASS] The setup form saved the key and never sent it back
+[PASS] All automated tests of this module passed
+[PASS] The run log has entries from this module and does not contain the test key
+[PASS] The judge's own folder watcher saw at most 1 raw file, and 0 at the end
