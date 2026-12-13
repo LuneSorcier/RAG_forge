@@ -19,6 +19,7 @@ members = [
     "m13-content-extractor",
     "m14-knowledge-store",
     "m15-pipeline",
+    "m16-cli",
 ]
 constraints = [
     { name = "anyascii", specifier = "==0.3.3" },
@@ -868,6 +869,23 @@ requires-dist = [
     { name = "m11-staging-guard", editable = "modules/M11_staging_guard_and_downloader" },
     { name = "m13-content-extractor", editable = "modules/M13_content_extractor_ocr_and_chunker" },
     { name = "m14-knowledge-store", editable = "modules/M14_knowledge_pack_store" },
+    { name = "pydantic" },
+]
+
+[[package]]
+name = "m16-cli"
+version = "0.1.0"
+source = { editable = "modules/M16_headless_cli" }
+dependencies = [
+    { name = "m02-runtime" },
+    { name = "m15-pipeline" },
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "m02-runtime", editable = "modules/M02_runtime_config_and_observability" },
+    { name = "m15-pipeline", editable = "modules/M15_pipeline_orchestrator" },
     { name = "pydantic" },
 ]
 

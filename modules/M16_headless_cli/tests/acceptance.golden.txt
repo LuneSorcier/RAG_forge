@@ -1,0 +1,10 @@
+[PASS] "build --demo standard" printed one line per source and ended with "status: completed"
+[PASS] "build --demo standard --mode review_plan" printed 6 numbered sources and stopped; "confirm --uncheck 2,5" downloaded only 4
+[PASS] A search of the demo pack for 'hybrid search' printed numbered results with title and page
+[PASS] "init" with test answers saved the settings and never printed the API key
+[PASS] "doctor" printed one OK or MISSING line for each of the 7 requirements
+[PASS] In the sign-in demo, the terminal asked for the operator, and pressing Enter continued the build
+[PASS] "build" with the depth "huge" is refused with "depth must be quick, standard, deep or mariana_deep"
+[PASS] "build" with the language "xx" is refused with "unknown language code: xx"
+[PASS] All automated tests of this module passed
+[PASS] The run log has entries from this module and does not contain the test key
