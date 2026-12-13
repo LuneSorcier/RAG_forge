@@ -1,5 +1,6 @@
 import dataclasses
 import json
+import tempfile
 import threading
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
@@ -24,7 +25,6 @@ PORTAL_FORM: str = (
 )
 RESULT_LINK: str = "<a href='/files/paper.pdf'>Download PDF</a>"
 HTML_TYPE: str = "text/html; charset=utf-8"
-LAB_FOLDER: str = ".m15-lab"
 PORTAL_ADAPTER: str = "academic_portal"
 PAGE_TIMEOUT_SECONDS: int = 5
 HANDOFF_TIMEOUT_SECONDS: int = 3
@@ -77,6 +77,7 @@ class _ThreadingServer(ThreadingMixIn, WSGIServer):
 class PortalLab:
     context: RuntimeContext
     port: int
+    lab_root: Path
 
     def url(self, path: str) -> str:
         return urlunsplit(("http", f"{LOOPBACK_HOST}:{self.port}", path, "", ""))
@@ -85,7 +86,7 @@ class PortalLab:
         return DestinationPolicy(user_agent=LAB_USER_AGENT, allowed_loopback_ports=(self.port,))
 
     def scenario(self, name: str, base_path: str) -> RuntimeContext:
-        root = (self.context.paths.repo_root / LAB_FOLDER / name).resolve()
+        root = (self.lab_root / name).resolve()
         config_dir = root / "config"
         config_dir.mkdir(parents=True, exist_ok=True)
         manifest = self.context.paths.selectors_manifest_file.read_text(encoding="utf-8")
@@ -137,7 +138,8 @@ def open_portal_lab(context: RuntimeContext) -> Iterator[PortalLab]:
     )
     worker.start()
     try:
-        yield PortalLab(context, int(server.server_address[1]))
+        with tempfile.TemporaryDirectory(prefix="m15-portal-lab-") as lab_dir:
+            yield PortalLab(context, int(server.server_address[1]), Path(lab_dir))
     finally:
         server.shutdown()
         worker.join()
