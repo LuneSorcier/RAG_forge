@@ -2,11 +2,12 @@ import platform
 import sys
 
 from m02_runtime.api import RuntimeContext
-from m02_runtime.contracts import LANGUAGE_SCRIPT, ScriptName
+from m02_runtime.contracts import LANGUAGE_SCRIPT, LogLevel, ScriptName
 from m03_llm_gateway.api import build_gateway
 from m04_embeddings.api import build_engine, fetch_model
 from m04_embeddings.contracts import EmbeddingModelUnavailable
 from m05_query_planner.contracts import BriefSettings
+from m12_extended_access.api import install_browser, is_configured
 from m13_content_extractor.api import check_ocr_runtime, fetch_ocr_models, ocr_model_status
 from m14_knowledge_store.api import check_sqlite_capabilities
 from m15_pipeline.contracts import (
@@ -90,7 +91,22 @@ def _staging_check(context: RuntimeContext) -> DoctorCheck:
     return _check("staging_empty", f"{leftovers} raw files waiting", fix if leftovers else None)
 
 
+def _browser_check(context: RuntimeContext) -> DoctorCheck:
+    browsers_dir = context.paths.browsers_dir
+    installed = browsers_dir.is_dir() and any(browsers_dir.glob("chromium*"))
+    fix = "run: run.bat m12 install-browser"
+    return _check("browser", "automation browser for extended access", None if installed else fix)
+
+
+def _provision_browser(context: RuntimeContext) -> None:
+    report = install_browser(context)
+    level: LogLevel = "INFO" if report.ok else "WARNING"
+    context.logger.event(MODULE_ID, level, "provision_browser_finished", {"ok": report.ok})
+
+
 def _provision(context: RuntimeContext) -> None:
+    if is_configured(context):
+        _provision_browser(context)
     try:
         fetch_model(context)
     except EmbeddingModelUnavailable as error:
@@ -115,6 +131,7 @@ def run_doctor(context: RuntimeContext, command: DoctorCommand) -> DoctorReport:
         _ocr_check(context),
         _ai_check(context),
         _staging_check(context),
+        *((_browser_check(context),) if is_configured(context) else ()),
     )
     for check in checks:
         context.logger.event(

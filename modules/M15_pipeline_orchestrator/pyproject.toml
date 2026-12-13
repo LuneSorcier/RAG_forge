@@ -13,6 +13,7 @@ dependencies = [
   "m09-community-web",
   "m10-acquisition-planner",
   "m11-staging-guard",
+  "m12-extended-access",
   "m13-content-extractor",
   "m14-knowledge-store",
   "pydantic",
@@ -32,6 +33,7 @@ m08-books-archives = { workspace = true }
 m09-community-web = { workspace = true }
 m10-acquisition-planner = { workspace = true }
 m11-staging-guard = { workspace = true }
+m12-extended-access = { workspace = true }
 m13-content-extractor = { workspace = true }
 m14-knowledge-store = { workspace = true }
 

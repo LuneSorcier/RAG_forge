@@ -11,6 +11,9 @@
 [PASS] The run log contains events from every step: plan, harvest, rank, download, extract, store
 [PASS] Searching the demo pack for "hybrid search" returns at least 1 result with title and page
 [PASS] The health check lists 7 requirements, each marked OK or MISSING
+[PASS] With extended access configured for the test portal, a source with no open link is downloaded through it
+[PASS] An unreachable extended endpoint gives the warning "Check config/extended_sources_config.yaml" and the build goes on with open sources
+[PASS] The health check also lists the automation browser
 [PASS] All automated tests of this module passed
 [PASS] The run log has entries from this module and does not contain the test key
 [PASS] The judge's own folder watcher saw at most 1 raw file, and 0 at the end

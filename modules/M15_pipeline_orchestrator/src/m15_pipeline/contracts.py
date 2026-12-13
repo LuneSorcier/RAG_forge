@@ -32,6 +32,7 @@ type DoctorCheckName = Literal[
     "ocr_models",
     "ai_service",
     "staging_empty",
+    "browser",
 ]
 
 type PositiveCount = Annotated[int, Field(ge=1, strict=True)]

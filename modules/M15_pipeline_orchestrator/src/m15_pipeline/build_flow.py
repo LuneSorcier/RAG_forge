@@ -28,6 +28,7 @@ from m15_pipeline.contracts import (
 from m15_pipeline.conversions import harvest_query, review_view
 from m15_pipeline.demo.kit import DEMO_SLUG_PREFIX, DemoVariant, demo_budgets, open_demo_kit
 from m15_pipeline.events import EventEmitter
+from m15_pipeline.extended import production_extended
 from m15_pipeline.handoff import operator_gate
 from m15_pipeline.services import (
     AcquisitionServices,
@@ -151,7 +152,10 @@ def _plan_and_acquire(context: RuntimeContext, job: BuildJob) -> BuildSummary:
 
 
 def _production_build(
-    context: RuntimeContext, request: BuildRequest, emitter: EventEmitter
+    context: RuntimeContext,
+    request: BuildRequest,
+    emitter: EventEmitter,
+    prompt: OperatorPrompt,
 ) -> BuildSummary:
     if pack_exists(context, request.topic_slug):
         return _ended(context, emitter, request.topic_slug, "failed", PACK_EXISTS_MESSAGE)
@@ -159,10 +163,11 @@ def _production_build(
         engine = production_engine(context)
     except EmbeddingModelUnavailable as error:
         return _ended(context, emitter, request.topic_slug, "failed", str(error))
+    extended = production_extended(context, emitter, prompt, request.execution_mode)
     job = BuildJob(
         request=request,
         planning=production_planning(context, engine),
-        acquisition=production_acquisition(context, engine),
+        acquisition=production_acquisition(context, engine, extended),
         emitter=emitter,
     )
     return _plan_and_acquire(context, job)
@@ -208,5 +213,5 @@ def run_build(
         settings=settings,
     )
     if variant is None:
-        return _production_build(context, request, emitter)
+        return _production_build(context, request, emitter, prompt)
     return _demo_build(context, request, variant, emitter, prompt)

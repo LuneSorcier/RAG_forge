@@ -25,6 +25,14 @@ from m15_pipeline.selftest.checks_demo import (
     check_review_plan,
     demo_build,
 )
+from m15_pipeline.selftest.checks_extended import (
+    BROWSER_SENTENCE,
+    EXTENDED_SENTENCE,
+    UNREACHABLE_SENTENCE,
+    check_browser_listed,
+    check_extended_download,
+    check_unreachable_endpoint,
+)
 from m15_pipeline.selftest.checks_handoff import (
     DEFERRED_SENTENCE,
     OPERATOR_SENTENCE,
@@ -110,6 +118,9 @@ def _planned_checks(context: RuntimeContext) -> list[PlannedCheck]:
         (LOG_STEPS_SENTENCE, lambda: check_log_steps(lab)),
         (SEARCH_SENTENCE, lambda: check_search(lab, full_auto.topic_slug)),
         (DOCTOR_SENTENCE, lambda: check_doctor(lab)),
+        (EXTENDED_SENTENCE, lambda: check_extended_download(context)),
+        (UNREACHABLE_SENTENCE, lambda: check_unreachable_endpoint(context)),
+        (BROWSER_SENTENCE, lambda: check_browser_listed(context)),
     ]
 
 

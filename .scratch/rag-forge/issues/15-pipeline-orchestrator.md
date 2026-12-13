@@ -2,8 +2,7 @@
 
 Status: ready-for-agent
 Blocked by: 01, 02, 03, 04, 05, 06, 07, 08, 09, 10, 11, 13, 14
-Golden SHA-256: 1b9198de2b7e839d3abaffc8b54e7cee98b9ebf7802395559d7b254576746664
-
+Golden SHA-256: df9f614022f3dbc7a64a004453423a0c5c0d88ab6960827886d1f4ad79b04535
 **Source of truth:** `.scratch/rag-forge/spec.md`, section "M15 — Pipeline Orchestrator". Read its Cross-Module Rules, Shared Definitions, Names and Settings first. Where this ticket and the spec differ, the spec wins.
 
 ## What to build

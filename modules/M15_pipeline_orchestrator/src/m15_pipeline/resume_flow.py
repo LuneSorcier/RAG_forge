@@ -21,6 +21,7 @@ from m15_pipeline.contracts import (
 )
 from m15_pipeline.demo.kit import is_demo_slug, open_demo_kit
 from m15_pipeline.events import EventEmitter
+from m15_pipeline.extended import production_extended
 from m15_pipeline.handoff import operator_gate
 from m15_pipeline.services import AcquisitionServices, production_acquisition, production_engine
 from m15_pipeline.summary import RunTally, build_summary, finish_run
@@ -126,7 +127,8 @@ def _continue_pack(
         engine = production_engine(context, stored.embedding_model)
     except EmbeddingModelUnavailable as error:
         return _ended(context, emitter, slug, str(error))
-    services = production_acquisition(context, engine)
+    extended = production_extended(context, emitter, prompt, mode)
+    services = production_acquisition(context, engine, extended)
     run = PackRun(request, stored, mode, services, lambda plan: plan)
     return _run_pack(context, run, emitter)
 
