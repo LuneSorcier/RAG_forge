@@ -23,6 +23,8 @@ MAX_REDIRECTS: int = 10
 RETRY_BACKOFF_SECONDS: float = 0.05
 HTTP_OK_MIN: int = 200
 HTTP_OK_MAX: int = 300
+HTTP_SERVER_ERROR_MIN: int = 500
+RETRYABLE_STATUS_CODES: frozenset[int] = frozenset({408, 429})
 REDIRECT_STATUS_CODES: frozenset[int] = frozenset({301, 302, 303, 307, 308})
 URL_PATTERN: re.Pattern[str] = re.compile(r"https?://[^\s'\"]+")
 EMAIL_PATTERN: re.Pattern[str] = re.compile(
@@ -62,10 +64,14 @@ def _evaluate_response(
     if response.status_code in REDIRECT_STATUS_CODES:
         return _resolve_redirect_step(response, current_url)
     if response.status_code < HTTP_OK_MIN or response.status_code >= HTTP_OK_MAX:
+        retryable = (
+            response.status_code in RETRYABLE_STATUS_CODES
+            or response.status_code >= HTTP_SERVER_ERROR_MIN
+        )
         return DownloadAttemptResult(
             status="failed",
             failure_reason=f"HTTP {response.status_code}",
-            retryable=True,
+            retryable=retryable,
         )
     declared_len = declared_content_length(response)
     if declared_len is not None and declared_len > download_ctx.limits.max_bytes:

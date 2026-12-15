@@ -1,5 +1,5 @@
 from typing import override
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from m02_runtime.api import RunLogger
 from m02_runtime.contracts import JsonValue
@@ -17,21 +17,55 @@ from m07_scholarly.providers_openalex import MODULE_ID
 UNPAYWALL_BASE_URL: str = "https://api.unpaywall.org/v2"
 UNPAYWALL_NAME: str = "unpaywall"
 HTTP_NOT_FOUND: int = 404
+DOI_REDIRECT_HOSTS: frozenset[str] = frozenset({"doi.org", "dx.doi.org"})
+REPOSITORY_HOST_TYPE: str = "repository"
 
 
-def _location_urls(
-    payload: dict[str, JsonValue],
-) -> tuple[tuple[str, ...], tuple[str, ...]]:
+def _is_doi_url(url: str) -> bool:
+    return (urlsplit(url).hostname or "").lower() in DOI_REDIRECT_HOSTS
+
+
+def _ordered_locations(payload: dict[str, JsonValue]) -> list[dict[str, JsonValue]]:
     best = mapping_value(payload.get("best_oa_location"))
     locations = [
         loc
         for entry in list_value(payload.get("oa_locations"))
         if (loc := mapping_value(entry)) is not None
     ]
-    ordered = ([best] if best is not None else []) + locations
-    pdf_urls = dedupe_http_urls([string_value(loc.get("url_for_pdf")) for loc in ordered])
-    fallback_urls = dedupe_http_urls([string_value(loc.get("url")) for loc in ordered])
-    return (pdf_urls, fallback_urls)
+    return ([best] if best is not None else []) + locations
+
+
+def _repository_urls(locations: list[dict[str, JsonValue]]) -> list[str]:
+    urls: list[str] = []
+    for loc in locations:
+        if (string_value(loc.get("host_type")) or "").lower() != REPOSITORY_HOST_TYPE:
+            continue
+        urls.extend(
+            candidate
+            for key in ("url_for_landing_page", "url")
+            if (candidate := string_value(loc.get(key))) is not None
+        )
+    return urls
+
+
+def _partition_doi_urls(urls: list[str]) -> tuple[list[str], list[str]]:
+    non_doi: list[str] = []
+    doi_links: list[str] = []
+    for url in urls:
+        if _is_doi_url(url):
+            doi_links.append(url)
+        else:
+            non_doi.append(url)
+    return (non_doi, doi_links)
+
+
+def _location_urls(payload: dict[str, JsonValue]) -> tuple[str, ...]:
+    ordered = _ordered_locations(payload)
+    pdf_urls = [string_value(loc.get("url_for_pdf")) for loc in ordered]
+    repo_non_doi, repo_doi = _partition_doi_urls(_repository_urls(ordered))
+    remaining = [url for loc in ordered if (url := string_value(loc.get("url"))) is not None]
+    other_non_doi, other_doi = _partition_doi_urls(remaining)
+    return dedupe_http_urls([*pdf_urls, *repo_non_doi, *other_non_doi, *repo_doi, *other_doi])
 
 
 class UnpaywallLocator(OpenAccessLocator):
@@ -55,8 +89,7 @@ class UnpaywallLocator(OpenAccessLocator):
         payload = self._fetch_payload(cleaned_doi, http)
         if payload is None or payload.get("is_oa") is False:
             return ()
-        pdf_urls, fallback_urls = _location_urls(payload)
-        chosen = pdf_urls if pdf_urls else fallback_urls
+        chosen = _location_urls(payload)
         self._logger.event(
             MODULE_ID,
             "INFO",

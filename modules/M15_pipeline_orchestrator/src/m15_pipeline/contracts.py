@@ -14,7 +14,6 @@ from m02_runtime.contracts import (
 
 MODULE_ID: str = "M15"
 PACK_EXISTS_MESSAGE: str = "This pack already exists. Use resume to continue it."
-
 type LlmPreset = Literal["ollama_local", "openai", "gemini", "openrouter", "custom"]
 type PipelineStage = Literal[
     "plan", "harvest", "rank", "review", "download", "extract", "store", "finish"
@@ -35,7 +34,6 @@ type DoctorCheckName = Literal[
     "staging_empty",
     "browser",
 ]
-
 type PositiveCount = Annotated[int, Field(ge=1, strict=True)]
 type TopicSimilarity = Annotated[float, Field(ge=0.0, le=1.0, allow_inf_nan=False, strict=True)]
 
@@ -43,7 +41,8 @@ type TopicSimilarity = Annotated[float, Field(ge=0.0, le=1.0, allow_inf_nan=Fals
 class BuildSettings(BaseModel, frozen=True, extra="forbid"):
     default_depth_profile: DepthProfileName = Field(default="standard", description="Depth")
     default_execution_mode: ExecutionMode = Field(default="full_auto", description="Mode")
-    min_topic_similarity: TopicSimilarity = Field(default=0.30, description="Topic min")
+    min_topic_similarity: TopicSimilarity = Field(default=0.45, description="Topic min")
+    fallback_min_topic_similarity: TopicSimilarity = Field(default=0.50, description="Fallback")
     topic_check_skip_languages: tuple[LanguageCode, ...] = Field(("yo",), description="Skip")
 
 

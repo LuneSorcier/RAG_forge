@@ -61,7 +61,8 @@ def test_events_round_trip_through_json() -> None:
 
 def test_build_settings_defaults_match_the_calibration() -> None:
     settings = BuildSettings()
-    assert settings.min_topic_similarity == pytest.approx(0.30)
+    assert settings.min_topic_similarity == pytest.approx(0.45)
+    assert settings.fallback_min_topic_similarity == pytest.approx(0.50)
     assert settings.topic_check_skip_languages == ("yo",)
     assert settings.default_execution_mode == "full_auto"
 
@@ -78,6 +79,8 @@ def test_api_key_is_hidden_in_command_text() -> None:
 def test_topic_similarity_refuses_booleans_and_non_finite_numbers(value: object) -> None:
     with pytest.raises(ValidationError):
         BuildSettings.model_validate({"min_topic_similarity": value})
+    with pytest.raises(ValidationError):
+        BuildSettings.model_validate({"fallback_min_topic_similarity": value})
 
 
 @pytest.mark.parametrize("value", [True, False, 0, -1])

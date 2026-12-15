@@ -9,6 +9,19 @@ DOC_LINK_SUFFIXES: tuple[str, ...] = (".pdf", ".epub", ".txt")
 HTTP_SCHEMES: frozenset[str] = frozenset({"http", "https"})
 NOISE_SELECTORS: tuple[str, ...] = ("script", "style", "nav", "header", "footer")
 BLANK_LINES_PATTERN: re.Pattern[str] = re.compile(r"\n{3,}")
+PAYWALL_STRIP_SELECTORS: tuple[str, ...] = ("script", "style")
+WHITESPACE_PATTERN: re.Pattern[str] = re.compile(r"\s+")
+PAYWALL_STUB_MAX_WORDS: int = 1500
+PAYWALL_PHRASES: tuple[str, ...] = (
+    "buy this article",
+    "access through your institution",
+    "log in via an institution",
+    "rent or buy",
+    "purchase pdf",
+    "buy article pdf",
+    "purchase this article",
+    "sign in via your institution",
+)
 
 
 def _resolve_doc_url(href: str, source_url: str | None) -> str | None:
@@ -88,3 +101,25 @@ def extract_web_html(
     if extracted is not None and extracted.strip():
         return (extracted.strip(), linked)
     return (html_to_markdown_fallback(html_text), linked)
+
+
+def _normalize_for_match(text: str) -> str:
+    return WHITESPACE_PATTERN.sub(" ", text).strip().casefold()
+
+
+def _visible_html_text(html_text: str) -> str:
+    tree = HTMLParser(html_text)
+    for selector in PAYWALL_STRIP_SELECTORS:
+        for node in tree.css(selector):
+            node.decompose()
+    return tree.text(separator=" ")
+
+
+def is_academic_paywall_stub(html_text: str, extracted_markdown: str) -> bool:
+    if len(extracted_markdown.split()) >= PAYWALL_STUB_MAX_WORDS:
+        return False
+    combined = (
+        f"{_normalize_for_match(extracted_markdown)} "
+        f"{_normalize_for_match(_visible_html_text(html_text))}"
+    )
+    return any(phrase in combined for phrase in PAYWALL_PHRASES)

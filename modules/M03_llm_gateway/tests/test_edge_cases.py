@@ -16,7 +16,6 @@ from m03_llm_gateway.contracts import (
 from m03_llm_gateway.selftest.fake_server import (
     LocalOpenAiServer,
     ScriptedCompletion,
-    ScriptedModelsResponse,
 )
 
 EDGE_SECRET_VALUE = "sk-EDGE-SECRET-123456"
@@ -201,7 +200,7 @@ def test_openai_gateway_trailing_slash_url_credentials_and_ping_statuses(tmp_pat
     root = _prepare_edge_root(tmp_path)
     with LocalOpenAiServer(
         (ScriptedCompletion(content='{"topic": "slash", "score": 1.0}'),),
-        models_response=ScriptedModelsResponse(status_code=204),
+        ping_response=ScriptedCompletion(status_code=200, content="ok"),
     ) as server:
         parsed = urlsplit(server.base_url)
         cred_url = f"http://user:supersecret@{parsed.hostname}:{parsed.port}/v1/"
@@ -215,12 +214,10 @@ def test_openai_gateway_trailing_slash_url_credentials_and_ping_statuses(tmp_pat
                     EdgeAnswer,
                 )
                 assert result.value == EdgeAnswer(topic="slash", score=1.0)
-            server.reset_script(models_response=ScriptedModelsResponse(status_code=403))
-            with OpenAiCompatibleGateway(settings, None, context.logger) as gateway:
-                assert gateway.ping() is False
-            server.reset_script(models_response=ScriptedModelsResponse(status_code=500))
-            with OpenAiCompatibleGateway(settings, None, context.logger) as gateway:
-                assert gateway.ping() is False
+            for status_code in (403, 404, 500):
+                server.reset_script(ping_response=ScriptedCompletion(status_code=status_code))
+                with OpenAiCompatibleGateway(settings, None, context.logger) as gateway:
+                    assert gateway.ping() is False
     logs = "\n".join(
         p.read_text(encoding="utf-8") for p in (root / "app-runtime-logs").rglob("*.jsonl")
     )

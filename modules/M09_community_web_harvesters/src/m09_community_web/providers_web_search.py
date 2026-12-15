@@ -1,3 +1,4 @@
+import re
 from dataclasses import dataclass
 from typing import override
 
@@ -30,6 +31,7 @@ WEB_SEARCH_PRIORITY_RANK: int = 13
 WEB_SETTINGS_SECTION: str = "providers.web"
 KEY_REJECTED_STATUS_CODES: frozenset[int] = frozenset({401, 403})
 DOCUMENT_OPERATOR_SUFFIX: str = "filetype:pdf"
+QUOTED_PHRASE_PATTERN: re.Pattern[str] = re.compile(r'"[^"]+"')
 
 
 @dataclass(frozen=True)
@@ -38,22 +40,53 @@ class _PlannedWebQuery:
     requires_operators: bool
 
 
+def _normalize_query(term: str) -> str:
+    return " ".join(term.split())
+
+
+def _apply_quoted_phrase(seed: str, web_queries: tuple[str, ...]) -> str:
+    for web_term in web_queries:
+        for match in QUOTED_PHRASE_PATTERN.finditer(web_term):
+            phrase = match.group(0)[1:-1].strip()
+            if not phrase:
+                continue
+            pattern = re.compile(rf"(?<!\w){re.escape(phrase)}(?!\w)", re.IGNORECASE)
+            found = pattern.search(seed)
+            if found is not None:
+                return f'{seed[: found.start()]}"{found.group(0)}"{seed[found.end() :]}'
+    return seed
+
+
+def _select_document_seed(group: LanguageQueries) -> str:
+    academic = [_normalize_query(term) for term in group.academic_queries if _normalize_query(term)]
+    if not academic:
+        return ""
+    for term in academic:
+        if QUOTED_PHRASE_PATTERN.search(term):
+            return term
+    return _apply_quoted_phrase(academic[0], group.web_queries)
+
+
 def _plan_language_queries(
     group: LanguageQueries, *, document_variants: bool
 ) -> tuple[_PlannedWebQuery, ...]:
     planned: list[_PlannedWebQuery] = []
+    seen: set[str] = set()
     if document_variants:
-        first_academic = next((term.strip() for term in group.academic_queries if term.strip()), "")
-        if first_academic:
+        seed = _select_document_seed(group)
+        if seed:
             query_text = (
-                first_academic
-                if DOCUMENT_OPERATOR_SUFFIX in first_academic.lower()
-                else f"{first_academic} {DOCUMENT_OPERATOR_SUFFIX}"
+                seed
+                if DOCUMENT_OPERATOR_SUFFIX in seed.lower()
+                else f"{seed} {DOCUMENT_OPERATOR_SUFFIX}"
             )
+            seen.add(query_text.casefold())
             planned.append(_PlannedWebQuery(text=query_text, requires_operators=True))
     for term in group.web_queries:
-        cleaned = term.strip()
-        if cleaned:
+        cleaned = _normalize_query(term)
+        key = cleaned.casefold()
+        if cleaned and key not in seen:
+            seen.add(key)
             planned.append(_PlannedWebQuery(text=cleaned, requires_operators=False))
     return tuple(planned)
 

@@ -194,3 +194,75 @@ def test_ddgs_backend_maps_fields_regions_spacing_and_errors() -> None:
             min_interval_seconds=0.0,
             client=StubDdgsClient(DDGSException("err")),
         ).search("q", "en", 5, http)
+
+
+def test_ddgs_backend_rejects_video_and_social_media_hosts() -> None:
+    clock = FakeClock()
+    blocked_urls = (
+        "https://youtube.com/watch?v=1",
+        "https://www.youtube.com/watch?v=2",
+        "https://m.youtube.com/watch?v=3",
+        "https://youtu.be/abc123",
+        "https://vimeo.com/12345",
+        "https://player.vimeo.com/video/12345",
+        "https://tiktok.com/@user/video/1",
+        "https://www.tiktok.com/@user/video/2",
+        "https://instagram.com/p/abc",
+        "https://facebook.com/post/1",
+        "https://m.facebook.com/post/2",
+        "https://x.com/user/status/1",
+        "https://mobile.x.com/user/status/2",
+        "https://twitter.com/user/status/3",
+        "https://mobile.twitter.com/user/status/4",
+    )
+    allowed_urls = (
+        "https://notyoutube.example/paper.pdf",
+        "https://mybox.com/sea-pineapple.pdf",
+        "https://en.wikipedia.org/wiki/Sea_pineapple",
+    )
+    rows = tuple(
+        {"href": url, "title": f"Result {idx}", "body": "Snippet"}
+        for idx, url in enumerate((*blocked_urls, *allowed_urls))
+    )
+    backend = DdgsBackend(clock=clock, min_interval_seconds=0.0, client=StubDdgsClient(rows))
+    results = backend.search("sea pineapple", "en", 10, StubHttp({}))
+    assert tuple(item.url for item in results) == allowed_urls
+
+
+def test_ddgs_backend_rejects_malformed_serp_concatenation_rows() -> None:
+    clock = FakeClock()
+    long_glued = (
+        "Sea Pineapple Overview "
+        + ("A" * 110)
+        + " | Marine Biology Guide "
+        + ("B" * 110)
+        + " - Coastal Farming"
+    )
+    long_monograph = "Aquaculture of Halocynthia roretzi in temperate coastal waters: " + (
+        "word " * 40
+    )
+    rows = (
+        {
+            "href": "https://spam.example/1",
+            "title": "Sea Pineapple ... Halocynthia roretzi ... Aquaculture",
+            "body": "Glued snippet",
+        },
+        {
+            "href": "https://spam.example/2",
+            "title": "Sea Pineapple \u2026 Halocynthia roretzi \u2026 Farming",
+            "body": "Unicode glued snippet",
+        },
+        {"href": "https://spam.example/3", "title": long_glued, "body": "Long glued"},
+        {
+            "href": "https://ok.example/1",
+            "title": "Aquaculture of Sea Pineapple in Coastal Waters...",
+            "body": "Normal truncated title",
+        },
+        {"href": "https://ok.example/2", "title": long_monograph, "body": "Legit monograph"},
+    )
+    backend = DdgsBackend(clock=clock, min_interval_seconds=0.0, client=StubDdgsClient(rows))
+    results = backend.search("sea pineapple", "en", 10, StubHttp({}))
+    assert tuple(item.url for item in results) == (
+        "https://ok.example/1",
+        "https://ok.example/2",
+    )

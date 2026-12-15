@@ -18,10 +18,16 @@ from m05_query_planner.contracts import (
     QuerySetDraft,
     SemanticResearchBrief,
 )
-from m05_query_planner.languages import ENGLISH_CODE, detect_prompt_language, expected_scripts_for
+from m05_query_planner.languages import (
+    ENGLISH_CODE,
+    FALLBACK_STOPWORDS,
+    detect_prompt_language,
+    expected_scripts_for,
+)
 
 QUERIES_PER_CATEGORY: int = 3
-MIN_THEME_LETTERS: int = 4
+MIN_THEME_LETTERS: int = 3
+MIN_MULTIWORD_TOKENS: int = 2
 MAX_FALLBACK_THEMES: int = 5
 DEFAULT_SUBJECT_DOMAIN: str = "general"
 LATIN_SCRIPT: ScriptName = "latin"
@@ -109,36 +115,97 @@ def _letter_count(word: str) -> int:
     return sum(1 for char in word if unicodedata.category(char).startswith("L"))
 
 
+def _flush_phrase(phrase_words: list[str], phrases: list[str]) -> None:
+    if phrase_words:
+        phrases.append(" ".join(phrase_words))
+        phrase_words.clear()
+
+
+def _consume_token(current: list[str], phrase_words: list[str], phrases: list[str]) -> None:
+    if not current:
+        return
+    word = "".join(current)
+    current.clear()
+    if word.casefold() in FALLBACK_STOPWORDS or _letter_count(word) < MIN_THEME_LETTERS:
+        _flush_phrase(phrase_words, phrases)
+        return
+    phrase_words.append(word)
+
+
 def extract_fallback_themes(prompt_text: str) -> tuple[str, ...]:
     if dominant_script(prompt_text) in UNSPACED_SCRIPTS:
         return (prompt_text,)
-    words: list[str] = []
+    phrases: list[str] = []
+    phrase_words: list[str] = []
     current: list[str] = []
     for char in prompt_text:
         if _is_word_char(char):
             current.append(char)
-        elif current:
-            words.append("".join(current))
-            current.clear()
-    if current:
-        words.append("".join(current))
-    eligible = dedupe_clean_strings(
-        tuple(word for word in words if _letter_count(word) >= MIN_THEME_LETTERS)
-    )
-    ranked = sorted(eligible, key=lambda word: -_letter_count(word))
-    return tuple(ranked[:MAX_FALLBACK_THEMES])
+            continue
+        _consume_token(current, phrase_words, phrases)
+        if not char.isspace() and char != "-":
+            _flush_phrase(phrase_words, phrases)
+    _consume_token(current, phrase_words, phrases)
+    _flush_phrase(phrase_words, phrases)
+    return dedupe_clean_strings(tuple(phrases))[:MAX_FALLBACK_THEMES]
 
 
-def build_fallback_query_set(language: LanguageCode, prompt_text: str) -> LocalizedQuerySet:
-    if language == ENGLISH_CODE:
+def _core_subject_phrase(prompt_text: str) -> str | None:
+    phrases = extract_fallback_themes(prompt_text)
+    multi_word = [phrase for phrase in phrases if " " in phrase]
+    if multi_word:
+        return max(multi_word, key=lambda phrase: (len(phrase.split()), len(phrase)))
+    if len(prompt_text.split()) >= MIN_MULTIWORD_TOKENS:
+        cleaned = prompt_text.replace('"', "").strip()
+        return cleaned if cleaned else None
+    return None
+
+
+def _quote_phrase_in_prompt(prompt_text: str, phrase: str) -> str:
+    quoted = f'"{phrase}"'
+    if quoted in prompt_text:
+        return prompt_text
+    if phrase in prompt_text:
+        return prompt_text.replace(phrase, quoted, 1)
+    return quoted
+
+
+def _english_fallback_query_set(prompt_text: str) -> LocalizedQuerySet:
+    core_phrase = _core_subject_phrase(prompt_text)
+    if core_phrase is None:
         return LocalizedQuerySet(
-            language=language,
+            language=ENGLISH_CODE,
             academic_queries=tuple(
                 f"{prompt_text}{suffix}" for suffix in ENGLISH_ACADEMIC_SUFFIXES
             ),
             book_queries=tuple(f"{prompt_text}{suffix}" for suffix in ENGLISH_BOOK_SUFFIXES),
             web_queries=tuple(f"{prompt_text}{suffix}" for suffix in ENGLISH_WEB_SUFFIXES),
         )
+    quoted_prompt = _quote_phrase_in_prompt(prompt_text, core_phrase)
+    quoted_core = f'"{core_phrase}"'
+    academic = dedupe_clean_strings(
+        (quoted_prompt, f"{quoted_core} survey", f"{prompt_text} review", f"{quoted_core} review")
+    )[:QUERIES_PER_CATEGORY]
+    books = tuple(f"{prompt_text}{suffix}" for suffix in ENGLISH_BOOK_SUFFIXES)
+    web = dedupe_clean_strings(
+        (
+            quoted_prompt,
+            f"{prompt_text} tutorial",
+            f"{prompt_text} discussion",
+            f"{quoted_core} tutorial",
+        )
+    )[:QUERIES_PER_CATEGORY]
+    return LocalizedQuerySet(
+        language=ENGLISH_CODE,
+        academic_queries=academic,
+        book_queries=books,
+        web_queries=web,
+    )
+
+
+def build_fallback_query_set(language: LanguageCode, prompt_text: str) -> LocalizedQuerySet:
+    if language == ENGLISH_CODE:
+        return _english_fallback_query_set(prompt_text)
     return LocalizedQuerySet(
         language=language,
         academic_queries=(prompt_text,),

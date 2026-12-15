@@ -79,7 +79,8 @@ def test_provider_order_ranks_and_replay_from_committed_fixtures(tmp_path: Path)
         links = unpaywall_locator(context).locate(
             PLOS_ONE_FIXTURE_DOI, build_http_client(context, unpaywall_mode)
         )
-        assert len(links) == 1
+        assert len(links) == 2
+        assert "type=printable" in links[0]
 
 
 def test_unpaywall_propagates_server_errors(tmp_path: Path) -> None:

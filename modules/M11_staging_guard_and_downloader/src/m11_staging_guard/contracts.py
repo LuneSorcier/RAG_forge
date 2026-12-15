@@ -148,6 +148,7 @@ class AcquisitionTarget(BaseModel, frozen=True, extra="forbid"):
         default=(),
         description="Ordered open download links tried before consulting extended access",
     )
+    allow_extended: bool = Field(default=True, description="Consult extended access on failure")
 
 
 class DownloadLimits(BaseModel, frozen=True, extra="forbid"):
@@ -203,6 +204,7 @@ class StagedArtifact(BaseModel, frozen=True, extra="forbid"):
         description="Channel through which the raw artifact was downloaded"
     )
     resolved_url: str = Field(min_length=1, description="Final URL after any allowed redirects")
+    requested_url: str | None = Field(default=None, description="Original URL before redirects")
     path: Path = Field(description="Path to the leased raw file inside the staging directory")
     byte_size: int = Field(ge=0, description="Exact size in bytes of the staged raw file")
     sha256_hex: str = Field(

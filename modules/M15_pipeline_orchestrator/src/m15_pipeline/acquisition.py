@@ -22,6 +22,8 @@ class AcquisitionJob:
     emitter: EventEmitter
     settings: BuildSettings
     retry_deferred: bool
+    topic_query: str | None = None
+    min_topic_similarity: float | None = None
 
 
 def _included_items(plan: AcquisitionPlan) -> tuple[PlannedSourceItem, ...]:
@@ -43,7 +45,12 @@ def _runner_for(context: RuntimeContext, job: AcquisitionJob, guard: StagingGuar
             engine=job.services.engine,
             emitter=job.emitter,
             settings=job.settings,
-            topic_query=topic_query_text(job.plan.canonical_title, job.plan.core_themes),
+            topic_query=(
+                job.topic_query
+                if job.topic_query is not None
+                else topic_query_text(job.plan.canonical_title, job.plan.core_themes)
+            ),
+            min_topic_similarity=job.min_topic_similarity,
         )
     )
 

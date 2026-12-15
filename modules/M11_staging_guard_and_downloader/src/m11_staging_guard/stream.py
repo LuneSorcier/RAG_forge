@@ -15,6 +15,11 @@ from m11_staging_guard.contracts import (
 )
 
 type AttemptStatus = Literal["staged", "exceeded_byte_limit", "timed_out", "failed"]
+DEFAULT_ACCEPT_HEADER: str = (
+    "application/pdf,text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+)
+DEFAULT_ACCEPT_LANGUAGE_HEADER: str = "en-US,en;q=0.9"
+DEFAULT_CACHE_CONTROL_HEADER: str = "no-cache"
 
 
 @dataclass(frozen=True)
@@ -50,7 +55,12 @@ def build_request_headers(
     policy: DestinationPolicy,
     extra_headers: tuple[tuple[str, str], ...],
 ) -> dict[str, str]:
-    headers: dict[str, str] = {"User-Agent": policy.user_agent}
+    headers: dict[str, str] = {
+        "User-Agent": policy.user_agent,
+        "Accept": DEFAULT_ACCEPT_HEADER,
+        "Accept-Language": DEFAULT_ACCEPT_LANGUAGE_HEADER,
+        "Cache-Control": DEFAULT_CACHE_CONTROL_HEADER,
+    }
     for name, value in extra_headers:
         lowered = name.strip().lower()
         if lowered == "user-agent":

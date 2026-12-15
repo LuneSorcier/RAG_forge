@@ -4,7 +4,12 @@ from typing import Literal
 from m05_query_planner.contracts import SemanticResearchBrief
 from m06_harvest_core.contracts import HarvestQuery, LanguageQueries
 from m10_acquisition_planner.contracts import AcquisitionPlan, PlannedSourceItem
-from m11_staging_guard.contracts import AcquisitionTarget, StagedArtifact, TargetLink
+from m11_staging_guard.contracts import (
+    AcquisitionTarget,
+    StagedArtifact,
+    TargetLink,
+    TargetLinkChannel,
+)
 from m13_content_extractor.contracts import ExtractionOutcome, ExtractionRequest
 from m14_knowledge_store.contracts import (
     ChunkInput,
@@ -51,15 +56,34 @@ def harvest_query(brief: SemanticResearchBrief, max_candidates: int) -> HarvestQ
     )
 
 
-def acquisition_target(item: PlannedSourceItem) -> AcquisitionTarget:
+def acquisition_target(
+    item: PlannedSourceItem,
+    links: tuple[TargetLink, ...] | None = None,
+    *,
+    allow_extended: bool = True,
+) -> AcquisitionTarget:
+    chosen = (
+        tuple(TargetLink(url=link.url, channel=link.channel) for link in item.download_links)
+        if links is None
+        else links
+    )
     return AcquisitionTarget(
         canonical_id=item.canonical_id,
         source_kind=item.source_kind,
         title=item.title,
         doi=item.doi,
         isbn=item.isbn,
-        links=tuple(TargetLink(url=link.url, channel=link.channel) for link in item.download_links),
+        links=chosen,
+        allow_extended=allow_extended,
     )
+
+
+def single_link_target(
+    item: PlannedSourceItem,
+    url: str,
+    channel: TargetLinkChannel = "open_link",
+) -> AcquisitionTarget:
+    return acquisition_target(item, (TargetLink(url=url, channel=channel),), allow_extended=False)
 
 
 def extraction_request(item: PlannedSourceItem, artifact: StagedArtifact) -> ExtractionRequest:
@@ -70,6 +94,7 @@ def extraction_request(item: PlannedSourceItem, artifact: StagedArtifact) -> Ext
         source_title=item.title,
         source_kind=item.source_kind,
         source_url=artifact.resolved_url,
+        requested_url=artifact.requested_url,
         language_hint=item.language,
         hint_from_record=item.language_from_record,
     )

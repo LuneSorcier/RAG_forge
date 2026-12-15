@@ -46,7 +46,7 @@ def test_english_fallback_budgets_and_metadata(
     assert brief.topic_slug == "hybrid-retrieval-systems-for-offline-knowledge-packs"
     assert brief.source_budget == expected_budget
     assert brief.reserve_budget == expected_reserve
-    assert brief.core_themes == ("retrieval", "knowledge", "systems", "offline", "Hybrid")
+    assert brief.core_themes == ("Hybrid retrieval systems", "offline knowledge packs")
     assert (brief.sub_questions, brief.inclusion_criteria, brief.exclusion_criteria) == (
         (),
         (),
@@ -66,8 +66,8 @@ def test_english_fallback_query_suffixes(tmp_path: Path) -> None:
     query_set = brief.query_sets[0]
     assert query_set.language == "en"
     assert query_set.academic_queries == (
-        "Hybrid retrieval",
-        "Hybrid retrieval survey",
+        '"Hybrid retrieval"',
+        '"Hybrid retrieval" survey',
         "Hybrid retrieval review",
     )
     assert query_set.book_queries == (
@@ -76,10 +76,63 @@ def test_english_fallback_query_suffixes(tmp_path: Path) -> None:
         "Hybrid retrieval introduction",
     )
     assert query_set.web_queries == (
-        "Hybrid retrieval",
+        '"Hybrid retrieval"',
         "Hybrid retrieval tutorial",
         "Hybrid retrieval discussion",
     )
+
+
+def test_fallback_themes_keep_short_content_words_and_multiword_phrases(tmp_path: Path) -> None:
+    llm = FakeLlmGateway(answers=(), reachable=False)
+    with open_runtime(RuntimeOpenRequest(repo_root=tmp_path, process_kind="selftest")) as context:
+        sea_brief = plan_brief(
+            context,
+            ResearchPromptInput(
+                prompt_text="Aquaculture and Farming of Sea Pineapple",
+                depth_profile="quick",
+            ),
+            llm,
+        )
+        short_brief = plan_brief(
+            context,
+            ResearchPromptInput(
+                prompt_text="RNA and DNA in sea ice with bio oil gas",
+                depth_profile="quick",
+            ),
+            llm,
+        )
+    assert sea_brief.core_themes == ("Aquaculture", "Farming", "Sea Pineapple")
+    assert "Pineapple" not in sea_brief.core_themes
+    assert "Sea Pineapple" in sea_brief.core_themes
+    assert short_brief.core_themes == ("RNA", "DNA", "sea ice", "bio oil gas")
+
+
+def test_english_fallback_quotes_core_subject_phrase_in_academic_and_web_queries(
+    tmp_path: Path,
+) -> None:
+    llm = FakeLlmGateway(answers=(), reachable=False)
+    with open_runtime(RuntimeOpenRequest(repo_root=tmp_path, process_kind="selftest")) as context:
+        multi_brief = plan_brief(
+            context,
+            ResearchPromptInput(
+                prompt_text="Aquaculture and Farming of Sea Pineapple",
+                depth_profile="quick",
+            ),
+            llm,
+        )
+        single_brief = plan_brief(
+            context,
+            ResearchPromptInput(prompt_text="Aquaculture", depth_profile="quick"),
+            llm,
+        )
+    multi_qs = multi_brief.query_sets[0]
+    assert any('"Sea Pineapple"' in item for item in multi_qs.academic_queries)
+    assert any('"Sea Pineapple"' in item for item in multi_qs.web_queries)
+    for group in (multi_qs.academic_queries, multi_qs.book_queries, multi_qs.web_queries):
+        assert len(group) == 3
+        assert len({q.casefold() for q in group if q.strip()}) == 3
+    single_qs = single_brief.query_sets[0]
+    assert all('"' not in item for item in single_qs.academic_queries + single_qs.web_queries)
 
 
 def test_invalid_llm_output_triggers_fallback(tmp_path: Path) -> None:

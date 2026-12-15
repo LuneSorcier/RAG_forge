@@ -1,0 +1,106 @@
+from pathlib import Path
+from typing import override
+
+from m02_runtime.api import open_runtime
+from m02_runtime.contracts import CanonicalSourceId, RuntimeOpenRequest
+from m04_embeddings.api import FakeEmbeddingEngine
+from m10_acquisition_planner.contracts import AcquisitionPlan, DownloadLink, PlannedSourceItem
+from m11_staging_guard.contracts import (
+    AcquisitionTarget,
+    DestinationPolicy,
+    ExtendedAccessPort,
+    ExtendedFetchResult,
+)
+from m14_knowledge_store.api import open_pack_writer
+from m14_knowledge_store.contracts import PackOpenRequest
+from m15_pipeline.acquisition import AcquisitionJob, run_acquisition
+from m15_pipeline.contracts import BuildSettings, PipelineEvent
+from m15_pipeline.demo.content import DEMO_THEMES, DEMO_TITLE, standard_sources
+from m15_pipeline.demo.server import DemoFile, demo_url, serve_demo_files
+from m15_pipeline.events import EventEmitter
+from m15_pipeline.selftest.checks_extended import _plan_item
+from m15_pipeline.services import AcquisitionServices
+
+
+class _SpyExtended(ExtendedAccessPort):
+    def __init__(self) -> None:
+        self.calls: list[CanonicalSourceId] = []
+
+    @override
+    def find(self, target: AcquisitionTarget) -> ExtendedFetchResult:
+        self.calls.append(target.canonical_id)
+        return ExtendedFetchResult(status="unavailable", detail="spy unavailable")
+
+
+def _pdf_bytes() -> bytes:
+    return standard_sources()[0].file_bytes()
+
+
+def _run_with_links(
+    tmp_path: Path,
+    links: tuple[DownloadLink, ...],
+    port: int,
+    spy: _SpyExtended,
+) -> tuple[str, int]:
+    with open_runtime(RuntimeOpenRequest(repo_root=tmp_path, process_kind="selftest")) as ctx:
+        engine = FakeEmbeddingEngine()
+        events: list[PipelineEvent] = []
+        emitter = EventEmitter(ctx, events.append)
+        item: PlannedSourceItem = _plan_item(1, DEMO_TITLE, links)
+        plan = AcquisitionPlan(
+            plan_version=1,
+            topic_slug="spy-extended-test",
+            canonical_title=DEMO_TITLE,
+            core_themes=DEMO_THEMES,
+            source_budget=1,
+            reserve_budget=0,
+            deduplicated_removed_count=0,
+            ranking_mode="embedding_only",
+            items=(item,),
+        )
+        req = PackOpenRequest(
+            topic_slug="spy-extended-test",
+            canonical_title=DEMO_TITLE,
+            brief_hash="spy-extended-hash",
+            execution_mode="full_auto",
+        )
+        services = AcquisitionServices(
+            engine=engine,
+            extended=spy,
+            policy=DestinationPolicy(user_agent="RAG-Forge/1.0", allowed_loopback_ports=(port,)),
+        )
+        with open_pack_writer(ctx, req, engine) as writer:
+            job = AcquisitionJob(
+                plan, writer, services, emitter, BuildSettings(), retry_deferred=False
+            )
+            summary = run_acquisition(ctx, job)
+        assert not any(ctx.paths.staging_dir.rglob("*"))
+        return (summary.status, summary.sources_committed)
+
+
+def test_extended_access_not_called_on_first_link_404_when_second_link_succeeds(
+    tmp_path: Path,
+) -> None:
+    files = {"good.pdf": DemoFile(body=_pdf_bytes(), content_type="application/pdf")}
+    with serve_demo_files(files) as port:
+        spy = _SpyExtended()
+        links = (
+            DownloadLink(url=f"http://127.0.0.1:{port}/missing.pdf", channel="open_link"),
+            DownloadLink(url=demo_url(port, "good.pdf"), channel="open_link"),
+        )
+        status, committed = _run_with_links(tmp_path, links, port, spy)
+        assert status == "completed"
+        assert committed == 1
+        assert spy.calls == []
+
+
+def test_extended_access_called_once_after_all_open_links_fail(tmp_path: Path) -> None:
+    files = {"good.pdf": DemoFile(body=_pdf_bytes(), content_type="application/pdf")}
+    with serve_demo_files(files) as port:
+        spy = _SpyExtended()
+        links = (
+            DownloadLink(url=f"http://127.0.0.1:{port}/missing1.pdf", channel="open_link"),
+            DownloadLink(url=f"http://127.0.0.1:{port}/missing2.pdf", channel="open_link"),
+        )
+        _run_with_links(tmp_path, links, port, spy)
+        assert len(spy.calls) == 1

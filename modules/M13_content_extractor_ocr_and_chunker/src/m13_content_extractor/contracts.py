@@ -161,6 +161,10 @@ class ExtractionRequest(BaseModel, frozen=True, extra="forbid"):
         default=None,
         description="Optional resolved URL used to absolutize linked document URLs on web pages",
     )
+    requested_url: str | None = Field(
+        default=None,
+        description="Optional initial URL requested before any download redirects",
+    )
     language_hint: LanguageCode | None = Field(
         default=None,
         description="Optional ISO 639-1 language hint for OCR model selection",

@@ -11,7 +11,6 @@ from m03_llm_gateway.contracts import CompletionRequest, LlmSettings, LlmUnavail
 from m03_llm_gateway.selftest.fake_server import (
     LocalOpenAiServer,
     ScriptedCompletion,
-    ScriptedModelsResponse,
     allocate_closed_port,
 )
 
@@ -83,8 +82,8 @@ def test_openai_gateway_times_out_hanging_server(tmp_path: Path) -> None:
 def test_openai_gateway_never_leaks_api_key_in_errors_or_logs(tmp_path: Path) -> None:
     root = _prepare_root(tmp_path, secret_value=TEST_SECRET_VALUE)
     auth_error = (ScriptedCompletion(status_code=401, echo_auth_in_error=True),)
-    models_error = ScriptedModelsResponse(status_code=401, echo_auth_in_error=True)
-    with LocalOpenAiServer(auth_error, models_response=models_error) as server:
+    ping_error = ScriptedCompletion(status_code=401, echo_auth_in_error=True)
+    with LocalOpenAiServer(auth_error, ping_response=ping_error) as server:
         with open_runtime(RuntimeOpenRequest(repo_root=root, process_kind="selftest")) as context:
             write_section(
                 context,
@@ -123,8 +122,8 @@ def test_openai_gateway_ping_reports_true_on_2xx_and_caps_timeout_at_five_second
         )
         assert build_gateway(context).ping() is True
 
-    slow_models = ScriptedModelsResponse(delay_seconds=7.0)
-    with LocalOpenAiServer(models_response=slow_models) as slow_server:
+    slow_ping = ScriptedCompletion(content="ok", delay_seconds=7.0)
+    with LocalOpenAiServer(ping_response=slow_ping) as slow_server:
         started = time.monotonic()
         with open_runtime(RuntimeOpenRequest(repo_root=root, process_kind="selftest")) as context:
             write_section(

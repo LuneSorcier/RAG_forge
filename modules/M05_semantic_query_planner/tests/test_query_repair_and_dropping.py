@@ -143,8 +143,8 @@ def test_dropped_english_prompt_language_filled_by_fallback(tmp_path: Path) -> N
         )
     assert tuple(item.language for item in brief.query_sets) == ("en", "de")
     assert brief.query_sets[0].academic_queries == (
-        "Hybrid retrieval",
-        "Hybrid retrieval survey",
+        '"Hybrid retrieval"',
+        '"Hybrid retrieval" survey',
         "Hybrid retrieval review",
     )
 

@@ -101,4 +101,8 @@ def plan_for(
 
 
 def lenient(context: RuntimeContext) -> None:
-    write_section(context, "ranking", RankingSettings(min_semantic_score=0.0))
+    write_section(
+        context,
+        "ranking",
+        RankingSettings(min_semantic_score=0.0, fallback_min_semantic_score=0.0),
+    )

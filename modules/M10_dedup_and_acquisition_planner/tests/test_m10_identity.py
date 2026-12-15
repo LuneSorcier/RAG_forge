@@ -3,6 +3,7 @@ from m10_acquisition_planner.identifiers import (
     normalize_arxiv,
     normalize_doi,
     normalize_isbn,
+    ordered_links,
     url_fingerprint,
 )
 from m10_acquisition_planner.merging import deduplicate
@@ -31,10 +32,59 @@ def test_normalize_arxiv_removes_version() -> None:
 
 
 def test_url_fingerprint_ignores_scheme_host_prefix_query_and_slash() -> None:
-    first = url_fingerprint("https://www.Example.org/a%20b/?q=1#frag")
+    first = url_fingerprint("https://www.Example.org/a%20b/?utm_source=mail&fbclid=abc#frag")
     second = url_fingerprint("http://m.example.org/a b")
     assert first == second == "example.org/a b"
     assert url_fingerprint("not a url") is None
+
+
+def test_url_fingerprint_preserves_sorted_non_tracking_query_params() -> None:
+    assert url_fingerprint("https://site.org/read?id=1") != url_fingerprint(
+        "https://site.org/read?id=2"
+    )
+    assert url_fingerprint("https://site.org/read?article=10") != url_fingerprint(
+        "https://site.org/read?article=20"
+    )
+    assert url_fingerprint("https://site.org/read?p=1") != url_fingerprint(
+        "https://site.org/read?p=2"
+    )
+    assert url_fingerprint("https://site.org/read?v=abc") != url_fingerprint(
+        "https://site.org/read?v=xyz"
+    )
+    noisy = url_fingerprint("https://site.org/read?p=10&article=2&utm_medium=web&ref=home")
+    clean = url_fingerprint(
+        "https://site.org/read?article=2&p=10&si=xyz&gclid=1&mc_cid=2&mc_eid=3&source=nav&fbclid=9"
+    )
+    assert noisy == clean == "site.org/read?article=2&p=10"
+
+
+def test_ordered_links_three_tier_priority() -> None:
+    urls = (
+        "https://doi.org/10.1000/a",
+        "https://pmc.example/articles/PMC1",
+        "https://a.org/paper.pdf",
+        "https://dx.doi.org/10.1000/a",
+        "https://arxiv.org/pdf/2401.00001",
+        "https://linkinghub.elsevier.com/retrieve/pii/S1",
+        "https://repo.example/handle/1",
+        "https://dspace.edu/bitstreams/99/content",
+        "https://uni.edu/download/paper-1",
+        "https://a.org/paper.pdf",
+    )
+    assert ordered_links(urls) == (
+        "https://a.org/paper.pdf",
+        "https://arxiv.org/pdf/2401.00001",
+        "https://dspace.edu/bitstreams/99/content",
+        "https://uni.edu/download/paper-1",
+        "https://pmc.example/articles/PMC1",
+        "https://repo.example/handle/1",
+        "https://doi.org/10.1000/a",
+        "https://dx.doi.org/10.1000/a",
+        "https://linkinghub.elsevier.com/retrieve/pii/S1",
+    )
+    assert is_pdf_link("https://dspace.edu/bitstreams/99/content")
+    assert is_pdf_link("https://uni.edu/download/paper-1")
+    assert not is_pdf_link("https://mirror.example.org/s1/download")
 
 
 def test_is_pdf_link() -> None:

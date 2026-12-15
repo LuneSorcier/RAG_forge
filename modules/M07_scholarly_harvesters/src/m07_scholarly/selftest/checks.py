@@ -136,8 +136,13 @@ def check_unpaywall_plos_one(lab: SelfTestLab) -> SelfTestCheck:
     mode = FixtureMode(kind="replay", directory=lab.fixtures_dir / "unpaywall")
     http = build_http_client(lab.context, mode)
     links = locator.locate(PLOS_ONE_FIXTURE_DOI, http)
-    is_plos_pdf = len(links) == 1 and links[0].startswith("https://") and "plos" in links[0].lower()
-    expected = "1 open PLOS ONE PDF link"
+    is_plos_pdf = (
+        bool(links)
+        and links[0].startswith("https://")
+        and "plos" in links[0].lower()
+        and "type=printable" in links[0].lower()
+    )
+    expected = "PLOS ONE open PDF link ranked first"
     actual = f"{len(links)} link(s): {links[0] if links else 'none'}"
     return SelfTestCheck(
         sentence=UNPAYWALL_SENTENCE, passed=is_plos_pdf, expected=expected, actual=actual

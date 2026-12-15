@@ -16,7 +16,6 @@ from m03_llm_gateway.selftest.fake_server import (
     DEFAULT_SERVER_MODEL,
     LocalOpenAiServer,
     ScriptedCompletion,
-    ScriptedModelsResponse,
     allocate_closed_port,
 )
 
@@ -202,7 +201,7 @@ def check_api_key_not_leaked(context: RuntimeContext, server: LocalOpenAiServer)
     secret_value = secret.get_secret_value() if secret is not None else ""
     server.reset_script(
         (ScriptedCompletion(status_code=401, echo_auth_in_error=True),),
-        models_response=ScriptedModelsResponse(status_code=401, echo_auth_in_error=True),
+        ping_response=ScriptedCompletion(status_code=401, echo_auth_in_error=True),
     )
     gateway = _configure_server_endpoint(context, server.base_url)
     error_text = ""

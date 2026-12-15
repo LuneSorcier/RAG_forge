@@ -38,6 +38,13 @@ def _log_plan(context: RuntimeContext, plan: AcquisitionPlan, candidate_count: i
     )
 
 
+def _query_and_anchors(brief: SemanticResearchBrief) -> tuple[str, tuple[str, ...]]:
+    if brief.planning_mode == "deterministic_fallback":
+        return brief.canonical_title, (brief.canonical_title,)
+    parts = (brief.canonical_title, *brief.core_themes)
+    return "\n".join(parts), parts
+
+
 def _rank_items(
     context: RuntimeContext,
     brief: SemanticResearchBrief,
@@ -45,7 +52,7 @@ def _rank_items(
     adapters: PlannerAdapters,
 ) -> tuple[RankingMode, tuple[PlannedSourceItem, ...]]:
     settings = context.section("ranking", RankingSettings)
-    query_text = "\n".join((brief.canonical_title, *brief.core_themes))
+    query_text, anchor_texts = _query_and_anchors(brief)
     shortlist = shortlist_by_cosine(
         adapters.engine, query_text, sources, brief.source_budget * settings.shortlist_factor
     )
@@ -53,7 +60,12 @@ def _rank_items(
     topic = (brief.canonical_title, brief.core_themes)
     verdicts = score_with_llm(context, adapters.llm, topic, shortlist, settings.llm_batch_size)
     ranking_mode: RankingMode = "embedding_only" if verdicts is None else "embedding_plus_llm"
-    ranked = rank_sources(combine_scores(shortlist, verdicts), settings.min_semantic_score)
+    min_score = (
+        settings.fallback_min_semantic_score
+        if ranking_mode == "embedding_only"
+        else settings.min_semantic_score
+    )
+    ranked = rank_sources(combine_scores(shortlist, verdicts, anchor_texts=anchor_texts), min_score)
     slots = choose_slots(
         ranked, brief.source_budget, brief.reserve_budget, settings.max_language_share
     )
