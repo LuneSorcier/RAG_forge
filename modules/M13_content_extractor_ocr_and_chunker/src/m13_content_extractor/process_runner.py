@@ -130,6 +130,8 @@ def _log_extraction_result(
         "ocr_page_count": result.ocr_page_count,
         "chunk_count": chunk_count,
     }
+    if result.detail is not None:
+        payload["detail"] = result.detail
     context.logger.event(
         MODULE_ID, "INFO" if result.passed else "WARNING", "extraction_completed", payload
     )
@@ -212,7 +214,9 @@ def extract_in_child_process(
             "models_dir": str(context.paths.models_dir),
             "settings": settings.model_dump(mode="json"),
             "declared_content_type": request.declared_content_type,
+            "source_kind": request.source_kind,
             "source_url": request.source_url,
+            "requested_url": request.requested_url,
             "language_hint": request.language_hint,
             "hint_from_record": request.hint_from_record,
         }

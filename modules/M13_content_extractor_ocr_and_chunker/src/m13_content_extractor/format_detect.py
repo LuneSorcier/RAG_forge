@@ -2,6 +2,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from m13_content_extractor.contracts import DetectedFormat, VerdictCode
 
@@ -22,6 +23,7 @@ PDF_CONTENT_TYPES: frozenset[str] = frozenset({"application/pdf", "application/x
 EPUB_CONTENT_TYPES: frozenset[str] = frozenset({"application/epub+zip"})
 HTML_SUFFIXES: frozenset[str] = frozenset({".html", ".htm", ".xhtml"})
 MARKDOWN_SUFFIXES: frozenset[str] = frozenset({".md", ".markdown"})
+PDF_URL_PATH_MARKERS: tuple[str, ...] = ("/pdf/", "/content/pdf/")
 
 
 @dataclass(frozen=True)
@@ -37,13 +39,24 @@ def _normalized_content_type(declared_content_type: str | None) -> str:
     return declared_content_type.split(";", maxsplit=1)[0].strip().lower()
 
 
+def _requested_url_targets_pdf(requested_url: str | None) -> bool:
+    if not requested_url:
+        return False
+    try:
+        path = urlsplit(requested_url.strip()).path.lower()
+    except ValueError:
+        return False
+    return path.endswith(".pdf") or any(marker in path for marker in PDF_URL_PATH_MARKERS)
+
+
 def is_declared_or_named_pdf_or_epub(
     file_path: Path,
     declared_content_type: str | None,
+    requested_url: str | None = None,
 ) -> Literal["pdf", "epub"] | None:
     suffix = file_path.suffix.lower()
     ctype = _normalized_content_type(declared_content_type)
-    if suffix == ".pdf" or ctype in PDF_CONTENT_TYPES:
+    if suffix == ".pdf" or ctype in PDF_CONTENT_TYPES or _requested_url_targets_pdf(requested_url):
         return "pdf"
     if suffix == ".epub" or ctype in EPUB_CONTENT_TYPES:
         return "epub"
@@ -135,10 +148,11 @@ def _detect_binary_or_text(
 def detect_format_and_precheck(
     file_path: Path,
     declared_content_type: str | None,
+    requested_url: str | None = None,
 ) -> FormatProbe:
     with file_path.open("rb") as handle:
         header = handle.read(HEADER_READ_BYTES)
-    declared_bin = is_declared_or_named_pdf_or_epub(file_path, declared_content_type)
+    declared_bin = is_declared_or_named_pdf_or_epub(file_path, declared_content_type, requested_url)
     if declared_bin is not None and looks_like_html_bytes(header):
         return FormatProbe(
             detected_format="html",

@@ -8,7 +8,6 @@ from m02_runtime.api import RuntimeContext
 from m11_staging_guard.cleanup import delete_file_with_retry, sweep_staging_dir
 from m11_staging_guard.contracts import (
     MODULE_ID,
-    AcquisitionChannel,
     AcquisitionTarget,
     BuildFolderBusy,
     DestinationPolicy,
@@ -45,7 +44,7 @@ def _select_open_failure(failures: tuple[DownloadAttemptResult, ...]) -> Downloa
 
 def _artifact_from_attempt(
     target: AcquisitionTarget,
-    channel: AcquisitionChannel,
+    request: DownloadRequest,
     attempt: DownloadAttemptResult,
     total_attempts: int,
 ) -> StagedArtifact:
@@ -53,8 +52,9 @@ def _artifact_from_attempt(
         raise ActiveLeaseError.already_active()
     return StagedArtifact(
         canonical_id=target.canonical_id,
-        acquisition_channel=channel,
+        acquisition_channel=request.channel,
         resolved_url=attempt.resolved_url,
+        requested_url=request.url,
         path=attempt.path,
         byte_size=attempt.byte_size,
         sha256_hex=attempt.sha256_hex,
@@ -79,6 +79,7 @@ class ManagedStagingGuard(StagingGuard):
         self._download_ctx = download_ctx
         self._extended = extended
         self._active_lease = False
+        self._staged_path: Path | None = None
 
     @override
     @contextmanager
@@ -86,13 +87,11 @@ class ManagedStagingGuard(StagingGuard):
         if self._active_lease:
             raise ActiveLeaseError.already_active()
         self._active_lease = True
-        staged_path: Path | None = None
         try:
-            outcome = self._stage_target(target)
-            if outcome.artifact is not None:
-                staged_path = outcome.artifact.path
-            yield outcome
+            yield self._stage_target(target)
         finally:
+            staged_path = self._staged_path
+            self._staged_path = None
             self._active_lease = False
             if staged_path is not None:
                 delete_file_with_retry(
@@ -117,7 +116,8 @@ class ManagedStagingGuard(StagingGuard):
             attempt = download_with_retries(request, self._download_ctx)
             total_attempts += attempt.attempts_used
             if attempt.status == "staged":
-                artifact = _artifact_from_attempt(target, link.channel, attempt, total_attempts)
+                self._staged_path = attempt.path
+                artifact = _artifact_from_attempt(target, request, attempt, total_attempts)
                 runtime.logger.event(
                     MODULE_ID,
                     "INFO",
@@ -131,7 +131,32 @@ class ManagedStagingGuard(StagingGuard):
                 )
                 return StagingOutcome(status="staged", artifact=artifact)
             open_failures.append(attempt)
+        if not target.allow_extended:
+            return self._open_failure_outcome(
+                target, tuple(open_failures), "No open download link succeeded"
+            )
         return self._try_extended(target, total_attempts, tuple(open_failures))
+
+    def _open_failure_outcome(
+        self,
+        target: AcquisitionTarget,
+        open_failures: tuple[DownloadAttemptResult, ...],
+        fallback_detail: str,
+    ) -> StagingOutcome:
+        if not open_failures:
+            return StagingOutcome(status="unavailable", failure_reason=fallback_detail)
+        chosen = _select_open_failure(open_failures)
+        self._download_ctx.runtime.logger.event(
+            MODULE_ID,
+            "WARNING",
+            "artifact_staging_failed",
+            {
+                "canonical_id": str(target.canonical_id),
+                "status": chosen.status,
+                "reason": chosen.failure_reason,
+            },
+        )
+        return StagingOutcome(status=chosen.status, failure_reason=chosen.failure_reason)
 
     def _try_extended(
         self,
@@ -152,20 +177,7 @@ class ManagedStagingGuard(StagingGuard):
             return self._download_extended(target, ext_result, prior_attempts)
         if ext_result.status == "handoff_deferred":
             return StagingOutcome(status="deferred_human", failure_reason=ext_result.detail)
-        if open_failures:
-            chosen = _select_open_failure(open_failures)
-            runtime.logger.event(
-                MODULE_ID,
-                "WARNING",
-                "artifact_staging_failed",
-                {
-                    "canonical_id": str(target.canonical_id),
-                    "status": chosen.status,
-                    "reason": chosen.failure_reason,
-                },
-            )
-            return StagingOutcome(status=chosen.status, failure_reason=chosen.failure_reason)
-        return StagingOutcome(status="unavailable", failure_reason=ext_result.detail)
+        return self._open_failure_outcome(target, open_failures, ext_result.detail)
 
     def _download_extended(
         self,
@@ -184,7 +196,8 @@ class ManagedStagingGuard(StagingGuard):
         attempt = download_with_retries(request, self._download_ctx)
         total_attempts = prior_attempts + attempt.attempts_used
         if attempt.status == "staged":
-            artifact = _artifact_from_attempt(target, "extended_access", attempt, total_attempts)
+            self._staged_path = attempt.path
+            artifact = _artifact_from_attempt(target, request, attempt, total_attempts)
             runtime.logger.event(
                 MODULE_ID,
                 "INFO",
