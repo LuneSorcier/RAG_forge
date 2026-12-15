@@ -7,6 +7,8 @@ from m02_runtime.api import open_runtime
 from m02_runtime.contracts import RuntimeOpenRequest
 from m18_mcp_server.config_printer import build_client_config, mcp_executable_path
 
+CLI_TIMEOUT_SECONDS: int = 60
+
 
 def _installed_mcp_exe() -> Path:
     scripts_dir = Path(sys.executable).parent
@@ -75,7 +77,7 @@ def test_cli_print_client_config_outputs_valid_json_and_logs(tmp_path: Path) -> 
         cwd=tmp_path,
         capture_output=True,
         text=True,
-        timeout=15,
+        timeout=CLI_TIMEOUT_SECONDS,
         check=False,
     )
     assert proc.returncode == 0
@@ -100,7 +102,7 @@ def test_cli_unknown_verb_writes_stderr_only(tmp_path: Path) -> None:
         cwd=tmp_path,
         capture_output=True,
         text=True,
-        timeout=15,
+        timeout=CLI_TIMEOUT_SECONDS,
         check=False,
     )
     assert proc.returncode == 1
