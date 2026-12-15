@@ -34,14 +34,29 @@ def test_topic_check_accepts_matching_text_and_rejects_other_text() -> None:
     assert not other.passed
 
 
-def test_topic_check_uses_only_the_first_three_chunks() -> None:
+def test_topic_check_samples_five_evenly_spaced_chunks_and_averages_top_two() -> None:
     engine = FakeEmbeddingEngine()
     query = topic_query_text(DEMO_TITLE, DEMO_THEMES)
-    chunks = ("hybrid search", "hybrid search", "hybrid search", "tomato " * 50)
-    assert topic_relevance(engine, query, chunks) == pytest.approx(
-        topic_relevance(engine, query, chunks[:3])
+    front_matter = "copyright preface table of contents"
+    on_topic = "Offline hybrid RAG uses hybrid search for retrieval augmented generation."
+    appendix = "appendix index references"
+    chunks = (
+        front_matter,
+        front_matter,
+        front_matter,
+        front_matter,
+        on_topic,
+        appendix,
+        appendix,
+        appendix,
+        appendix,
+        on_topic,
     )
+    assert topic_relevance(engine, query, chunks) >= 0.50
     assert topic_relevance(engine, query, ()) == 0.0
+    assert topic_relevance(engine, query, (on_topic,)) == pytest.approx(
+        topic_relevance(engine, query, (on_topic, on_topic))
+    )
 
 
 def test_demo_pdf_has_the_markers_the_integrity_check_needs() -> None:

@@ -1,10 +1,13 @@
 from dataclasses import dataclass
+from types import MappingProxyType
+from urllib.parse import urlsplit
 
 from m02_runtime.api import RuntimeContext
 from m02_runtime.contracts import Cancelled
 from m04_embeddings.contracts import EmbeddingEngine
 from m10_acquisition_planner.contracts import PlannedSourceItem
 from m11_staging_guard.contracts import (
+    AcquisitionTarget,
     BuildFolderBusy,
     StagedArtifact,
     StagingDeleteFailed,
@@ -21,11 +24,21 @@ from m15_pipeline.conversions import (
     commit_record,
     extraction_request,
     outcome_record,
+    single_link_target,
 )
 from m15_pipeline.events import EventEmitter, SourceReport
 from m15_pipeline.topic_check import OFF_TOPIC_CODE, check_topic
 
 OFF_TOPIC_DETAIL: str = "The text does not match the research topic"
+HTML_FOLLOWUP_VERDICTS: frozenset[str] = frozenset(
+    {"REJECTED_HTML_ERROR_PAGE", "REJECTED_EMPTY_OR_STUB"}
+)
+FOLLOWUP_DOC_SUFFIXES: tuple[str, ...] = (".pdf", ".epub")
+FOLLOWUP_PDF_MARKERS: tuple[str, ...] = ("/pdf/", "/bitstreams/", "/download/")
+MAX_LINKED_FOLLOWUPS: int = 2
+OUTCOME_PRIORITY: MappingProxyType[str, int] = MappingProxyType(
+    {"skipped_unavailable": 1, "failed": 2, "rejected": 3, "deferred_human": 4}
+)
 
 
 @dataclass(frozen=True)
@@ -37,6 +50,57 @@ class SourceRunSetup:
     emitter: EventEmitter
     settings: BuildSettings
     topic_query: str
+    min_topic_similarity: float | None = None
+
+
+@dataclass(frozen=True)
+class _AttemptResult:
+    committed: SourceReport | None = None
+    note: OutcomeNote | None = None
+    artifact: StagedArtifact | None = None
+    followup_urls: tuple[str, ...] = ()
+
+
+def _is_direct_pdf_or_epub(url: str) -> bool:
+    try:
+        path = urlsplit(url.strip()).path.lower()
+    except ValueError:
+        return False
+    return path.endswith(FOLLOWUP_DOC_SUFFIXES) or any(m in path for m in FOLLOWUP_PDF_MARKERS)
+
+
+def _direct_doc_followups(outcome: ExtractionOutcome, tried_urls: set[str]) -> tuple[str, ...]:
+    if (
+        outcome.verdict.detected_format != "html"
+        or outcome.verdict.verdict_code not in HTML_FOLLOWUP_VERDICTS
+    ):
+        return ()
+    candidates: list[str] = []
+    for raw_url in outcome.linked_documents:
+        cleaned = raw_url.strip()
+        if (
+            cleaned
+            and cleaned not in tried_urls
+            and cleaned not in candidates
+            and _is_direct_pdf_or_epub(cleaned)
+        ):
+            candidates.append(cleaned)
+            if len(candidates) >= MAX_LINKED_FOLLOWUPS:
+                break
+    return tuple(candidates)
+
+
+def _better_failure(
+    current: tuple[OutcomeNote, StagedArtifact | None] | None,
+    candidate: _AttemptResult,
+) -> tuple[OutcomeNote, StagedArtifact | None] | None:
+    if candidate.note is None:
+        return current
+    if current is None:
+        return (candidate.note, candidate.artifact)
+    if OUTCOME_PRIORITY[candidate.note.outcome] > OUTCOME_PRIORITY[current[0].outcome]:
+        return (candidate.note, candidate.artifact)
+    return current
 
 
 def _staging_note(staging: StagingOutcome) -> OutcomeNote:
@@ -73,29 +137,102 @@ class SourceRunner:
         return report
 
     def _acquire(self, item: PlannedSourceItem) -> SourceReport:
+        tried_urls: set[str] = set()
+        best: tuple[OutcomeNote, StagedArtifact | None] | None = None
+        for link in item.download_links:
+            cleaned = link.url.strip()
+            if not cleaned or cleaned in tried_urls:
+                continue
+            tried_urls.add(cleaned)
+            target = single_link_target(item, cleaned, link.channel)
+            attempt = self._try_target(item, target, tried_urls, allow_followups=True)
+            if attempt.committed is not None:
+                return attempt.committed
+            best = _better_failure(best, attempt)
+            committed, best = self._try_followups(item, attempt.followup_urls, tried_urls, best)
+            if committed is not None:
+                return committed
+        if best is None or best[0].outcome != "deferred_human":
+            ext_attempt = self._try_target(
+                item, acquisition_target(item, ()), tried_urls, allow_followups=False
+            )
+            if ext_attempt.committed is not None:
+                return ext_attempt.committed
+            best = _better_failure(best, ext_attempt)
+        note, artifact = best or (
+            OutcomeNote("skipped_unavailable", "unavailable", "No download links available"),
+            None,
+        )
+        return self._record(item, note, artifact)
+
+    def _try_target(
+        self,
+        item: PlannedSourceItem,
+        target: AcquisitionTarget,
+        tried_urls: set[str],
+        *,
+        allow_followups: bool,
+    ) -> _AttemptResult:
         self._setup.emitter.stage("download")
-        with self._setup.guard.acquire(acquisition_target(item)) as staging:
+        with self._setup.guard.acquire(target) as staging:
             artifact = staging.artifact
             if staging.status != "staged" or artifact is None:
-                return self._record(item, _staging_note(staging), None)
-            return self._extract_and_store(item, artifact)
+                return _AttemptResult(note=_staging_note(staging))
+            return self._extract_and_evaluate(
+                item, artifact, tried_urls, allow_followups=allow_followups
+            )
 
-    def _extract_and_store(self, item: PlannedSourceItem, artifact: StagedArtifact) -> SourceReport:
+    def _try_followups(
+        self,
+        item: PlannedSourceItem,
+        followups: tuple[str, ...],
+        tried_urls: set[str],
+        best: tuple[OutcomeNote, StagedArtifact | None] | None,
+    ) -> tuple[SourceReport | None, tuple[OutcomeNote, StagedArtifact | None] | None]:
+        if followups:
+            self._setup.context.logger.event(
+                MODULE_ID,
+                "INFO",
+                "linked_document_followup",
+                {"canonical_id": item.canonical_id, "count": len(followups)},
+            )
+        for url in followups:
+            tried_urls.add(url)
+            attempt = self._try_target(
+                item, single_link_target(item, url), tried_urls, allow_followups=False
+            )
+            if attempt.committed is not None:
+                return attempt.committed, best
+            best = _better_failure(best, attempt)
+        return None, best
+
+    def _extract_and_evaluate(
+        self,
+        item: PlannedSourceItem,
+        artifact: StagedArtifact,
+        tried_urls: set[str],
+        *,
+        allow_followups: bool,
+    ) -> _AttemptResult:
         setup = self._setup
         setup.emitter.stage("extract")
-        request = extraction_request(item, artifact)
-        outcome = extract(setup.context, request, setup.engine.count_tokens)
+        outcome = extract(
+            setup.context, extraction_request(item, artifact), setup.engine.count_tokens
+        )
         verdict = outcome.verdict
         if not verdict.passed:
             detail = verdict.detail or verdict.verdict_code
             note = OutcomeNote("rejected", verdict.verdict_code, detail, verdict.verdict_code)
-            return self._record(item, note, artifact)
+            followups = _direct_doc_followups(outcome, tried_urls) if allow_followups else ()
+            return _AttemptResult(note=note, artifact=artifact, followup_urls=followups)
         if not self._on_topic(item, outcome):
             note = OutcomeNote("rejected", OFF_TOPIC_CODE, OFF_TOPIC_DETAIL, verdict.verdict_code)
-            return self._record(item, note, artifact)
+            return _AttemptResult(note=note, artifact=artifact)
         setup.emitter.stage("store")
         setup.writer.commit_source(commit_record(item, artifact, outcome))
-        return SourceReport(number=item.rank, title=item.title, outcome="committed")
+        return _AttemptResult(
+            committed=SourceReport(number=item.rank, title=item.title, outcome="committed")
+        )
 
     def _on_topic(self, item: PlannedSourceItem, outcome: ExtractionOutcome) -> bool:
         setup = self._setup
@@ -105,9 +242,12 @@ class SourceRunner:
             logger.event(MODULE_ID, "INFO", "topic_check_skipped", payload)
             return True
         texts = tuple(chunk.markdown_text for chunk in outcome.chunks)
-        verdict = check_topic(
-            setup.engine, setup.topic_query, texts, setup.settings.min_topic_similarity
+        minimum = (
+            setup.min_topic_similarity
+            if setup.min_topic_similarity is not None
+            else setup.settings.min_topic_similarity
         )
+        verdict = check_topic(setup.engine, setup.topic_query, texts, minimum)
         logger.event(
             MODULE_ID,
             "INFO",

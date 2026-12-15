@@ -85,6 +85,7 @@ ranking:
   shortlist_factor: 3
   llm_batch_size: 10
   min_semantic_score: 0.35
+  fallback_min_semantic_score: 0.50
   max_language_share: 0.5
 staging:
   max_bytes: 1073741824
@@ -109,7 +110,8 @@ retrieval:
 build:
   default_depth_profile: "standard"
   default_execution_mode: "full_auto"
-  min_topic_similarity: 0.30
+  min_topic_similarity: 0.45
+  fallback_min_topic_similarity: 0.50
   topic_check_skip_languages:
     - "yo"
 web_ui:

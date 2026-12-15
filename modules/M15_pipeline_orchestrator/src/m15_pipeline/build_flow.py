@@ -4,7 +4,12 @@ from m02_runtime.api import RuntimeContext, redact_contact_email, slugify
 from m02_runtime.contracts import Cancelled, DepthProfileName, ExecutionMode, LanguageCode
 from m04_embeddings.contracts import EmbeddingModelUnavailable
 from m05_query_planner.api import plan_brief
-from m05_query_planner.contracts import EmptyPrompt, ResearchPromptInput, SemanticResearchBrief
+from m05_query_planner.contracts import (
+    BriefSettings,
+    EmptyPrompt,
+    ResearchPromptInput,
+    SemanticResearchBrief,
+)
 from m06_harvest_core.api import run_harvest, user_agent
 from m06_harvest_core.contracts import HarvestSettings
 from m10_acquisition_planner.api import build_plan, plan_to_json
@@ -38,9 +43,14 @@ from m15_pipeline.services import (
     production_planning,
 )
 from m15_pipeline.summary import RunTally, build_summary, finish_run
+from m15_pipeline.topic_check import topic_query_text
 
 NO_PLAN_MESSAGE: str = "Planning, harvest and ranking found no sources for this topic"
 DEMO_LANGUAGES: tuple[LanguageCode, ...] = ("en",)
+FALLBACK_LANGUAGE_WARNING: str = (
+    "LLM was unavailable during planning; non-prompt search languages were skipped "
+    "and only the prompt language was searched."
+)
 
 
 @dataclass(frozen=True)
@@ -86,6 +96,37 @@ def _shaped_brief(brief: SemanticResearchBrief, request: BuildRequest) -> Semant
     )
 
 
+def _requested_language_count(context: RuntimeContext, request: BuildRequest) -> int:
+    if request.search_languages is not None:
+        return len(dict.fromkeys(request.search_languages))
+    brief_settings = context.section("brief", BriefSettings)
+    limit = brief_settings.languages_per_profile[request.depth_profile]
+    return min(limit, len(dict.fromkeys(brief_settings.search_languages)))
+
+
+def _warn_if_fallback_skipped_languages(
+    context: RuntimeContext,
+    request: BuildRequest,
+    brief: SemanticResearchBrief,
+    emitter: EventEmitter,
+) -> None:
+    if (
+        brief.planning_mode == "deterministic_fallback"
+        and _requested_language_count(context, request) > 1
+    ):
+        emitter.warning(FALLBACK_LANGUAGE_WARNING)
+
+
+def _topic_settings(
+    brief: SemanticResearchBrief,
+    plan: AcquisitionPlan,
+    settings: BuildSettings,
+) -> tuple[str, float]:
+    if brief.planning_mode == "deterministic_fallback":
+        return brief.canonical_title, settings.fallback_min_topic_similarity
+    return topic_query_text(plan.canonical_title, plan.core_themes), settings.min_topic_similarity
+
+
 def _make_plan(
     context: RuntimeContext, job: BuildJob
 ) -> tuple[SemanticResearchBrief, AcquisitionPlan]:
@@ -97,6 +138,7 @@ def _make_plan(
         search_languages=request.search_languages,
     )
     brief = _shaped_brief(plan_brief(context, prompt_input, planning.llm), request)
+    _warn_if_fallback_skipped_languages(context, request, brief, emitter)
     emitter.stage("harvest")
     harvest = context.section("harvest", HarvestSettings)
     query = harvest_query(brief, harvest.max_candidates_per_provider_language)
@@ -129,8 +171,16 @@ def _store_and_run(
                 tally = RunTally(planned=len(plan.items))
                 paused = build_summary(context, request.topic_slug, "paused_for_review", tally)
                 return finish_run(emitter, paused)
+            topic_query, min_similarity = _topic_settings(brief, plan, request.settings)
             acquisition_job = AcquisitionJob(
-                plan, writer, job.acquisition, emitter, request.settings, retry_deferred=False
+                plan,
+                writer,
+                job.acquisition,
+                emitter,
+                request.settings,
+                retry_deferred=False,
+                topic_query=topic_query,
+                min_topic_similarity=min_similarity,
             )
             return run_acquisition(context, acquisition_job)
     except Cancelled:
