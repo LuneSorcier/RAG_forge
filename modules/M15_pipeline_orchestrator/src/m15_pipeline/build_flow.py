@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from types import MappingProxyType
 
 from m02_runtime.api import RuntimeContext, redact_contact_email, slugify
 from m02_runtime.contracts import Cancelled, DepthProfileName, ExecutionMode, LanguageCode
@@ -43,7 +44,7 @@ from m15_pipeline.services import (
     production_planning,
 )
 from m15_pipeline.summary import RunTally, build_summary, finish_run
-from m15_pipeline.topic_check import topic_query_text
+from m15_pipeline.topic_check import localized_topic_queries, topic_query_text
 
 NO_PLAN_MESSAGE: str = "Planning, harvest and ranking found no sources for this topic"
 DEMO_LANGUAGES: tuple[LanguageCode, ...] = ("en",)
@@ -117,6 +118,12 @@ def _warn_if_fallback_skipped_languages(
         emitter.warning(FALLBACK_LANGUAGE_WARNING)
 
 
+def _localized_queries(brief: SemanticResearchBrief) -> MappingProxyType[LanguageCode, str]:
+    if brief.planning_mode == "deterministic_fallback":
+        return MappingProxyType({})
+    return localized_topic_queries(brief.query_sets)
+
+
 def _topic_settings(
     brief: SemanticResearchBrief,
     plan: AcquisitionPlan,
@@ -181,6 +188,7 @@ def _store_and_run(
                 retry_deferred=False,
                 topic_query=topic_query,
                 min_topic_similarity=min_similarity,
+                localized_topic_queries=_localized_queries(brief),
             )
             return run_acquisition(context, acquisition_job)
     except Cancelled:

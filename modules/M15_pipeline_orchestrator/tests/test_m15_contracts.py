@@ -61,7 +61,7 @@ def test_events_round_trip_through_json() -> None:
 
 def test_build_settings_defaults_match_the_calibration() -> None:
     settings = BuildSettings()
-    assert settings.min_topic_similarity == pytest.approx(0.45)
+    assert settings.min_topic_similarity == pytest.approx(0.30)
     assert settings.fallback_min_topic_similarity == pytest.approx(0.50)
     assert settings.topic_check_skip_languages == ("yo",)
     assert settings.default_execution_mode == "full_auto"

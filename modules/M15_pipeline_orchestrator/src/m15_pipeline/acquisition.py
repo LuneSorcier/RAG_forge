@@ -1,7 +1,9 @@
+from collections.abc import Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 
 from m02_runtime.api import RuntimeContext
-from m02_runtime.contracts import Cancelled
+from m02_runtime.contracts import Cancelled, LanguageCode
 from m10_acquisition_planner.contracts import AcquisitionPlan, PlannedSourceItem
 from m11_staging_guard.api import limits_from_settings, open_staging_guard
 from m11_staging_guard.contracts import BuildFolderBusy, StagingDeleteFailed, StagingGuard
@@ -24,6 +26,7 @@ class AcquisitionJob:
     retry_deferred: bool
     topic_query: str | None = None
     min_topic_similarity: float | None = None
+    localized_topic_queries: Mapping[LanguageCode, str] = MappingProxyType({})
 
 
 def _included_items(plan: AcquisitionPlan) -> tuple[PlannedSourceItem, ...]:
@@ -51,6 +54,7 @@ def _runner_for(context: RuntimeContext, job: AcquisitionJob, guard: StagingGuar
                 else topic_query_text(job.plan.canonical_title, job.plan.core_themes)
             ),
             min_topic_similarity=job.min_topic_similarity,
+            localized_topic_queries=job.localized_topic_queries,
         )
     )
 

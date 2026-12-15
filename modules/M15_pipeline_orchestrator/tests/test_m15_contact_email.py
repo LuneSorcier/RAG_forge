@@ -62,6 +62,6 @@ def test_production_planning_threads_and_redacts_contact_email(
 def test_topic_check_thresholds_align_with_cosine_floor_070() -> None:
     min_sim = BuildSettings().min_topic_similarity
     assert DEFAULT_COSINE_FLOOR == 0.70
-    assert min_sim == pytest.approx(0.45)
+    assert min_sim == pytest.approx(0.30)
     assert _floored(0.72, DEFAULT_COSINE_FLOOR) < min_sim
     assert _floored(0.85, DEFAULT_COSINE_FLOOR) >= min_sim

@@ -1,6 +1,7 @@
 import hashlib
 import json
 import re
+from collections import Counter
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Literal, Protocol, override
@@ -40,6 +41,19 @@ SERP_SEGMENT_PATTERN: re.Pattern[str] = re.compile(
     r"(?:\s+[|\-\u2013\u2014\u00b7\u2022\u00bb\u203a]\s+|\.{3}|\u2026|https?://|www\.)",
     re.IGNORECASE,
 )
+MIN_GLUED_SITE_MARKERS: int = 2
+MIN_REPEATED_BRACKET_TAGS: int = 2
+SITE_MARKER_PATTERN: re.Pattern[str] = re.compile(
+    r"(?:google\s+patents|google\s+scholar|wikipedia|위키백과|ウィキペディア|维基百科|百度百科)",
+    re.IGNORECASE,
+)
+GLUED_SITE_MARKER_PATTERN: re.Pattern[str] = re.compile(
+    r"(?:google\s+patents|google\s+scholar|wikipedia|위키백과|우리\s+모두의\s+백과사전|"
+    r"ウィキペディア|维基百科|百度百科)"
+    r"[^\s,.;:!?)\]|/\-\u2013\u2014\u00b7\u2022\u00bb\u203a'\"\u201d\u2019]",
+    re.IGNORECASE,
+)
+BRACKET_TAG_PATTERN: re.Pattern[str] = re.compile(r"(?:\[[^\[\]]{2,24}\]|【[^【】]{2,24}】)")
 
 
 class DdgsClient(Protocol):
@@ -131,9 +145,24 @@ def _is_blocked_host(url: str) -> bool:
     )
 
 
+def _has_glued_serp_markers(normalized: str) -> bool:
+    if GLUED_SITE_MARKER_PATTERN.search(normalized) is not None:
+        return True
+    if len(SITE_MARKER_PATTERN.findall(normalized)) >= MIN_GLUED_SITE_MARKERS:
+        return True
+    tags = [
+        tag.casefold()
+        for tag in BRACKET_TAG_PATTERN.findall(normalized)
+        if tag.casefold() != "[sic]"
+    ]
+    return any(count >= MIN_REPEATED_BRACKET_TAGS for count in Counter(tags).values())
+
+
 def _is_malformed_serp_title(title: str) -> bool:
     normalized = title.replace("\u2026", "...")
     if normalized.count("...") >= MAX_TITLE_ELLIPSIS_COUNT:
+        return True
+    if _has_glued_serp_markers(normalized):
         return True
     if len(normalized) <= MAX_SERP_TITLE_LENGTH:
         return False

@@ -1,9 +1,10 @@
+from collections.abc import Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 from urllib.parse import urlsplit
 
 from m02_runtime.api import RuntimeContext
-from m02_runtime.contracts import Cancelled
+from m02_runtime.contracts import Cancelled, LanguageCode
 from m04_embeddings.contracts import EmbeddingEngine
 from m10_acquisition_planner.contracts import PlannedSourceItem
 from m11_staging_guard.contracts import (
@@ -51,6 +52,7 @@ class SourceRunSetup:
     settings: BuildSettings
     topic_query: str
     min_topic_similarity: float | None = None
+    localized_topic_queries: Mapping[LanguageCode, str] = MappingProxyType({})
 
 
 @dataclass(frozen=True)
@@ -90,6 +92,19 @@ def _direct_doc_followups(outcome: ExtractionOutcome, tried_urls: set[str]) -> t
     return tuple(candidates)
 
 
+def _failure_rank(note: OutcomeNote) -> int:
+    if note.outcome == "rejected" and note.reason_code == OFF_TOPIC_CODE:
+        return OUTCOME_PRIORITY["rejected"] + 1
+    return OUTCOME_PRIORITY[note.outcome]
+
+
+def _should_try_extended(best: tuple[OutcomeNote, StagedArtifact | None] | None) -> bool:
+    if best is None:
+        return True
+    note = best[0]
+    return note.outcome != "deferred_human" and note.reason_code != OFF_TOPIC_CODE
+
+
 def _better_failure(
     current: tuple[OutcomeNote, StagedArtifact | None] | None,
     candidate: _AttemptResult,
@@ -98,7 +113,7 @@ def _better_failure(
         return current
     if current is None:
         return (candidate.note, candidate.artifact)
-    if OUTCOME_PRIORITY[candidate.note.outcome] > OUTCOME_PRIORITY[current[0].outcome]:
+    if _failure_rank(candidate.note) > _failure_rank(current[0]):
         return (candidate.note, candidate.artifact)
     return current
 
@@ -152,7 +167,7 @@ class SourceRunner:
             committed, best = self._try_followups(item, attempt.followup_urls, tried_urls, best)
             if committed is not None:
                 return committed
-        if best is None or best[0].outcome != "deferred_human":
+        if _should_try_extended(best):
             ext_attempt = self._try_target(
                 item, acquisition_target(item, ()), tried_urls, allow_followups=False
             )
@@ -234,6 +249,17 @@ class SourceRunner:
             committed=SourceReport(number=item.rank, title=item.title, outcome="committed")
         )
 
+    def _topic_threshold(self, item: PlannedSourceItem) -> float:
+        setup = self._setup
+        base = (
+            setup.min_topic_similarity
+            if setup.min_topic_similarity is not None
+            else setup.settings.min_topic_similarity
+        )
+        if item.llm_score is None:
+            return max(base, setup.settings.fallback_min_topic_similarity)
+        return base
+
     def _on_topic(self, item: PlannedSourceItem, outcome: ExtractionOutcome) -> bool:
         setup = self._setup
         logger = setup.context.logger
@@ -242,12 +268,12 @@ class SourceRunner:
             logger.event(MODULE_ID, "INFO", "topic_check_skipped", payload)
             return True
         texts = tuple(chunk.markdown_text for chunk in outcome.chunks)
-        minimum = (
-            setup.min_topic_similarity
-            if setup.min_topic_similarity is not None
-            else setup.settings.min_topic_similarity
+        minimum = self._topic_threshold(item)
+        localized = (
+            setup.localized_topic_queries.get(item.language) if item.language is not None else None
         )
-        verdict = check_topic(setup.engine, setup.topic_query, texts, minimum)
+        extra = (localized,) if localized else ()
+        verdict = check_topic(setup.engine, setup.topic_query, texts, minimum, extra)
         logger.event(
             MODULE_ID,
             "INFO",
