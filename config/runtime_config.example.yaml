@@ -110,7 +110,7 @@ retrieval:
 build:
   default_depth_profile: "standard"
   default_execution_mode: "full_auto"
-  min_topic_similarity: 0.45
+  min_topic_similarity: 0.30
   fallback_min_topic_similarity: 0.50
   topic_check_skip_languages:
     - "yo"

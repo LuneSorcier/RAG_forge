@@ -200,5 +200,5 @@ def test_topic_settings_uses_canonical_title_and_fallback_threshold() -> None:
     llm_brief = brief.model_copy(update={"planning_mode": "llm"})
     assert _topic_settings(llm_brief, plan, settings) == (
         f"{plan.canonical_title}\nsea pineapple\naquaculture",
-        0.45,
+        0.30,
     )

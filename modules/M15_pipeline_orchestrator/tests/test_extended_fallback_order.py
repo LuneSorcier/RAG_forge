@@ -16,6 +16,7 @@ from m14_knowledge_store.contracts import PackOpenRequest
 from m15_pipeline.acquisition import AcquisitionJob, run_acquisition
 from m15_pipeline.contracts import BuildSettings, PipelineEvent
 from m15_pipeline.demo.content import DEMO_THEMES, DEMO_TITLE, standard_sources
+from m15_pipeline.demo.pdf import build_text_pdf
 from m15_pipeline.demo.server import DemoFile, demo_url, serve_demo_files
 from m15_pipeline.events import EventEmitter
 from m15_pipeline.selftest.checks_extended import _plan_item
@@ -104,3 +105,35 @@ def test_extended_access_called_once_after_all_open_links_fail(tmp_path: Path) -
         )
         _run_with_links(tmp_path, links, port, spy)
         assert len(spy.calls) == 1
+
+
+def test_off_topic_rejection_skips_extended_access(tmp_path: Path) -> None:
+    cooking_pdf = build_text_pdf(("Slow cooked tomato sauce with basil pasta recipe. " * 20,))
+    files = {"off.pdf": DemoFile(body=cooking_pdf, content_type="application/pdf")}
+    with serve_demo_files(files) as port:
+        spy = _SpyExtended()
+        links = (DownloadLink(url=demo_url(port, "off.pdf"), channel="open_link"),)
+        _, committed = _run_with_links(tmp_path, links, port, spy)
+        assert committed == 0
+        assert spy.calls == []
+
+
+def test_off_topic_after_paywall_stub_skips_extended_access(tmp_path: Path) -> None:
+    cooking_pdf = build_text_pdf(("Slow cooked tomato sauce with basil pasta recipe. " * 20,))
+    paywall_html = (
+        b"<!doctype html><html><body>"
+        b"<p>Buy this article. Access through your institution.</p></body></html>"
+    )
+    files = {
+        "paywall.html": DemoFile(body=paywall_html, content_type="text/html"),
+        "off.pdf": DemoFile(body=cooking_pdf, content_type="application/pdf"),
+    }
+    with serve_demo_files(files) as port:
+        spy = _SpyExtended()
+        links = (
+            DownloadLink(url=demo_url(port, "paywall.html"), channel="open_link"),
+            DownloadLink(url=demo_url(port, "off.pdf"), channel="open_link"),
+        )
+        _, committed = _run_with_links(tmp_path, links, port, spy)
+        assert committed == 0
+        assert spy.calls == []
