@@ -19,7 +19,7 @@ from m06_harvest_core.contracts import (
 )
 from m09_community_web.api import FakeWebSearchBackend
 from m09_community_web.contracts import BackendQuotaExhausted, WebProviderSettings, WebResult
-from m09_community_web.providers_web_search import WebSearchProvider
+from m09_community_web.providers_web_search import WebSearchProvider, _plan_language_queries
 
 
 class UnusedHttp(PoliteHttpClient):
@@ -209,3 +209,73 @@ def test_timeout_and_ddgs_error_only_skip_current_query(context: RuntimeContext)
     assert [call[0] for call in flaky.calls] == ["q1", "q2", "q3"]
     assert [call[0] for call in backup.calls] == ["q1", "q2"]
     assert len(batch.candidates) == 3
+
+
+def test_plan_language_queries_preserves_quoted_phrases_and_deduplicates() -> None:
+    quoted_group = LanguageQueries(
+        language="en",
+        academic_queries=('Aquaculture and Farming of "Sea Pineapple"',),
+        book_queries=(),
+        web_queries=(
+            'Aquaculture and Farming of "Sea Pineapple" filetype:pdf',
+            '  "Sea Pineapple"  aquaculture ',
+            '"sea pineapple" aquaculture',
+        ),
+    )
+    planned = _plan_language_queries(quoted_group, document_variants=True)
+    assert [(item.text, item.requires_operators) for item in planned] == [
+        ('Aquaculture and Farming of "Sea Pineapple" filetype:pdf', True),
+        ('"Sea Pineapple" aquaculture', False),
+    ]
+
+    second_quoted = LanguageQueries(
+        language="en",
+        academic_queries=("sea pineapple review", '"Sea Pineapple" aquaculture'),
+        book_queries=(),
+        web_queries=(),
+    )
+    assert _plan_language_queries(second_quoted, document_variants=True)[0].text == (
+        '"Sea Pineapple" aquaculture filetype:pdf'
+    )
+
+    inherited_quote = LanguageQueries(
+        language="en",
+        academic_queries=("aquaculture of sea pineapple",),
+        book_queries=(),
+        web_queries=('"Sea Pineapple" farming',),
+    )
+    assert _plan_language_queries(inherited_quote, document_variants=True)[0].text == (
+        'aquaculture of "sea pineapple" filetype:pdf'
+    )
+
+
+def test_web_search_dispatches_quoted_pdf_query_without_duplicates(
+    context: RuntimeContext,
+) -> None:
+    backend = FakeWebSearchBackend("searxng", supports_operators=True)
+    provider = WebSearchProvider(
+        context,
+        backends=(backend,),
+        settings=WebProviderSettings(document_query_variants=True, max_results_per_query=10),
+    )
+    group = LanguageQueries(
+        language="en",
+        academic_queries=('Aquaculture and Farming of "Sea Pineapple"',),
+        book_queries=(),
+        web_queries=(
+            'Aquaculture and Farming of "Sea Pineapple" filetype:pdf',
+            '  "Sea Pineapple"  guide ',
+            '"sea pineapple" guide',
+        ),
+    )
+    query = HarvestQuery(
+        topic_slug="sea-pineapple",
+        language_queries=(group,),
+        max_candidates_per_provider_language=10,
+    )
+    batch = run_harvest(context, query, (provider,), UnusedHttp())
+    assert batch.provider_statuses[0].status == "ok"
+    assert [call[0] for call in backend.calls] == [
+        'Aquaculture and Farming of "Sea Pineapple" filetype:pdf',
+        '"Sea Pineapple" guide',
+    ]

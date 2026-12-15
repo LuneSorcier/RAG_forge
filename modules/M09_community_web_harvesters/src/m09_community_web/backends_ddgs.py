@@ -1,8 +1,10 @@
 import hashlib
 import json
+import re
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Literal, Protocol, override
+from urllib.parse import urlsplit
 
 from ddgs import DDGS
 from ddgs.exceptions import DDGSException, RatelimitException, TimeoutException
@@ -19,6 +21,25 @@ from m09_community_web.parsing import ALLOWED_HTTP_PREFIXES, clean_plain_text
 from m09_community_web.regions import ddgs_region_for
 
 DEFAULT_DDGS_TIMEOUT_SECONDS: int = 10
+BLOCKED_NON_DOCUMENT_HOSTS: frozenset[str] = frozenset(
+    {
+        "youtube.com",
+        "youtu.be",
+        "vimeo.com",
+        "tiktok.com",
+        "instagram.com",
+        "facebook.com",
+        "x.com",
+        "twitter.com",
+    }
+)
+MAX_TITLE_ELLIPSIS_COUNT: int = 2
+MAX_SERP_TITLE_LENGTH: int = 220
+MIN_GLUED_SEGMENT_DELIMITERS: int = 2
+SERP_SEGMENT_PATTERN: re.Pattern[str] = re.compile(
+    r"(?:\s+[|\-\u2013\u2014\u00b7\u2022\u00bb\u203a]\s+|\.{3}|\u2026|https?://|www\.)",
+    re.IGNORECASE,
+)
 
 
 class DdgsClient(Protocol):
@@ -100,11 +121,33 @@ class FixtureDdgsClient(DdgsClient):
         return tuple(row for row in rows if row is not None)
 
 
+def _is_blocked_host(url: str) -> bool:
+    hostname = (urlsplit(url).hostname or "").lower().rstrip(".")
+    if not hostname:
+        return True
+    return any(
+        hostname == blocked or hostname.endswith(f".{blocked}")
+        for blocked in BLOCKED_NON_DOCUMENT_HOSTS
+    )
+
+
+def _is_malformed_serp_title(title: str) -> bool:
+    normalized = title.replace("\u2026", "...")
+    if normalized.count("...") >= MAX_TITLE_ELLIPSIS_COUNT:
+        return True
+    if len(normalized) <= MAX_SERP_TITLE_LENGTH:
+        return False
+    return len(SERP_SEGMENT_PATTERN.findall(normalized)) >= MIN_GLUED_SEGMENT_DELIMITERS
+
+
 def _row_to_web_result(row: Mapping[str, str]) -> WebResult | None:
     url = row.get("href", "").strip()
-    if not url or not url.startswith(ALLOWED_HTTP_PREFIXES):
+    if not url or not url.startswith(ALLOWED_HTTP_PREFIXES) or _is_blocked_host(url):
         return None
-    title = clean_plain_text(row.get("title")) or url
+    raw_title = clean_plain_text(row.get("title"))
+    if _is_malformed_serp_title(raw_title):
+        return None
+    title = raw_title or url
     snippet = clean_plain_text(row.get("body"))
     return WebResult(url=url, title=title, snippet=snippet)
 
