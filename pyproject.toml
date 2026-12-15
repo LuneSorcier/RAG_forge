@@ -19,6 +19,7 @@ constraint-dependencies = [
   "playwright==1.65.3",
   "pydantic==2.14.4",
   "pypdfium2==5.15.2",
+  "pysocks==1.7.1",
   "rapidocr==3.10.1",
   "ruamel.yaml==0.19.1",
   "selectolax==1.0.2",

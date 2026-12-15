@@ -40,6 +40,7 @@ constraints = [
     { name = "playwright", specifier = "==1.65.3" },
     { name = "pydantic", specifier = "==2.14.4" },
     { name = "pypdfium2", specifier = "==5.15.2" },
+    { name = "pysocks", specifier = "==1.7.1" },
     { name = "rapidocr", specifier = "==3.10.1" },
     { name = "ruamel-yaml", specifier = "==0.19.1" },
     { name = "selectolax", specifier = "==1.0.2" },
@@ -947,6 +948,7 @@ dependencies = [
     { name = "onnxruntime" },
     { name = "pydantic" },
     { name = "pypdfium2" },
+    { name = "pysocks" },
     { name = "rapidocr" },
     { name = "selectolax" },
     { name = "trafilatura" },
@@ -960,6 +962,7 @@ requires-dist = [
     { name = "onnxruntime" },
     { name = "pydantic" },
     { name = "pypdfium2" },
+    { name = "pysocks" },
     { name = "rapidocr" },
     { name = "selectolax" },
     { name = "trafilatura" },
@@ -1534,6 +1537,15 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/8b/3b/37e7bfcb6a51e967e7a4c6e3698c73548f4455176c7e352a31ee7011c2dc/pypdfium2-5.15.2-py3-none-win32.whl", hash = "sha256:4cfc5ae26b600f92c5be0a0dccb949c10bd8bd3c93e440b75a362f9c1453fd93", size = 4015242, upload-time = "2026-11-09T15:33:22.919Z" },
     { url = "https://files.pythonhosted.org/packages/fe/7f/8aa446529fa14523e5c18f89e823afc95526689f76a75efe68a82a10d850/pypdfium2-5.15.2-py3-none-win_amd64.whl", hash = "sha256:74d1bace34fb01c660d0b64344d5a4b7d276942b7c6623c88ab59ea21c5acfbd", size = 4187589, upload-time = "2026-11-09T15:33:24.718Z" },
     { url = "https://files.pythonhosted.org/packages/e7/20/edc21f0b086aba3162a33e5725a4f224dcabb46f67a051e1a1be81e3cbbc/pypdfium2-5.15.2-py3-none-win_arm64.whl", hash = "sha256:a20398367f188eb817be156bfd00077dcb5f8ad06c093849f3fa70b8087b4a87", size = 3907705, upload-time = "2026-11-09T15:33:26.624Z" },
+]
+
+[[package]]
+name = "pysocks"
+version = "1.7.1"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/bd/11/293dd436aea955d45fc4e8a35b6ae7270f5b8e00b53cf6c024c83b657a11/PySocks-1.7.1.tar.gz", hash = "sha256:3f8804571ebe159c380ac6de37643bb4685970655d3bba243530d6558b799aa0", size = 284429, upload-time = "2019-09-20T02:07:35.714Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/8d/59/b4572118e098ac8e46e399a1dd0f2d85403ce8bbaad9ec79373ed6badaf9/PySocks-1.7.1-py3-none-any.whl", hash = "sha256:2725bd0a9925919b9b51739eea5f9e2bae91e83288108a9ad338b2e3a4435ee5", size = 16725, upload-time = "2019-09-20T02:06:22.938Z" },
 ]
 
 [[package]]
