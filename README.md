@@ -228,15 +228,19 @@ The app searches a fixed list of 13 websites and services. They include OpenAlex
 
 1. If the app is not open yet, start it ([3.4](#34-open-the-app-on-another-day)). Wait for the **RAG Forge** page. If it is already open, skip this step.
 2. Click the **Build** tab.
-   - You should see: **Topic**, **Depth**, **Data**, **Review-Plan Mode**, **Search Languages** and a **Build** button.
+   - You should see: **Topic**, **Contact email**, **Depth**, **Data**, **Review-Plan Mode**, **Search Languages** and a **Build** button.
 
    ![The Build page. Topic shows "Offline Hybrid RAG", Depth shows "Standard", Data shows "Real sources", Review-Plan Mode is unticked, all Search Languages are ticked, and a Saved packs list with Resume buttons is below.](docs/images/build-page.png)
 
-   *When the page opens, Depth is set to Standard and every language is ticked. The packs under Saved packs in this picture are samples.*
+   *When the page opens, Depth is set to Standard and every language is ticked. The packs under Saved packs in this picture are samples. This picture was taken before the **Contact email** box was added, so the box is not shown.* 📝
 
 3. Click in the **Topic** box. Press **Ctrl + A** to select all the text in it. Then press **Delete**. This removes the sample text `Offline Hybrid RAG`.
    - You should see: the **Topic** box is empty.
 4. Type your topic. For example: `solar panel recycling`
+   - **Contact email** (optional): the box under **Topic** asks for your email address. You can leave it empty.
+   - Two free services the app uses, OpenAlex and Unpaywall, work better when you give an email. Unpaywall helps the app find free copies of papers. Without an email, the app skips Unpaywall.
+   - The app does not save this address. If you want to use it, type it again each time you click **Build** or **Resume**.
+   - If the address is not valid, the build does not start. The browser or the app shows a short warning. Fix the address, or clear the box.
 5. Click the **Depth** box and choose **Quick**. Depth sets how many sources the app tries to save:
    - **Quick:** about 15 sources.
    - **Standard:** about 40 sources.
@@ -611,6 +615,7 @@ If `extended_access_built` shows `"sources": 0`, none of your websites answered,
 | `... sources need a human sign-in. Resume in Review-Plan Mode to retry.` | A website wanted you to sign in. | Tick **Review-Plan Mode**. Click **Resume** next to your pack. When **Operator action required** appears, sign in inside the app's browser window, then click **Done**. |
 | `Check config/extended_sources_config.yaml:` followed by more text, at the start of a build | Your fallback settings file has a mistake. Fallback is off for this build. The text may say `near line` and a number. Count lines from the top of the file. Check that line and the line above it. | Go through the checklist in [5.5](#55-type-your-fallback-domains). Then run `run.bat doctor` ([5.8](#58-check-that-the-app-accepted-your-settings)). |
 | `Check config/extended_sources_config.yaml` with nothing after it | One of your fallback websites did not answer, or the hidden browser is missing. | Run `run.bat doctor` ([5.8](#58-check-that-the-app-accepted-your-settings)). If it shows `OK browser`, check that website's address. |
+| `contact_email must be a valid email address (for example, name@example.org)` (it may start with `Value error,`) | The address in the **Contact email** box is not a valid email address. | Fix the address, or clear the box. Then click **Build** again. |
 | Search shows `0 result(s)` | Nothing in this pack matches your words. | Try other words. Check that you chose the right **Pack**. |
 | The browser says the page can't be reached. | The app is not running. | Check that the black window is still open. If not, double-click `run.bat`. |
 
@@ -632,3 +637,4 @@ The parts of this guide marked with 📝 need these facts. When they are known, 
 4. **How to copy text from the black window.** Confirm that selecting the text and right-clicking copies it. *(Section 6)*
 5. **A real build with real sources.** Confirm that the messages in Section 4 appear in the order described. *(Section 4.1)*
 6. **A real fallback test with your own websites.** Confirm the `run.bat doctor` browser line and the log file entries. *(Sections 5.8 to 5.10)*
+7. **A new Build page screenshot.** The picture in Section 4.1 does not show the new **Contact email** box. Replace `docs/images/build-page.png` with a new screenshot. *(Section 4.1)*
