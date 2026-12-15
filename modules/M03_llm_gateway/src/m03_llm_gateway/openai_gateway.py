@@ -1,7 +1,7 @@
+import time
 from typing import Self, override
-from urllib.parse import urlsplit
 
-from openai import APIStatusError, OpenAI, OpenAIError, Timeout
+from openai import APIStatusError, OpenAIError, Timeout
 from openai.types.chat import ChatCompletion, ChatCompletionMessage, ChatCompletionMessageParam
 from pydantic import BaseModel, SecretStr
 
@@ -19,59 +19,21 @@ from m03_llm_gateway.structured import (
     RawReply,
     run_structured_completion,
 )
+from m03_llm_gateway.transport import (
+    CONNECT_TIMEOUT_SECONDS,
+    MAX_TRANSIENT_RETRIES,
+    PING_TIMEOUT_SECONDS,
+    TRANSIENT_BACKOFF_SECONDS,
+    TRANSIENT_STATUS_CODES,
+    build_openai_client,
+    error_detail,
+    error_status_code,
+    extract_secret,
+    safe_log_url,
+    to_openai_message,
+)
 
 MODULE_ID: str = "M03"
-LOCAL_NO_AUTH_PLACEHOLDER: str = "ollama"
-CONNECT_TIMEOUT_SECONDS: float = 4.0
-PING_TIMEOUT_SECONDS: float = 4.0
-HTTP_OK_MIN: int = 200
-HTTP_OK_MAX: int = 300
-
-
-def _to_openai_message(message: PromptMessage) -> ChatCompletionMessageParam:
-    if message.role == "system":
-        return {"role": "system", "content": message.content}
-    if message.role == "assistant":
-        return {"role": "assistant", "content": message.content}
-    return {"role": "user", "content": message.content}
-
-
-def _safe_log_url(base_url: str) -> str:
-    parsed = urlsplit(base_url)
-    host = parsed.hostname or ""
-    host_part = f"[{host}]" if ":" in host else host
-    port_part = f":{parsed.port}" if parsed.port is not None else ""
-    if parsed.scheme and host_part:
-        return f"{parsed.scheme}://{host_part}{port_part}{parsed.path}"
-    return parsed.path
-
-
-def _extract_secret(api_key: SecretStr | None) -> str | None:
-    if api_key is None:
-        return None
-    raw = api_key.get_secret_value().strip()
-    return raw if raw else None
-
-
-def _build_client(settings: LlmSettings, raw_secret: str | None) -> OpenAI:
-    total_timeout = float(settings.timeout_seconds)
-    connect_timeout = min(total_timeout, CONNECT_TIMEOUT_SECONDS)
-    credential = raw_secret if raw_secret is not None else LOCAL_NO_AUTH_PLACEHOLDER
-    client = OpenAI(
-        base_url=settings.base_url,
-        api_key=credential,
-        timeout=Timeout(total_timeout, connect=connect_timeout),
-        max_retries=0,
-    )
-    client.organization = None
-    client.project = None
-    return client
-
-
-def _error_status_code(error: Exception) -> int | None:
-    if isinstance(error, APIStatusError):
-        return error.status_code
-    return None
 
 
 class OpenAiCompatibleGateway(LlmGateway):
@@ -83,13 +45,13 @@ class OpenAiCompatibleGateway(LlmGateway):
         cancel: CancelToken | None = None,
     ) -> None:
         self._settings = settings
-        self._safe_base_url = _safe_log_url(settings.base_url)
+        self._safe_base_url = safe_log_url(settings.base_url)
         self._logger = logger
         self._cancel = cancel
-        raw_secret = _extract_secret(api_key)
+        raw_secret = extract_secret(api_key)
         if raw_secret is not None:
             self._logger.redact_value(raw_secret)
-        self._client = _build_client(settings, raw_secret)
+        self._client = build_openai_client(settings, raw_secret)
 
     def __repr__(self) -> str:
         return (
@@ -126,29 +88,37 @@ class OpenAiCompatibleGateway(LlmGateway):
     def ping(self) -> bool:
         ping_limit = min(float(self._settings.timeout_seconds), PING_TIMEOUT_SECONDS)
         ping_timeout = Timeout(ping_limit, connect=min(ping_limit, CONNECT_TIMEOUT_SECONDS))
+        ping_messages: list[ChatCompletionMessageParam] = [{"role": "user", "content": "ping"}]
         try:
-            response = self._client.models.with_raw_response.list(timeout=ping_timeout)
-        except (OpenAIError, OSError, ValueError) as error:
+            response = self._client.chat.completions.create(
+                model=self._settings.model,
+                messages=ping_messages,
+                max_tokens=1,
+                timeout=ping_timeout,
+            )
+        except (APIStatusError, OpenAIError, OSError, ValueError) as error:
             self._logger.event(
                 MODULE_ID,
                 "WARNING",
                 "llm_ping_failed",
                 {
                     "base_url": self._safe_base_url,
+                    "model": self._settings.model,
                     "error_kind": type(error).__name__,
-                    "status_code": _error_status_code(error),
+                    "status_code": error_status_code(error),
+                    "error_detail": error_detail(error, self._logger),
                 },
             )
             return False
-        reachable = HTTP_OK_MIN <= response.status_code < HTTP_OK_MAX
+        reachable = isinstance(response, ChatCompletion)
         self._logger.event(
             MODULE_ID,
             "INFO" if reachable else "WARNING",
             "llm_ping",
             {
                 "base_url": self._safe_base_url,
+                "model": self._settings.model,
                 "reachable": reachable,
-                "status_code": response.status_code,
             },
         )
         return reachable
@@ -196,7 +166,12 @@ class OpenAiCompatibleGateway(LlmGateway):
             {"model": self._settings.model, "attempts_used": attempts_used},
         )
 
-    def _log_unavailable(self, error_kind: str, status_code: int | None) -> None:
+    def _log_unavailable(
+        self,
+        error_kind: str,
+        status_code: int | None,
+        detail: str | None = None,
+    ) -> None:
         self._logger.event(
             MODULE_ID,
             "ERROR",
@@ -206,30 +181,82 @@ class OpenAiCompatibleGateway(LlmGateway):
                 "model": self._settings.model,
                 "error_kind": error_kind,
                 "status_code": status_code,
+                "error_detail": detail,
             },
         )
+
+    def _wait_transient_backoff(self, status_code: int, retry_attempt: int) -> None:
+        delay = TRANSIENT_BACKOFF_SECONDS * retry_attempt
+        self._logger.event(
+            MODULE_ID,
+            "WARNING",
+            "llm_transient_retry",
+            {
+                "base_url": self._safe_base_url,
+                "model": self._settings.model,
+                "status_code": status_code,
+                "retry_attempt": retry_attempt,
+                "max_retries": MAX_TRANSIENT_RETRIES,
+                "backoff_seconds": delay,
+            },
+        )
+        time.sleep(delay)
+        if self._cancel is not None:
+            self._cancel.raise_if_cancelled()
+
+    def _single_completion_attempt(
+        self,
+        openai_messages: list[ChatCompletionMessageParam],
+        temperature: float,
+        *,
+        can_retry: bool,
+    ) -> tuple[ChatCompletion | None, int | None]:
+        try:
+            completion: object = self._client.chat.completions.create(
+                model=self._settings.model,
+                messages=openai_messages,
+                temperature=temperature,
+            )
+        except (APIStatusError, OpenAIError, OSError, ValueError) as error:
+            status_code = error_status_code(error)
+            if can_retry and status_code in TRANSIENT_STATUS_CODES:
+                return (None, status_code)
+            detail = error_detail(error, self._logger)
+            self._log_unavailable(type(error).__name__, status_code, detail)
+            return (None, None)
+        if not isinstance(completion, ChatCompletion):
+            self._log_unavailable(type(completion).__name__, None, None)
+            return (None, None)
+        return (completion, None)
+
+    def _call_chat_completion(
+        self,
+        openai_messages: list[ChatCompletionMessageParam],
+        temperature: float,
+    ) -> ChatCompletion | None:
+        for retry_index in range(MAX_TRANSIENT_RETRIES + 1):
+            if self._cancel is not None:
+                self._cancel.raise_if_cancelled()
+            completion, retry_status = self._single_completion_attempt(
+                openai_messages,
+                temperature,
+                can_retry=retry_index < MAX_TRANSIENT_RETRIES,
+            )
+            if completion is not None:
+                return completion
+            if retry_status is None:
+                return None
+            self._wait_transient_backoff(retry_status, retry_index + 1)
+        return None
 
     def _request_reply(
         self,
         messages: tuple[PromptMessage, ...],
         temperature: float,
     ) -> RawReply:
-        openai_messages = [_to_openai_message(item) for item in messages]
-        completion: object = None
-        failed = False
-        try:
-            completion = self._client.chat.completions.create(
-                model=self._settings.model,
-                messages=openai_messages,
-                temperature=temperature,
-            )
-        except (OpenAIError, OSError, ValueError) as error:
-            self._log_unavailable(type(error).__name__, _error_status_code(error))
-            failed = True
-        if failed:
-            raise LlmUnavailable.unreachable()
-        if not isinstance(completion, ChatCompletion):
-            self._log_unavailable(type(completion).__name__, None)
+        openai_messages = [to_openai_message(item) for item in messages]
+        completion = self._call_chat_completion(openai_messages, temperature)
+        if completion is None:
             raise LlmUnavailable.unreachable()
         choices = completion.choices or []
         first_choice = choices[0] if choices else None
@@ -247,11 +274,11 @@ def build_gateway(context: RuntimeContext) -> LlmGateway:
         "INFO",
         "gateway_built",
         {
-            "base_url": _safe_log_url(settings.base_url),
+            "base_url": safe_log_url(settings.base_url),
             "model": settings.model,
             "timeout_seconds": settings.timeout_seconds,
             "max_attempts": settings.max_attempts,
-            "api_key_present": _extract_secret(api_key) is not None,
+            "api_key_present": extract_secret(api_key) is not None,
         },
     )
     return OpenAiCompatibleGateway(

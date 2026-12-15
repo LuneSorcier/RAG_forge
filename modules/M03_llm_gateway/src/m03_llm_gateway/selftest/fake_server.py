@@ -9,6 +9,24 @@ from typing import Self
 from wsgiref.simple_server import WSGIRequestHandler, WSGIServer
 from wsgiref.types import StartResponse, WSGIEnvironment
 
+from m03_llm_gateway.selftest.fake_payloads import (
+    ScriptedCompletion,
+    ScriptedModelsResponse,
+    build_completion_payload,
+    build_error_payload,
+    build_models_payload,
+    parse_ping_model,
+)
+
+__all__ = (
+    "DEFAULT_SERVER_MODEL",
+    "LocalOpenAiServer",
+    "RecordedHttpRequest",
+    "ScriptedCompletion",
+    "ScriptedModelsResponse",
+    "allocate_closed_port",
+)
+
 DEFAULT_SERVER_MODEL: str = "local-test-model"
 HTTP_OK_STATUS: int = 200
 HTTP_NO_CONTENT_STATUS: int = 204
@@ -23,28 +41,6 @@ class RecordedHttpRequest:
     body_text: str
     openai_organization: str | None = None
     openai_project: str | None = None
-
-
-@dataclass(frozen=True)
-class ScriptedCompletion:
-    content: str | None = None
-    status_code: int = 200
-    model: str = "local-test-model"
-    delay_seconds: float = 0.0
-    echo_auth_in_error: bool = False
-    empty_choices: bool = False
-    content_type: str = "application/json"
-    raw_body: bytes | None = None
-
-
-@dataclass(frozen=True)
-class ScriptedModelsResponse:
-    status_code: int = 200
-    model: str = "local-test-model"
-    delay_seconds: float = 0.0
-    echo_auth_in_error: bool = False
-    content_type: str = "application/json"
-    raw_body: bytes | None = None
 
 
 class _QuietWsgiHandler(WSGIRequestHandler):
@@ -81,55 +77,17 @@ def _read_request_body(environ: WSGIEnvironment) -> str:
     return bytes(stream.read(content_length)).decode("utf-8", errors="replace")
 
 
-def _build_error_payload(authorization: str | None, *, echo_auth: bool) -> bytes:
-    message = f"Rejected authorization {authorization}" if echo_auth else "Upstream failure"
-    return json.dumps({"error": {"message": message}}).encode("utf-8")
-
-
-def _build_completion_payload(scripted: ScriptedCompletion, index: int) -> bytes:
-    choices: list[dict[str, object]] = []
-    if not scripted.empty_choices:
-        choices.append(
-            {
-                "index": 0,
-                "message": {"role": "assistant", "content": scripted.content},
-                "finish_reason": "stop",
-            }
-        )
-    body = {
-        "id": f"chatcmpl-local-{index}",
-        "object": "chat.completion",
-        "created": 1700000000,
-        "model": scripted.model,
-        "choices": choices,
-    }
-    return json.dumps(body).encode("utf-8")
-
-
-def _build_models_payload(model_name: str) -> bytes:
-    body = {
-        "object": "list",
-        "data": [
-            {
-                "id": model_name,
-                "object": "model",
-                "created": 1700000000,
-                "owned_by": "local",
-            }
-        ],
-    }
-    return json.dumps(body).encode("utf-8")
-
-
 class LocalOpenAiServer:
     def __init__(
         self,
         completions: Sequence[ScriptedCompletion] = (),
         models_response: ScriptedModelsResponse | None = None,
+        ping_response: ScriptedCompletion | None = None,
     ) -> None:
         self._lock = threading.Lock()
         self._completions: list[ScriptedCompletion] = list(completions)
         self._models_response = models_response or ScriptedModelsResponse()
+        self._ping_response = ping_response
         self._requests: list[RecordedHttpRequest] = []
         self._completion_counter = 0
         self._stop_event = threading.Event()
@@ -155,10 +113,12 @@ class LocalOpenAiServer:
         self,
         completions: Sequence[ScriptedCompletion] = (),
         models_response: ScriptedModelsResponse | None = None,
+        ping_response: ScriptedCompletion | None = None,
     ) -> None:
         with self._lock:
             self._completions = list(completions)
             self._models_response = models_response or ScriptedModelsResponse()
+            self._ping_response = ping_response
             self._requests.clear()
 
     def __enter__(self) -> Self:
@@ -172,7 +132,7 @@ class LocalOpenAiServer:
         self._server.server_close()
         self._thread.join(timeout=2.0)
 
-    def _record_request(self, environ: WSGIEnvironment) -> tuple[str, str, str | None]:
+    def _record_request(self, environ: WSGIEnvironment) -> tuple[str, str, str | None, str]:
         method = str(environ.get("REQUEST_METHOD", "GET"))
         path = str(environ.get("PATH_INFO", "/"))
         raw_auth = environ.get("HTTP_AUTHORIZATION")
@@ -191,18 +151,18 @@ class LocalOpenAiServer:
                     openai_project=str(raw_proj) if raw_proj is not None else None,
                 )
             )
-        return (method, path, authorization)
+        return (method, path, authorization, body_text)
 
     def _handle_wsgi(
         self,
         environ: WSGIEnvironment,
         start_response: StartResponse,
     ) -> Iterable[bytes]:
-        method, path, authorization = self._record_request(environ)
+        method, path, authorization, body_text = self._record_request(environ)
         if method == "GET" and path.endswith("/models"):
             status_code, content_type, payload = self._serve_models(authorization)
         elif method == "POST" and path.endswith("/chat/completions"):
-            status_code, content_type, payload = self._serve_completion(authorization)
+            status_code, content_type, payload = self._serve_completion(authorization, body_text)
         else:
             status_code, content_type, payload = (
                 404,
@@ -226,11 +186,62 @@ class LocalOpenAiServer:
         if cfg.status_code == HTTP_NO_CONTENT_STATUS:
             return (cfg.status_code, cfg.content_type, b"")
         if cfg.status_code != HTTP_OK_STATUS:
-            payload = _build_error_payload(authorization, echo_auth=cfg.echo_auth_in_error)
+            payload = build_error_payload(authorization, echo_auth=cfg.echo_auth_in_error)
             return (cfg.status_code, cfg.content_type, payload)
-        return (HTTP_OK_STATUS, cfg.content_type, _build_models_payload(cfg.model))
+        return (HTTP_OK_STATUS, cfg.content_type, build_models_payload(cfg.model))
 
-    def _serve_completion(self, authorization: str | None) -> tuple[int, str, bytes]:
+    def _render_completion(
+        self,
+        scripted: ScriptedCompletion,
+        call_index: int,
+        authorization: str | None,
+    ) -> tuple[int, str, bytes]:
+        if scripted.delay_seconds > 0:
+            self._stop_event.wait(scripted.delay_seconds)
+        if scripted.raw_body is not None:
+            return (scripted.status_code, scripted.content_type, scripted.raw_body)
+        if scripted.status_code == HTTP_NO_CONTENT_STATUS:
+            return (scripted.status_code, scripted.content_type, b"")
+        if scripted.status_code != HTTP_OK_STATUS:
+            payload = build_error_payload(
+                authorization,
+                echo_auth=scripted.echo_auth_in_error,
+                error_message=scripted.error_message,
+            )
+            return (scripted.status_code, scripted.content_type, payload)
+        return (
+            HTTP_OK_STATUS,
+            scripted.content_type,
+            build_completion_payload(scripted, call_index),
+        )
+
+    def _serve_ping(
+        self,
+        authorization: str | None,
+        requested_model: str,
+    ) -> tuple[int, str, bytes]:
+        with self._lock:
+            self._completion_counter += 1
+            call_index = self._completion_counter
+            ping_cfg = self._ping_response
+            known_model = self._models_response.model
+        if ping_cfg is not None:
+            return self._render_completion(ping_cfg, call_index, authorization)
+        if requested_model != known_model:
+            payload = json.dumps({"error": {"message": f"Model '{requested_model}' not found"}})
+            return (404, "application/json", payload.encode("utf-8"))
+        return self._render_completion(
+            ScriptedCompletion(content="ok", model=known_model),
+            call_index,
+            authorization,
+        )
+
+    def _serve_completion(
+        self, authorization: str | None, body_text: str
+    ) -> tuple[int, str, bytes]:
+        ping_model = parse_ping_model(body_text)
+        if ping_model is not None:
+            return self._serve_ping(authorization, ping_model)
         with self._lock:
             self._completion_counter += 1
             call_index = self._completion_counter
@@ -239,17 +250,4 @@ class LocalOpenAiServer:
                 if self._completions
                 else ScriptedCompletion(status_code=500)
             )
-        if scripted.delay_seconds > 0:
-            self._stop_event.wait(scripted.delay_seconds)
-        if scripted.raw_body is not None:
-            return (scripted.status_code, scripted.content_type, scripted.raw_body)
-        if scripted.status_code == HTTP_NO_CONTENT_STATUS:
-            return (scripted.status_code, scripted.content_type, b"")
-        if scripted.status_code != HTTP_OK_STATUS:
-            payload = _build_error_payload(authorization, echo_auth=scripted.echo_auth_in_error)
-            return (scripted.status_code, scripted.content_type, payload)
-        return (
-            HTTP_OK_STATUS,
-            scripted.content_type,
-            _build_completion_payload(scripted, call_index),
-        )
+        return self._render_completion(scripted, call_index, authorization)

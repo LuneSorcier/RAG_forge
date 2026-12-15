@@ -12,6 +12,44 @@ ENGLISH_CODE: LanguageCode = "en"
 JAPANESE_CODE: LanguageCode = "ja"
 LATIN_SCRIPT: ScriptName = "latin"
 JAPANESE_SCRIPTS: frozenset[ScriptName] = frozenset({"kana", "han"})
+FALLBACK_STOPWORDS: frozenset[str] = frozenset(
+    {
+        "a",
+        "about",
+        "an",
+        "and",
+        "are",
+        "as",
+        "at",
+        "be",
+        "by",
+        "for",
+        "from",
+        "how",
+        "in",
+        "into",
+        "is",
+        "it",
+        "its",
+        "of",
+        "on",
+        "or",
+        "over",
+        "that",
+        "the",
+        "their",
+        "this",
+        "to",
+        "under",
+        "using",
+        "via",
+        "what",
+        "when",
+        "where",
+        "why",
+        "with",
+    }
+)
 LANGUAGE_CODE_MAP: MappingProxyType[str, LanguageCode] = MappingProxyType(
     {code: code for code in SUPPORTED_LANGUAGES}
 )
