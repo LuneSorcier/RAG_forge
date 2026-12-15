@@ -7,7 +7,12 @@ import pytest
 
 from m02_runtime.api import RuntimeContext, open_runtime, write_section
 from m02_runtime.contracts import LanguageCode, RuntimeOpenRequest, SourceKind
-from m06_harvest_core.api import build_http_client, run_harvest, user_agent
+from m06_harvest_core.api import (
+    build_http_client,
+    resolve_contact_email,
+    run_harvest,
+    user_agent,
+)
 from m06_harvest_core.cli import run_cli
 from m06_harvest_core.contracts import (
     DiscoveredCandidate,
@@ -121,6 +126,24 @@ def test_user_agent_reads_contact_email(context: RuntimeContext) -> None:
     assert user_agent(context) == "RAG-Forge/1.0 (local research tool)"
     write_section(context, "harvest", HarvestSettings(contact_email="ops@example.org"))
     assert user_agent(context) == "RAG-Forge/1.0 (contact: ops@example.org)"
+
+
+def test_ephemeral_contact_email_overrides_config_and_redacts(context: RuntimeContext) -> None:
+    write_section(context, "harvest", HarvestSettings(contact_email="legacy@example.org"))
+    before = context.paths.runtime_config_file.read_text(encoding="utf-8")
+    resolved = resolve_contact_email(context, contact_email="  ephemeral+1@example.org ")
+    assert resolved == "ephemeral+1@example.org"
+    assert user_agent(context, contact_email="  ephemeral+1@example.org ") == (
+        "RAG-Forge/1.0 (contact: ephemeral+1@example.org)"
+    )
+    assert context.paths.runtime_config_file.read_text(encoding="utf-8") == before
+    assert "ephemeral+1@example.org" not in context.logger.redact_text("ephemeral+1@example.org")
+    assert "ephemeral%2B1%40example.org" not in context.logger.redact_text(
+        "ephemeral%2B1%40example.org"
+    )
+    assert resolve_contact_email(context, contact_email="   ") == "legacy@example.org"
+    with pytest.raises(ValueError, match="valid email address"):
+        resolve_contact_email(context, contact_email="not-an-email")
 
 
 def test_record_language_outside_supported_set_is_unknown() -> None:

@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import argparse
 import io
+import os
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, NoReturn
 
+from pydantic import SecretStr
+
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from m15_pipeline.contracts import PipelineCommand
 
@@ -16,6 +19,7 @@ from m02_runtime.contracts import (
     DepthProfileName,
     ExecutionMode,
     LanguageCode,
+    normalize_contact_email,
 )
 from m15_pipeline.contracts import (
     BuildCommand,
@@ -26,6 +30,7 @@ from m15_pipeline.contracts import (
     ResumeCommand,
 )
 from m16_cli.contracts import (
+    CONTACT_EMAIL_ENV_VAR,
     DEFAULT_DEMO_PROMPT,
     CliUsageError,
     HelpAction,
@@ -87,6 +92,7 @@ def _add_build_subparser(subparsers: argparse._SubParsersAction[_SilentArgumentP
     build.add_argument("--mode", default=None)
     build.add_argument("--languages", default=None)
     build.add_argument("--demo", default=None)
+    build.add_argument("--contact-email", default=None)
 
 
 def _build_parser(help_buffer: io.StringIO) -> _SilentArgumentParser:
@@ -97,6 +103,7 @@ def _build_parser(help_buffer: io.StringIO) -> _SilentArgumentParser:
     resume = sub.add_parser("resume", help="Resume an existing pack")
     resume.add_argument("topic_slug")
     resume.add_argument("--mode", default=None)
+    resume.add_argument("--contact-email", default=None)
     confirm = sub.add_parser("confirm", help="Confirm a Review-Plan build")
     confirm.add_argument("topic_slug")
     confirm.add_argument("--uncheck", default=None)
@@ -172,11 +179,21 @@ def _parse_demo(raw: str | None) -> Literal["none", "standard", "handoff"]:
     return DEMO_MAP[raw]
 
 
-def _build_command(parsed: argparse.Namespace) -> BuildCommand:
+def _parse_contact_email(raw_flag: str | None, env: Mapping[str, str]) -> SecretStr | None:
+    raw = raw_flag if raw_flag is not None else env.get(CONTACT_EMAIL_ENV_VAR)
+    try:
+        cleaned = normalize_contact_email(raw)
+    except ValueError as error:
+        raise CliUsageError.invalid_contact_email() from error
+    return SecretStr(cleaned) if cleaned else None
+
+
+def _build_command(parsed: argparse.Namespace, env: Mapping[str, str]) -> BuildCommand:
     depth = _parse_depth(parsed.depth)
     mode = _parse_mode(parsed.mode)
     languages = _parse_languages(parsed.languages)
     demo = _parse_demo(parsed.demo)
+    contact_email = _parse_contact_email(parsed.contact_email, env)
     prompt = parsed.prompt
     if prompt is None:
         if demo == "none":
@@ -190,6 +207,7 @@ def _build_command(parsed: argparse.Namespace) -> BuildCommand:
         execution_mode=mode,
         search_languages=languages,
         demo=demo,
+        contact_email=contact_email,
     )
 
 
@@ -203,14 +221,16 @@ def _query_command(parsed: argparse.Namespace) -> QueryCommand:
     return QueryCommand(topic_slug=parsed.topic_slug, query_text=text, top_k=top_k)
 
 
-def _to_pipeline_command(parsed: argparse.Namespace) -> PipelineCommand:
+def _to_pipeline_command(parsed: argparse.Namespace, env: Mapping[str, str]) -> PipelineCommand:
     cmd = parsed.command
     command: PipelineCommand
     if cmd == "build":
-        command = _build_command(parsed)
+        command = _build_command(parsed, env)
     elif cmd == "resume":
         command = ResumeCommand(
-            topic_slug=parsed.topic_slug, execution_mode=_parse_mode(parsed.mode)
+            topic_slug=parsed.topic_slug,
+            execution_mode=_parse_mode(parsed.mode),
+            contact_email=_parse_contact_email(parsed.contact_email, env),
         )
     elif cmd == "confirm":
         command = ConfirmPlanCommand(
@@ -225,19 +245,19 @@ def _to_pipeline_command(parsed: argparse.Namespace) -> PipelineCommand:
     return command
 
 
-def _to_action(parsed: argparse.Namespace) -> ParsedCliAction:
+def _to_action(parsed: argparse.Namespace, env: Mapping[str, str]) -> ParsedCliAction:
     if parsed.command == "init":
         return InitAction()
     if parsed.command == "self-test":
         return SelfTestAction(root=parsed.root, cache_root=parsed.cache_root, report=parsed.report)
-    return PipelineAction(command=_to_pipeline_command(parsed))
+    return PipelineAction(command=_to_pipeline_command(parsed, env))
 
 
-def parse_cli_args(argv: Sequence[str]) -> ParsedCliAction:
+def parse_cli_args(argv: Sequence[str], *, env: Mapping[str, str] | None = None) -> ParsedCliAction:
     help_buffer = io.StringIO()
     parser = _build_parser(help_buffer)
     try:
         parsed = parser.parse_args(list(argv))
     except _HelpCapturedError as help_event:
         return HelpAction(text=help_event.text)
-    return _to_action(parsed)
+    return _to_action(parsed, os.environ if env is None else env)

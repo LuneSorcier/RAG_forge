@@ -1,9 +1,12 @@
 import dataclasses
+import re
+from collections.abc import Mapping
 from dataclasses import dataclass
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import httpx
 
+from m02_runtime.api import RuntimeContext, build_tls_ssl_context
 from m11_staging_guard.contracts import MODULE_ID
 from m11_staging_guard.destination import validate_destination
 from m11_staging_guard.stream import (
@@ -21,6 +24,14 @@ RETRY_BACKOFF_SECONDS: float = 0.05
 HTTP_OK_MIN: int = 200
 HTTP_OK_MAX: int = 300
 REDIRECT_STATUS_CODES: frozenset[int] = frozenset({301, 302, 303, 307, 308})
+URL_PATTERN: re.Pattern[str] = re.compile(r"https?://[^\s'\"]+")
+EMAIL_PATTERN: re.Pattern[str] = re.compile(
+    r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~%-]+(?:@|%40)[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+    re.IGNORECASE,
+)
+SENSITIVE_HEADERS: frozenset[str] = frozenset(
+    {"authorization", "cookie", "proxy-authorization", "x-api-key"}
+)
 
 
 @dataclass(frozen=True)
@@ -67,6 +78,46 @@ def _evaluate_response(
     return stream_response_to_file(response, current_url, download_ctx, link_deadline)
 
 
+def _strip_url(match: re.Match[str]) -> str:
+    raw_url = match.group(0)
+    try:
+        parts = urlsplit(raw_url)
+    except ValueError:
+        return raw_url
+    clean_netloc = parts.netloc.rsplit("@", 1)[-1]
+    return urlunsplit(parts._replace(netloc=clean_netloc, query="", fragment=""))
+
+
+def _safe_error_detail(
+    error: Exception,
+    runtime: RuntimeContext,
+    headers: Mapping[str, str],
+) -> str:
+    cleaned = URL_PATTERN.sub(_strip_url, str(error))
+    for key, val in headers.items():
+        if key.lower() in SENSITIVE_HEADERS and val:
+            cleaned = cleaned.replace(val, "***")
+    cleaned = EMAIL_PATTERN.sub("***", cleaned)
+    return runtime.logger.redact_text(cleaned)
+
+
+def _transport_failure(
+    error: Exception,
+    current_url: str,
+    headers: Mapping[str, str],
+    download_ctx: DownloadContext,
+) -> DownloadAttemptResult:
+    detail = _safe_error_detail(error, download_ctx.runtime, headers)
+    reason = f"HTTP transport error during download ({type(error).__name__}: {detail})"
+    download_ctx.runtime.logger.event(
+        MODULE_ID,
+        "WARNING",
+        "download_transport_failed",
+        {"host": (urlsplit(current_url).hostname or "").lower(), "reason": reason},
+    )
+    return DownloadAttemptResult(status="failed", failure_reason=reason, retryable=True)
+
+
 def _execute_hop(
     client: httpx.Client,
     current_url: str,
@@ -92,12 +143,8 @@ def _execute_hop(
             failure_reason=reason,
             retryable=not exhausted,
         )
-    except (httpx.HTTPError, OSError):
-        return DownloadAttemptResult(
-            status="failed",
-            failure_reason="HTTP transport error during download",
-            retryable=True,
-        )
+    except (httpx.HTTPError, OSError) as error:
+        return _transport_failure(error, current_url, headers, download_ctx)
 
 
 def _update_redirect_headers(
@@ -123,7 +170,12 @@ def _download_once(
 ) -> DownloadAttemptResult:
     current_url = request.url
     current_headers = dict(headers)
-    with httpx.Client(cookies=cookie_jar, follow_redirects=False, trust_env=False) as client:
+    with httpx.Client(
+        cookies=cookie_jar,
+        follow_redirects=False,
+        trust_env=False,
+        verify=build_tls_ssl_context(),
+    ) as client:
         for _ in range(MAX_REDIRECTS + 1):
             download_ctx.runtime.cancel.raise_if_cancelled()
             check = validate_destination(current_url, download_ctx.policy)

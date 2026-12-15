@@ -76,7 +76,7 @@ def client_for(
         ("Wed, 31 Dec 2025 23:00:00 GMT", 0.0),
         ("Fri, 02 Jan 2026 00:00:00 GMT", 5.0),
         ("not a date", 0.0),
-        (None, 0.0),
+        (None, 2.0),
         ("-3", 0.0),
         ("NaN", 0.0),
         ("inf", 0.0),
@@ -107,6 +107,32 @@ def test_retry_wait_counts_toward_host_spacing(context: RuntimeContext) -> None:
     settings = HarvestSettings(per_host_min_interval_seconds=1.0, retry_after_cap_seconds=5.0)
     client_for(context, wire, clock, settings=settings).get_json(URL, {})
     assert clock.monotonic() == pytest.approx(1.0)
+
+
+def test_missing_retry_after_uses_exponential_backoff_and_cap(
+    context: RuntimeContext,
+) -> None:
+    clock = FakeClock()
+    wire = ScriptedWire([busy(None), busy(None), busy(None), ok_answer()])
+    settings = HarvestSettings(
+        per_host_min_interval_seconds=0.0,
+        retry_after_cap_seconds=5.0,
+        max_retries=3,
+    )
+    assert client_for(context, wire, clock, settings=settings).get_json(URL, {}) == {"value": 1}
+    assert clock.monotonic() == pytest.approx(11.0)
+
+    clock_uncapped = FakeClock()
+    wire_uncapped = ScriptedWire([busy(None), busy(None), busy(None), ok_answer()])
+    settings_uncapped = HarvestSettings(
+        per_host_min_interval_seconds=0.0,
+        retry_after_cap_seconds=60.0,
+        max_retries=3,
+    )
+    assert client_for(context, wire_uncapped, clock_uncapped, settings=settings_uncapped).get_json(
+        URL, {}
+    ) == {"value": 1}
+    assert clock_uncapped.monotonic() == pytest.approx(14.0)
 
 
 def test_cancel_stops_client_before_sending(context: RuntimeContext) -> None:

@@ -59,7 +59,8 @@ def test_floored_relevance_below_floor_is_zero() -> None:
 
 def test_floored_relevance_above_floor_scales_linearly() -> None:
     assert floored_relevance(1.0, DEFAULT_COSINE_FLOOR) == pytest.approx(1.0)
-    assert floored_relevance(0.925, DEFAULT_COSINE_FLOOR) == pytest.approx(0.5)
+    assert floored_relevance(0.85, DEFAULT_COSINE_FLOOR) == pytest.approx(0.5)
+    assert floored_relevance(0.925, DEFAULT_COSINE_FLOOR) == pytest.approx(0.75)
     assert floored_relevance(0.5, 0.5) == 0.0
     assert floored_relevance(0.75, 0.5) == 0.5
     assert floored_relevance(1.0, 0.5) == 1.0

@@ -2,16 +2,18 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from m02_runtime.api import RuntimeContext, open_runtime
+from m02_runtime.api import RuntimeContext, open_runtime, redact_contact_email
 from m02_runtime.contracts import ConfigInvalid, RuntimeOpenRequest
 from m15_pipeline.api import run_command
 from m15_pipeline.contracts import (
+    BuildCommand,
     EventSink,
     OperatorPrompt,
     PackNotFoundError,
     PipelineCommand,
     PipelineEvent,
     PipelineResult,
+    ResumeCommand,
     ReviewPlanView,
     ReviewReady,
 )
@@ -57,6 +59,11 @@ class _ConsoleEventSink:
         self._terminal.write_line(format_event(event))
 
 
+def _redact_command_email(context: RuntimeContext, command: PipelineCommand) -> None:
+    if isinstance(command, (BuildCommand, ResumeCommand)) and command.contact_email is not None:
+        redact_contact_email(context.logger, command.contact_email.get_secret_value())
+
+
 def _execute_in_context(
     context: RuntimeContext,
     action: InitAction | PipelineAction,
@@ -72,6 +79,7 @@ def _execute_in_context(
             if isinstance(action, InitAction)
             else action.command
         )
+        _redact_command_email(context, command)
         context.logger.event(MODULE_ID, "INFO", "cli_command_started", {"kind": command.kind})
         result = runner(context, command, sink, prompt)
     except CliUsageError as error:

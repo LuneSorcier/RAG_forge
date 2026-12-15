@@ -1,5 +1,6 @@
 from m02_runtime.api import RuntimeContext
-from m06_harvest_core.contracts import HarvestProvider, HarvestSettings, OpenAccessLocator
+from m06_harvest_core.api import resolve_contact_email
+from m06_harvest_core.contracts import HarvestProvider, OpenAccessLocator
 from m07_scholarly.contracts import ScholarlyProviderSettings
 from m07_scholarly.providers_arxiv import ArxivProvider
 from m07_scholarly.providers_core import CoreProvider
@@ -14,19 +15,20 @@ HARVEST_SECTION: str = "harvest"
 SCHOLARLY_SECTION: str = "providers.scholarly"
 
 
-def build_scholarly_providers(context: RuntimeContext) -> tuple[HarvestProvider, ...]:
-    harvest_settings = context.section(HARVEST_SECTION, HarvestSettings)
+def build_scholarly_providers(
+    context: RuntimeContext, *, contact_email: str | None = None
+) -> tuple[HarvestProvider, ...]:
     scholarly_settings = context.section(SCHOLARLY_SECTION, ScholarlyProviderSettings)
-    contact_email = harvest_settings.contact_email.strip()
+    resolved_email = resolve_contact_email(context, contact_email=contact_email)
     core_secret = context.secret(scholarly_settings.core_api_key_secret)
     s2_secret = context.secret(scholarly_settings.semantic_scholar_api_key_secret)
     core_key = None if core_secret is None else core_secret.get_secret_value()
     s2_key = None if s2_secret is None else s2_secret.get_secret_value()
     providers: tuple[HarvestProvider, ...] = (
-        OpenAlexProvider(contact_email, context.logger),
-        CrossrefProvider(contact_email, context.logger),
+        OpenAlexProvider(resolved_email, context.logger),
+        CrossrefProvider(resolved_email, context.logger),
         SemanticScholarProvider(s2_key, context.logger),
-        PubMedProvider(contact_email, context.logger),
+        PubMedProvider(resolved_email, context.logger),
         ArxivProvider(context.logger),
         CoreProvider(core_key, context.logger),
         DoajProvider(context.logger),
@@ -37,7 +39,7 @@ def build_scholarly_providers(context: RuntimeContext) -> tuple[HarvestProvider,
         "scholarly_providers_built",
         {
             "provider_count": len(providers),
-            "contact_email_configured": bool(contact_email),
+            "contact_email_configured": bool(resolved_email),
             "core_configured": core_secret is not None,
             "semantic_scholar_key_configured": s2_secret is not None,
         },
@@ -45,13 +47,14 @@ def build_scholarly_providers(context: RuntimeContext) -> tuple[HarvestProvider,
     return providers
 
 
-def build_unpaywall_locator(context: RuntimeContext) -> OpenAccessLocator:
-    harvest_settings = context.section(HARVEST_SECTION, HarvestSettings)
-    contact_email = harvest_settings.contact_email.strip()
+def build_unpaywall_locator(
+    context: RuntimeContext, *, contact_email: str | None = None
+) -> OpenAccessLocator:
+    resolved_email = resolve_contact_email(context, contact_email=contact_email)
     context.logger.event(
         MODULE_ID,
         "INFO",
         "unpaywall_locator_built",
-        {"configured": bool(contact_email)},
+        {"configured": bool(resolved_email)},
     )
-    return UnpaywallLocator(contact_email, context.logger)
+    return UnpaywallLocator(resolved_email, context.logger)

@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from m02_runtime.api import RuntimeContext
+from m02_runtime.api import RuntimeContext, redact_contact_email
 from m02_runtime.contracts import Cancelled, ExecutionMode
 from m04_embeddings.contracts import EmbeddingEngine, EmbeddingModelUnavailable
 from m06_harvest_core.api import user_agent
@@ -36,6 +36,7 @@ class PackJobRequest:
     topic_slug: str
     execution_mode: ExecutionMode | None
     excluded_numbers: tuple[int, ...] | None
+    contact_email: str | None = None
 
 
 @dataclass(frozen=True)
@@ -129,14 +130,18 @@ def _continue_pack(
     if is_demo_slug(slug):
         with open_demo_kit() as kit:
             gate = operator_gate(emitter, prompt)
-            services = kit.acquisition(mode, gate, user_agent(context))
+            services = kit.acquisition(
+                mode, gate, user_agent(context, contact_email=request.contact_email)
+            )
             return _run_pack(context, PackRun(request, stored, mode, services, kit.rebind), emitter)
     try:
         engine = production_engine(context, stored.embedding_model)
         extended = production_extended(context, emitter, prompt, mode)
     except (EmbeddingModelUnavailable, Cancelled) as error:
         return _stopped(context, emitter, slug, error)
-    services = production_acquisition(context, engine, extended)
+    services = production_acquisition(
+        context, engine, extended, contact_email=request.contact_email
+    )
     run = PackRun(request, stored, mode, services, lambda plan: plan)
     return _run_pack(context, run, emitter)
 
@@ -144,7 +149,12 @@ def _continue_pack(
 def run_resume(
     context: RuntimeContext, command: ResumeCommand, emitter: EventEmitter, prompt: OperatorPrompt
 ) -> BuildSummary:
-    request = PackJobRequest(command.topic_slug, command.execution_mode, None)
+    contact_email = (
+        None if command.contact_email is None else command.contact_email.get_secret_value()
+    )
+    if contact_email:
+        redact_contact_email(context.logger, contact_email)
+    request = PackJobRequest(command.topic_slug, command.execution_mode, None, contact_email)
     return _continue_pack(context, request, emitter, prompt)
 
 

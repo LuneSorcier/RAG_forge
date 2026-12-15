@@ -1,6 +1,7 @@
 from collections.abc import Sequence
 
-from m02_runtime.api import RuntimeContext
+from m02_runtime.api import RuntimeContext, redact_contact_email
+from m02_runtime.contracts import normalize_contact_email
 from m06_harvest_core.contracts import (
     DiscoveredCandidate,
     FixtureMode,
@@ -18,13 +19,30 @@ from m06_harvest_core.wire import HttpxWire
 HARVEST_SECTION: str = "harvest"
 
 
-def user_agent(context: RuntimeContext) -> str:
-    return build_user_agent(context.section(HARVEST_SECTION, HarvestSettings).contact_email)
+def resolve_contact_email(context: RuntimeContext, *, contact_email: str | None = None) -> str:
+    override = normalize_contact_email(contact_email)
+    if override:
+        redact_contact_email(context.logger, override)
+        return override
+    configured = context.section(HARVEST_SECTION, HarvestSettings).contact_email.strip()
+    if configured:
+        redact_contact_email(context.logger, configured)
+    return configured
 
 
-def build_http_client(context: RuntimeContext, mode: FixtureMode) -> PoliteHttpClient:
+def user_agent(context: RuntimeContext, *, contact_email: str | None = None) -> str:
+    return build_user_agent(resolve_contact_email(context, contact_email=contact_email))
+
+
+def build_http_client(
+    context: RuntimeContext,
+    mode: FixtureMode,
+    *,
+    contact_email: str | None = None,
+) -> PoliteHttpClient:
     settings = context.section(HARVEST_SECTION, HarvestSettings)
-    wire = HttpxWire(settings.request_timeout_seconds, build_user_agent(settings.contact_email))
+    resolved_email = resolve_contact_email(context, contact_email=contact_email)
+    wire = HttpxWire(settings.request_timeout_seconds, build_user_agent(resolved_email))
     parts = ClientParts(
         settings=settings,
         mode=mode,

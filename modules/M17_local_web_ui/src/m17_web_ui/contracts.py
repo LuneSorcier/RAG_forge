@@ -2,7 +2,12 @@ from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, Field, SecretStr, field_validator
 
-from m02_runtime.contracts import DepthProfileName, ExecutionMode, LanguageCode
+from m02_runtime.contracts import (
+    DepthProfileName,
+    EphemeralContactEmail,
+    ExecutionMode,
+    LanguageCode,
+)
 from m15_pipeline.contracts import LlmPreset
 
 MODULE_ID: str = "M17"
@@ -32,6 +37,9 @@ class WebStartBuildPayload(BaseModel, frozen=True, extra="forbid"):
         default=None, description="Search Languages ticked in the form"
     )
     demo: Literal["none", "standard", "handoff"] = Field(default="none", description="Demo kit")
+    contact_email: EphemeralContactEmail = Field(
+        default=None, description="Per-run contact email, never saved"
+    )
 
     @field_validator("prompt")
     @classmethod
@@ -44,6 +52,9 @@ class WebStartBuildPayload(BaseModel, frozen=True, extra="forbid"):
 
 class WebResumeBuildPayload(BaseModel, frozen=True, extra="forbid"):
     execution_mode: ExecutionMode | None = Field(default=None, description="None reuses the pack's")
+    contact_email: EphemeralContactEmail = Field(
+        default=None, description="Per-run contact email, never saved"
+    )
 
 
 class WebConfirmPlanPayload(BaseModel, frozen=True, extra="forbid"):

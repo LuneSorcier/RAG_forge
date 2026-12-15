@@ -62,11 +62,12 @@ def build_community_web_providers(
     context: RuntimeContext,
     *,
     ddgs_client: DdgsClient | None = None,
+    contact_email: str | None = None,
 ) -> tuple[HarvestProvider, ...]:
     web_backends = build_configured_web_backends(context, ddgs_client=ddgs_client)
     return (
         StackExchangeProvider(context),
         RedditProvider(context),
-        WikipediaProvider(context),
+        WikipediaProvider(context, contact_email=contact_email),
         WebSearchProvider(context, web_backends),
     )

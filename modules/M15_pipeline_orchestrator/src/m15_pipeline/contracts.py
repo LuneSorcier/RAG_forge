@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, SecretStr
 from m02_runtime.contracts import (
     CanonicalSourceId,
     DepthProfileName,
+    EphemeralContactEmail,
     ExecutionMode,
     LanguageCode,
     RunId,
@@ -36,7 +37,6 @@ type DoctorCheckName = Literal[
 ]
 
 type PositiveCount = Annotated[int, Field(ge=1, strict=True)]
-type StagingCount = Annotated[int, Field(ge=0, strict=True)]
 type TopicSimilarity = Annotated[float, Field(ge=0.0, le=1.0, allow_inf_nan=False, strict=True)]
 
 
@@ -54,20 +54,20 @@ class BuildCommand(BaseModel, frozen=True, extra="forbid"):
     execution_mode: ExecutionMode | None = Field(default=None, description="Execution mode")
     search_languages: tuple[LanguageCode, ...] | None = Field(default=None, description="Languages")
     demo: Literal["none", "standard", "handoff"] = Field(default="none", description="Demo kit")
+    contact_email: EphemeralContactEmail = Field(default=None, description="Per-run email")
 
 
 class ResumeCommand(BaseModel, frozen=True, extra="forbid"):
     kind: Literal["resume"] = "resume"
     topic_slug: str = Field(description="Pack to continue")
     execution_mode: ExecutionMode | None = Field(default=None, description="None reuses pack's")
+    contact_email: EphemeralContactEmail = Field(default=None, description="Per-run email")
 
 
 class ConfirmPlanCommand(BaseModel, frozen=True, extra="forbid"):
     kind: Literal["confirm_plan"] = "confirm_plan"
     topic_slug: str = Field(description="Pack whose plan waits for review")
-    excluded_numbers: tuple[PositiveCount, ...] = Field(
-        default=(), description="Plan numbers unticked"
-    )
+    excluded_numbers: tuple[PositiveCount, ...] = Field(default=(), description="Unticked items")
 
 
 class QueryCommand(BaseModel, frozen=True, extra="forbid"):
@@ -232,7 +232,7 @@ type PipelineResult = BuildSummary | PackResult | SetupResult | BuildDefaults
 class EventEnvelope(BaseModel, frozen=True, extra="forbid"):
     run_id: RunId = Field(description="Run that emitted the event")
     job_id: str | None = Field(description="Job inside the run, when there is one")
-    staging_files_active: StagingCount = Field(description="Raw files on disk when emitted")
+    staging_files_active: int = Field(ge=0, strict=True, description="Raw files on disk")
 
 
 class StageChanged(EventEnvelope, frozen=True, extra="forbid"):

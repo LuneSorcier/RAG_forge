@@ -7,7 +7,7 @@ import httpx
 import onnxruntime
 import rapidocr
 
-from m02_runtime.api import RuntimeContext
+from m02_runtime.api import RuntimeContext, build_tls_ssl_context
 from m02_runtime.contracts import ScriptName
 from m13_content_extractor.contracts import MODULE_ID, OcrModelReport, OcrRuntimeStatus
 from m13_content_extractor.ocr_catalog import (
@@ -130,7 +130,11 @@ def _download_specs(specs: list[OcrDownloadSpec], client: httpx.Client | None) -
     active_client = (
         client
         if client is not None
-        else httpx.Client(follow_redirects=True, timeout=DOWNLOAD_TIMEOUT_SECONDS)
+        else httpx.Client(
+            follow_redirects=True,
+            timeout=DOWNLOAD_TIMEOUT_SECONDS,
+            verify=build_tls_ssl_context(),
+        )
     )
     try:
         for spec in specs:

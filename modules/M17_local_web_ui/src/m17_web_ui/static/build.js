@@ -67,10 +67,25 @@ function follow(state, job) {
   });
 }
 
+function errorText(detail) {
+  if (typeof detail === "string") {
+    return detail;
+  }
+  if (Array.isArray(detail) && detail.length > 0 && typeof detail[0].message === "string") {
+    return detail[0].message;
+  }
+  return "The request failed";
+}
+
+function contactEmail() {
+  const value = byId("build-contact-email").value.trim();
+  return value ? value : null;
+}
+
 async function launch(state, path, body) {
   const reply = await postJson(path, body);
   if (!reply.ok) {
-    showResult(typeof reply.data.detail === "string" ? reply.data.detail : "The request failed");
+    showResult(errorText(reply.data.detail));
     return;
   }
   follow(state, reply.data);
@@ -86,6 +101,7 @@ function confirmPlan(state) {
 function resumePack(state, topicSlug) {
   launch(state, `/api/builds/${encodeURIComponent(topicSlug)}/resume`, {
     execution_mode: byId("build-review").checked ? "review_plan" : null,
+    contact_email: contactEmail(),
   });
 }
 
@@ -102,6 +118,7 @@ function submitBuild(state, submitEvent) {
     execution_mode: byId("build-review").checked ? "review_plan" : "full_auto",
     search_languages: chosenLanguages(),
     demo: byId("build-demo").value,
+    contact_email: contactEmail(),
   });
 }
 

@@ -151,7 +151,7 @@ class PoliteClient(PoliteHttpClient):
         while (
             response.status in RETRYABLE_STATUS_CODES and retries_done < self._settings.max_retries
         ):
-            wait_seconds = self._retry_wait_seconds(response)
+            wait_seconds = self._retry_wait_seconds(response, retries_done)
             self._parts.logger.event(
                 MODULE_ID,
                 "WARNING",
@@ -182,12 +182,12 @@ class PoliteClient(PoliteHttpClient):
                 clock.sleep(remaining)
         self._last_request_by_host[host] = clock.monotonic()
 
-    def _retry_wait_seconds(self, response: RecordedResponse) -> float:
+    def _retry_wait_seconds(self, response: RecordedResponse, retries_done: int) -> float:
         lowered = {name.lower(): value for name, value in response.headers.items()}
         raw_value = lowered.get("retry-after", "").strip()
         cap = self._settings.retry_after_cap_seconds
         if not raw_value:
-            return 0.0
+            return min(2.0 ** (retries_done + 1), cap)
         try:
             seconds = float(raw_value)
         except ValueError:

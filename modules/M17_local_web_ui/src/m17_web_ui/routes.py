@@ -5,6 +5,7 @@ import anyio.to_thread
 from fastapi import APIRouter, Depends
 from sse_starlette import EventSourceResponse, ServerSentEvent
 
+from m02_runtime.api import redact_contact_email
 from m15_pipeline.contracts import (
     BuildCommand,
     BuildDefaults,
@@ -78,13 +79,38 @@ def _read_routes(services: WebServices, router: APIRouter) -> None:
         return EventSourceResponse(_frames(services.registry.get(job_id)))
 
 
+def _start_build_command(services: WebServices, payload: WebStartBuildPayload) -> BuildCommand:
+    if payload.contact_email is not None:
+        redact_contact_email(services.context.logger, payload.contact_email.get_secret_value())
+    return BuildCommand(
+        prompt=payload.prompt,
+        depth_profile=payload.depth_profile,
+        execution_mode=payload.execution_mode,
+        search_languages=payload.search_languages,
+        demo=payload.demo,
+        contact_email=payload.contact_email,
+    )
+
+
+def _resume_build_command(
+    services: WebServices, topic_slug: str, payload: WebResumeBuildPayload
+) -> ResumeCommand:
+    if payload.contact_email is not None:
+        redact_contact_email(services.context.logger, payload.contact_email.get_secret_value())
+    return ResumeCommand(
+        topic_slug=topic_slug,
+        execution_mode=payload.execution_mode,
+        contact_email=payload.contact_email,
+    )
+
+
 def _build_routes(services: WebServices, router: APIRouter) -> None:
     guard = [Depends(post_guard(services.token))]
     registry = services.registry
 
     @router.post("/builds", description="Start a build.", dependencies=guard)
     def start_build(payload: WebStartBuildPayload) -> WebBuildJobResponse:
-        command = BuildCommand.model_validate(payload.model_dump())
+        command = _start_build_command(services, payload)
         return registry.start(command, planned_slug(command)).response()
 
     @router.post(
@@ -93,7 +119,7 @@ def _build_routes(services: WebServices, router: APIRouter) -> None:
         dependencies=guard,
     )
     def resume_build(topic_slug: str, payload: WebResumeBuildPayload) -> WebBuildJobResponse:
-        command = ResumeCommand(topic_slug=topic_slug, execution_mode=payload.execution_mode)
+        command = _resume_build_command(services, topic_slug, payload)
         return registry.start(command, topic_slug).response()
 
     @router.post(

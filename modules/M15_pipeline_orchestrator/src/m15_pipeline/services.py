@@ -34,18 +34,23 @@ class AcquisitionServices:
     policy: DestinationPolicy
 
 
-def production_planning(context: RuntimeContext, engine: EmbeddingEngine) -> PlanningServices:
+def production_planning(
+    context: RuntimeContext,
+    engine: EmbeddingEngine,
+    *,
+    contact_email: str | None = None,
+) -> PlanningServices:
     providers = (
-        *scholarly_providers(context),
-        *book_archive_providers(context),
-        *community_web_providers(context),
+        *scholarly_providers(context, contact_email=contact_email),
+        *book_archive_providers(context, contact_email=contact_email),
+        *community_web_providers(context, contact_email=contact_email),
     )
     return PlanningServices(
         llm=build_gateway(context),
         engine=engine,
         providers=providers,
-        locator=unpaywall_locator(context),
-        http=build_http_client(context, FixtureMode(kind="live")),
+        locator=unpaywall_locator(context, contact_email=contact_email),
+        http=build_http_client(context, FixtureMode(kind="live"), contact_email=contact_email),
     )
 
 
@@ -54,10 +59,14 @@ def production_engine(context: RuntimeContext, model_id: str | None = None) -> E
 
 
 def production_acquisition(
-    context: RuntimeContext, engine: EmbeddingEngine, extended: ExtendedAccessPort
+    context: RuntimeContext,
+    engine: EmbeddingEngine,
+    extended: ExtendedAccessPort,
+    *,
+    contact_email: str | None = None,
 ) -> AcquisitionServices:
     return AcquisitionServices(
         engine=engine,
         extended=extended,
-        policy=DestinationPolicy(user_agent=user_agent(context)),
+        policy=DestinationPolicy(user_agent=user_agent(context, contact_email=contact_email)),
     )

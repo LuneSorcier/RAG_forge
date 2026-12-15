@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 
-from m02_runtime.api import RuntimeContext, slugify
+from m02_runtime.api import RuntimeContext, redact_contact_email, slugify
 from m02_runtime.contracts import Cancelled, DepthProfileName, ExecutionMode, LanguageCode
 from m04_embeddings.contracts import EmbeddingModelUnavailable
 from m05_query_planner.api import plan_brief
@@ -52,6 +52,7 @@ class BuildRequest:
     search_languages: tuple[LanguageCode, ...] | None
     demo_variant: DemoVariant | None
     settings: BuildSettings
+    contact_email: str | None = None
 
 
 @dataclass(frozen=True)
@@ -169,8 +170,10 @@ def _production_build(
         return _ended(context, emitter, request.topic_slug, "cancelled")
     job = BuildJob(
         request=request,
-        planning=production_planning(context, engine),
-        acquisition=production_acquisition(context, engine, extended),
+        planning=production_planning(context, engine, contact_email=request.contact_email),
+        acquisition=production_acquisition(
+            context, engine, extended, contact_email=request.contact_email
+        ),
         emitter=emitter,
     )
     return _plan_and_acquire(context, job)
@@ -191,7 +194,11 @@ def _demo_build(
         job = BuildJob(
             request=request,
             planning=kit.planning(variant, ranking.llm_batch_size),
-            acquisition=kit.acquisition(request.execution_mode, gate, user_agent(context)),
+            acquisition=kit.acquisition(
+                request.execution_mode,
+                gate,
+                user_agent(context, contact_email=request.contact_email),
+            ),
             emitter=emitter,
         )
         return _plan_and_acquire(context, job)
@@ -206,6 +213,11 @@ def run_build(
     variant: DemoVariant | None = None if command.demo == "none" else command.demo
     demo = variant is not None
     slug = slugify(command.prompt.strip())
+    contact_email = (
+        None if command.contact_email is None else command.contact_email.get_secret_value()
+    )
+    if contact_email:
+        redact_contact_email(context.logger, contact_email)
     request = BuildRequest(
         topic_slug=f"{DEMO_SLUG_PREFIX}{slug}" if demo else slug,
         prompt=command.prompt,
@@ -214,6 +226,7 @@ def run_build(
         search_languages=DEMO_LANGUAGES if demo else command.search_languages,
         demo_variant=variant,
         settings=settings,
+        contact_email=contact_email,
     )
     if variant is None:
         return _production_build(context, request, emitter, prompt)

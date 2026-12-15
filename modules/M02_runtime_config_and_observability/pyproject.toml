@@ -2,7 +2,7 @@
 name = "m02-runtime"
 version = "0.1.0"
 requires-python = "==3.12.*"
-dependencies = ["pydantic", "ruamel.yaml", "anyascii"]
+dependencies = ["pydantic", "ruamel.yaml", "anyascii", "truststore"]
 
 [project.scripts]
 rag-forge-m02 = "m02_runtime.api:main"

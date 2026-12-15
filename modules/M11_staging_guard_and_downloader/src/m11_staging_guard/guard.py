@@ -154,6 +154,16 @@ class ManagedStagingGuard(StagingGuard):
             return StagingOutcome(status="deferred_human", failure_reason=ext_result.detail)
         if open_failures:
             chosen = _select_open_failure(open_failures)
+            runtime.logger.event(
+                MODULE_ID,
+                "WARNING",
+                "artifact_staging_failed",
+                {
+                    "canonical_id": str(target.canonical_id),
+                    "status": chosen.status,
+                    "reason": chosen.failure_reason,
+                },
+            )
             return StagingOutcome(status=chosen.status, failure_reason=chosen.failure_reason)
         return StagingOutcome(status="unavailable", failure_reason=ext_result.detail)
 
@@ -187,12 +197,12 @@ class ManagedStagingGuard(StagingGuard):
                 },
             )
             return StagingOutcome(status="staged", artifact=artifact)
-        runtime.logger.event(
-            MODULE_ID,
-            "WARNING",
-            "artifact_staging_failed",
-            {"canonical_id": str(target.canonical_id), "status": attempt.status},
-        )
+        payload = {
+            "canonical_id": str(target.canonical_id),
+            "status": attempt.status,
+            "reason": attempt.failure_reason,
+        }
+        runtime.logger.event(MODULE_ID, "WARNING", "artifact_staging_failed", payload)
         return StagingOutcome(status=attempt.status, failure_reason=attempt.failure_reason)
 
 

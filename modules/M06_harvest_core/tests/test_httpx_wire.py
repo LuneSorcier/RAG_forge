@@ -1,6 +1,8 @@
+import ssl
 from collections.abc import Iterator
 from pathlib import Path
 
+import httpx
 import pytest
 
 from m02_runtime.api import RuntimeContext, open_runtime, write_section
@@ -14,6 +16,7 @@ from m06_harvest_core.contracts import (
     ProviderTimeout,
 )
 from m06_harvest_core.selftest.server import CannedAnswer, LoopbackServer, ServerHit
+from m06_harvest_core.wire import HttpxWire, OutgoingRequest
 
 SECRET = "wire-secret-value-77"
 PROXY_VARIABLES = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy")
@@ -101,3 +104,45 @@ def test_other_httpx_errors_become_response_invalid(context: RuntimeContext, url
         live(context).get_json(url, {}, secret_params={"key": SECRET})
     assert SECRET not in str(raised.value)
     assert raised.value.__cause__ is None
+
+
+def test_httpx_wire_uses_truststore_and_sanitizes_secret_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    recorded_verify: list[object] = []
+    real_client = httpx.Client
+
+    def _fake_client(*args: object, **kwargs: object) -> httpx.Client:
+        _ = args
+        recorded_verify.append(kwargs.get("verify"))
+        return real_client(transport=httpx.MockTransport(lambda _req: httpx.Response(200)))
+
+    monkeypatch.setattr(httpx, "Client", _fake_client)
+    wire = HttpxWire(5.0, "RAG-Forge/1.0 (local research tool)")
+    try:
+        assert len(recorded_verify) == 1
+        ssl_ctx = recorded_verify[0]
+        assert isinstance(ssl_ctx, ssl.SSLContext)
+        assert ssl_ctx.verify_mode == ssl.CERT_REQUIRED
+        assert type(ssl_ctx).__module__.startswith("truststore")
+
+        err_msg = "connect failed for https://api.example.org/v1?mailto=alice%2B1%40example.org"
+
+        def _boom(*args: object, **kwargs: object) -> httpx.Response:
+            _ = (args, kwargs)
+            raise httpx.ConnectError(err_msg)
+
+        monkeypatch.setattr(real_client, "request", _boom)
+        req = OutgoingRequest(
+            method="GET",
+            url="https://api.example.org/v1",
+            secret_params={"mailto": "alice+1@example.org"},
+        )
+        with pytest.raises(ProviderResponseInvalid) as raised:
+            wire.send(req)
+        msg = str(raised.value)
+        assert "ConnectError" in msg
+        assert "alice+1@example.org" not in msg
+        assert "alice%2B1%40example.org" not in msg
+    finally:
+        wire.close()

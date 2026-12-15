@@ -48,6 +48,7 @@ constraints = [
     { name = "tokenizers", specifier = "==0.23.3" },
     { name = "tomlkit", specifier = "==0.15.3" },
     { name = "trafilatura", specifier = "==2.4.0" },
+    { name = "truststore", specifier = "==0.10.5" },
     { name = "uvicorn", specifier = "==0.56.0" },
 ]
 
@@ -740,6 +741,7 @@ dependencies = [
     { name = "anyascii" },
     { name = "pydantic" },
     { name = "ruamel-yaml" },
+    { name = "truststore" },
 ]
 
 [package.metadata]
@@ -747,6 +749,7 @@ requires-dist = [
     { name = "anyascii" },
     { name = "pydantic" },
     { name = "ruamel-yaml" },
+    { name = "truststore" },
 ]
 
 [[package]]

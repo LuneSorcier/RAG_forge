@@ -4,6 +4,7 @@ from typing import Annotated, Literal, Protocol, Self
 
 from pydantic import BaseModel, Field
 
+from m02_runtime.contracts import INVALID_CONTACT_EMAIL_MESSAGE
 from m15_pipeline.contracts import PipelineCommand
 
 MODULE_ID: str = "M16"
@@ -14,6 +15,7 @@ INVALID_UNCHECK_MESSAGE: str = "uncheck must be comma-separated positive integer
 INVALID_TOP_K_MESSAGE: str = "top-k must be a positive integer"
 INVALID_PRESET_MESSAGE: str = "preset must be ollama_local, openai, gemini, openrouter or custom"
 DEFAULT_DEMO_PROMPT: str = "Offline Hybrid RAG"
+CONTACT_EMAIL_ENV_VAR: str = "RAG_FORGE_CONTACT_EMAIL"
 
 type ExitCode = Literal[0, 1]
 type SecretReader = Callable[[str], str]
@@ -47,6 +49,10 @@ class CliUsageError(ValueError):
     @classmethod
     def invalid_preset(cls) -> Self:
         return cls(INVALID_PRESET_MESSAGE)
+
+    @classmethod
+    def invalid_contact_email(cls) -> Self:
+        return cls(INVALID_CONTACT_EMAIL_MESSAGE)
 
     @classmethod
     def missing_prompt(cls) -> Self:

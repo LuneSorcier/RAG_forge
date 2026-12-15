@@ -1,12 +1,13 @@
 import builtins
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from types import MappingProxyType
-from typing import Literal, NewType, Protocol, Self
+from typing import Annotated, Literal, NewType, Protocol, Self
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, BeforeValidator, Field, SecretStr
 
 type SourceKind = Literal["academic_paper", "book", "web_community", "web_page"]
 type LanguageCode = Literal[
@@ -204,3 +205,46 @@ class PortablePaths:
     staging_dir: Path
     knowledge_bases_dir: Path
     app_runtime_logs_dir: Path
+
+
+MAX_CONTACT_EMAIL_LENGTH: int = 254
+MIN_PRINTABLE_ASCII: int = 32
+DEL_ASCII: int = 127
+INVALID_CONTACT_EMAIL_MESSAGE: str = (
+    "contact_email must be a valid email address (for example, name@example.org)"
+)
+CONTACT_EMAIL_PATTERN: re.Pattern[str] = re.compile(
+    r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@"
+    r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+    r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$"
+)
+
+
+def normalize_contact_email(raw: str | None) -> str:
+    if raw is None:
+        return ""
+    cleaned = raw.strip()
+    if not cleaned:
+        return ""
+    if any(ord(ch) < MIN_PRINTABLE_ASCII or ord(ch) == DEL_ASCII for ch in raw):
+        raise ValueError(INVALID_CONTACT_EMAIL_MESSAGE)
+    if len(cleaned) > MAX_CONTACT_EMAIL_LENGTH or CONTACT_EMAIL_PATTERN.fullmatch(cleaned) is None:
+        raise ValueError(INVALID_CONTACT_EMAIL_MESSAGE)
+    return cleaned
+
+
+def _validate_optional_contact_email(value: object) -> SecretStr | None:
+    if value is None:
+        return None
+    if isinstance(value, SecretStr):
+        cleaned = normalize_contact_email(value.get_secret_value())
+        return SecretStr(cleaned) if cleaned else None
+    if isinstance(value, str):
+        cleaned = normalize_contact_email(value)
+        return SecretStr(cleaned) if cleaned else None
+    raise ValueError(INVALID_CONTACT_EMAIL_MESSAGE)
+
+
+type EphemeralContactEmail = Annotated[
+    SecretStr | None, BeforeValidator(_validate_optional_contact_email)
+]

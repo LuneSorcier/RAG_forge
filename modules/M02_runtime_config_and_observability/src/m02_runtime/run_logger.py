@@ -6,6 +6,7 @@ from collections.abc import Iterable
 from datetime import datetime
 from pathlib import Path
 from typing import Self, TextIO
+from urllib.parse import quote, quote_plus
 
 from m02_runtime.contracts import Clock, LogLevel, LogPayload, LogValue, ProcessKind, RunId
 
@@ -93,6 +94,9 @@ class RunLogger:
     def redact_value(self, value: str) -> None:
         self._sink.add_redaction(value)
 
+    def redact_text(self, text: str) -> str:
+        return self._sink.redact(text)
+
     def close(self) -> None:
         self._sink.close()
 
@@ -132,3 +136,12 @@ def open_run_logger(
         sink = RunLogSink(log_file, handle, redactions)
         return RunLogger(sink, (run_id, process_kind, None), clock)
     raise RunLogCreationError.for_folder(date_dir)
+
+
+def redact_contact_email(logger: RunLogger, contact_email: str) -> None:
+    cleaned = contact_email.strip()
+    if not cleaned:
+        return
+    logger.redact_value(cleaned)
+    logger.redact_value(quote(cleaned, safe=""))
+    logger.redact_value(quote_plus(cleaned))

@@ -21,8 +21,10 @@ __all__ = (
 )
 
 
-def community_web_providers(context: RuntimeContext) -> tuple[HarvestProvider, ...]:
-    return build_community_web_providers(context)
+def community_web_providers(
+    context: RuntimeContext, *, contact_email: str | None = None
+) -> tuple[HarvestProvider, ...]:
+    return build_community_web_providers(context, contact_email=contact_email)
 
 
 def main() -> None:

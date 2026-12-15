@@ -43,6 +43,7 @@ label.inline {
   gap: 0.5rem;
 }
 input[type="text"],
+input[type="email"],
 input[type="password"],
 select {
   padding: 0.4rem;

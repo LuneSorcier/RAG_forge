@@ -1,15 +1,22 @@
-from collections.abc import Mapping
+import re
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Literal, Protocol, override
-from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, quote, quote_plus, urlencode, urlsplit, urlunsplit
 
 import httpx
 
+from m02_runtime.api import build_tls_ssl_context
 from m02_runtime.contracts import JsonValue
 from m06_harvest_core.contracts import ProviderResponseInvalid, ProviderTimeout
 
 type HttpMethod = Literal["GET", "POST"]
+URL_QUERY_OR_USERINFO_PATTERN: re.Pattern[str] = re.compile(r"https?://[^\s'\"]+")
+EMAIL_PATTERN: re.Pattern[str] = re.compile(
+    r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~%-]+(?:@|%40)[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -57,14 +64,38 @@ class Wire(Protocol):
     def send(self, request: OutgoingRequest) -> RecordedResponse: ...
 
 
+def _strip_url_sensitive(match: re.Match[str]) -> str:
+    raw_url = match.group(0)
+    try:
+        parts = urlsplit(raw_url)
+    except ValueError:
+        return raw_url
+    clean_netloc = parts.netloc.rsplit("@", 1)[-1]
+    return urlunsplit(parts._replace(netloc=clean_netloc, query="", fragment=""))
+
+
+def _sanitize_error_detail(text: str, secret_values: Iterable[str]) -> str:
+    cleaned = text
+    for raw in secret_values:
+        if not raw:
+            continue
+        for variant in (raw, quote(raw, safe=""), quote_plus(raw)):
+            if variant:
+                cleaned = cleaned.replace(variant, "***")
+    cleaned = URL_QUERY_OR_USERINFO_PATTERN.sub(_strip_url_sensitive, cleaned)
+    return EMAIL_PATTERN.sub("***", cleaned)
+
+
 class HttpxWire(Wire):
     def __init__(self, timeout_seconds: float, user_agent: str, *, trust_env: bool = True) -> None:
         self._timeout_seconds = timeout_seconds
+        self._user_agent = user_agent
         self._client = httpx.Client(
             timeout=httpx.Timeout(timeout_seconds),
             headers={"User-Agent": user_agent},
             follow_redirects=True,
             trust_env=trust_env,
+            verify=build_tls_ssl_context(),
         )
 
     @override
@@ -81,8 +112,12 @@ class HttpxWire(Wire):
         except httpx.TimeoutException:
             message = f"No answer from {request.url} within {self._timeout_seconds:g} seconds"
             raise ProviderTimeout(message) from None
-        except (httpx.HTTPError, httpx.InvalidURL, ValueError):
-            message = f"The request to {request.url} failed before an answer arrived"
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError) as error:
+            detail = _sanitize_error_detail(str(error), request.secret_params.values())
+            message = (
+                f"The request to {request.url} failed before an answer arrived "
+                f"({type(error).__name__}: {detail})"
+            )
             raise ProviderResponseInvalid(message) from None
         return RecordedResponse(
             status=response.status_code,

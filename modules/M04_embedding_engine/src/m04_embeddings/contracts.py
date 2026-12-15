@@ -20,7 +20,7 @@ __all__ = (
 type EmbeddingUsage = Literal["query", "passage"]
 
 DEFAULT_MODEL_ID: str = "intfloat/multilingual-e5-small"
-DEFAULT_COSINE_FLOOR: float = 0.85
+DEFAULT_COSINE_FLOOR: float = 0.70
 E5_DIMENSIONS: int = 384
 MODEL_UNAVAILABLE_MESSAGE: str = "embedding model not available"
 MIN_PRINTABLE_ASCII: int = 32

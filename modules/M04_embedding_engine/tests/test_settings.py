@@ -12,7 +12,7 @@ def test_embeddings_settings_defaults_match_spec() -> None:
     settings = EmbeddingsSettings()
     assert settings.model_id == DEFAULT_MODEL_ID
     assert settings.cosine_floor == DEFAULT_COSINE_FLOOR
-    assert DEFAULT_COSINE_FLOOR == 0.85
+    assert DEFAULT_COSINE_FLOOR == 0.70
 
 
 def test_embeddings_settings_reject_blank_model_id() -> None:

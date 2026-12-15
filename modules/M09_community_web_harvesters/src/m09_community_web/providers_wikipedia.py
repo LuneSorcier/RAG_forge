@@ -74,10 +74,10 @@ def parse_wikipedia_hit(raw_hit: JsonValue, language: LanguageCode) -> Discovere
 
 
 class WikipediaProvider(HarvestProvider):
-    def __init__(self, context: RuntimeContext) -> None:
+    def __init__(self, context: RuntimeContext, *, contact_email: str | None = None) -> None:
         settings = context.section(COMMUNITY_SETTINGS_SECTION, CommunityProviderSettings)
         self._enabled = settings.wikipedia_enabled
-        self._user_agent = user_agent(context)
+        self._user_agent = user_agent(context, contact_email=contact_email)
         self._logger = context.logger
 
     @property
