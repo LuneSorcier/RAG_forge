@@ -58,6 +58,13 @@ class RankingSettings(BaseModel, frozen=True, extra="forbid"):
         allow_inf_nan=False,
         description="Candidates with a lower semantic score are left out of the plan",
     )
+    fallback_min_semantic_score: float = Field(
+        default=0.50,
+        ge=0.0,
+        le=1.0,
+        allow_inf_nan=False,
+        description="Minimum semantic score when ranking without an LLM",
+    )
     max_language_share: float = Field(
         default=0.5,
         gt=0.0,
@@ -70,6 +77,7 @@ class RankingSettings(BaseModel, frozen=True, extra="forbid"):
         "shortlist_factor",
         "llm_batch_size",
         "min_semantic_score",
+        "fallback_min_semantic_score",
         "max_language_share",
         mode="before",
     )

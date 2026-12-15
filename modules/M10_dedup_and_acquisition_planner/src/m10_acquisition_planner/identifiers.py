@@ -1,6 +1,6 @@
 import re
 from collections.abc import Iterable
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qsl, unquote, urlencode, urlsplit
 
 DOI_PREFIXES: tuple[str, ...] = (
     "https://doi.org/",
@@ -15,6 +15,15 @@ ISBN_NOISE: re.Pattern[str] = re.compile(r"[^0-9Xx]")
 ISBN10_LENGTH: int = 10
 ISBN13_LENGTH: int = 13
 HOST_PREFIXES: tuple[str, ...] = ("www.", "m.")
+TRACKING_QUERY_PARAMS: frozenset[str] = frozenset(
+    {"fbclid", "gclid", "mc_cid", "mc_eid", "ref", "source", "si"}
+)
+TRACKING_QUERY_PREFIX: str = "utm_"
+DIRECT_DOCUMENT_PATH_MARKERS: tuple[str, ...] = ("/pdf/", "/bitstreams/", "/download/")
+REDIRECTOR_HOSTS: frozenset[str] = frozenset({"doi.org", "dx.doi.org", "linkinghub.elsevier.com"})
+TIER_DIRECT_DOCUMENT: int = 0
+TIER_OPEN_OR_REPOSITORY: int = 1
+TIER_REDIRECTOR: int = 2
 
 
 def normalize_doi(raw: str | None) -> str | None:
@@ -56,6 +65,22 @@ def normalize_arxiv(raw: str | None) -> str | None:
     return ARXIV_VERSION.sub("", value) or None
 
 
+def _is_tracking_param(key: str) -> bool:
+    lowered = key.lower()
+    return lowered.startswith(TRACKING_QUERY_PREFIX) or lowered in TRACKING_QUERY_PARAMS
+
+
+def _clean_query(raw_query: str) -> str:
+    if not raw_query:
+        return ""
+    kept = sorted(
+        (key, value)
+        for key, value in parse_qsl(raw_query, keep_blank_values=True)
+        if not _is_tracking_param(key)
+    )
+    return urlencode(kept)
+
+
 def url_fingerprint(landing_url: str) -> str | None:
     try:
         parts = urlsplit(landing_url.strip())
@@ -69,7 +94,8 @@ def url_fingerprint(landing_url: str) -> str | None:
             host = host.removeprefix(prefix)
             break
     path = unquote(parts.path).rstrip("/")
-    return host + path
+    query = _clean_query(parts.query)
+    return f"{host}{path}?{query}" if query else host + path
 
 
 def is_pdf_link(url: str) -> bool:
@@ -77,9 +103,25 @@ def is_pdf_link(url: str) -> bool:
         path = urlsplit(url).path.lower()
     except ValueError:
         return False
-    return path.endswith(".pdf") or "/pdf/" in path
+    return path.endswith(".pdf") or any(marker in path for marker in DIRECT_DOCUMENT_PATH_MARKERS)
+
+
+def is_redirector_link(url: str) -> bool:
+    try:
+        host = (urlsplit(url).hostname or "").lower().rstrip(".")
+    except ValueError:
+        return False
+    return host in REDIRECTOR_HOSTS
+
+
+def _link_tier(url: str) -> int:
+    if is_redirector_link(url):
+        return TIER_REDIRECTOR
+    if is_pdf_link(url):
+        return TIER_DIRECT_DOCUMENT
+    return TIER_OPEN_OR_REPOSITORY
 
 
 def ordered_links(urls: Iterable[str]) -> tuple[str, ...]:
     unique = dict.fromkeys(stripped for url in urls if (stripped := url.strip()))
-    return tuple(sorted(unique, key=lambda url: not is_pdf_link(url)))
+    return tuple(sorted(unique, key=_link_tier))
