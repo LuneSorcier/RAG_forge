@@ -2,6 +2,7 @@ import html
 import re
 from collections.abc import Sequence
 from datetime import UTC, datetime
+from urllib.parse import unquote, urlsplit
 
 from m02_runtime.contracts import JsonValue
 from m06_harvest_core.contracts import DiscoveredCandidate, ProviderResponseInvalid
@@ -13,6 +14,32 @@ YEAR_PATTERN: re.Pattern[str] = re.compile(r"\b(1[5-9]\d{2}|20\d{2}|2100)\b")
 MIN_VALID_YEAR: int = 1500
 MAX_VALID_YEAR: int = 2100
 ALLOWED_HTTP_PREFIXES: tuple[str, ...] = ("http://", "https://")
+BLOCKED_NON_DOCUMENT_HOSTS: frozenset[str] = frozenset(
+    {
+        "youtube.com",
+        "youtu.be",
+        "vimeo.com",
+        "tiktok.com",
+        "instagram.com",
+        "facebook.com",
+        "x.com",
+        "twitter.com",
+    }
+)
+HOST_PREFIXES: tuple[str, ...] = ("www.", "m.")
+DOI_RESOLVER_HOSTS: frozenset[str] = frozenset({"doi.org", "dx.doi.org"})
+ARXIV_HOSTS: frozenset[str] = frozenset({"arxiv.org", "export.arxiv.org"})
+HTTP_SCHEMES: frozenset[str] = frozenset({"http", "https"})
+DOI_CORE_PATTERN: re.Pattern[str] = re.compile(r"^10\.\d{4,9}/[^\s?#]+$")
+URL_DOI_PATH_PATTERN: re.Pattern[str] = re.compile(
+    r"/doi/(?:(?:abs|full|pdf|epdf|pdfdirect)/)?(10\.\d{4,9}/[^\s?#]+)",
+    re.IGNORECASE,
+)
+ARXIV_VERSION_PATTERN: re.Pattern[str] = re.compile(r"v\d+$", re.IGNORECASE)
+ARXIV_URL_PATH_PATTERN: re.Pattern[str] = re.compile(
+    r"^/(?:abs|pdf)/((?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z-]+)?/\d{7})(?:v\d+)?)(?:\.pdf)?$",
+    re.IGNORECASE,
+)
 
 
 def clean_plain_text(raw_text: str | None) -> str:
@@ -35,6 +62,65 @@ def http_url_value(value: JsonValue) -> str | None:
     if text is None or not text.startswith(ALLOWED_HTTP_PREFIXES):
         return None
     return text
+
+
+def is_blocked_non_document_host(url: str) -> bool:
+    try:
+        hostname = (urlsplit(url.strip()).hostname or "").lower().rstrip(".")
+    except ValueError:
+        return True
+    if not hostname:
+        return True
+    return any(
+        hostname == blocked or hostname.endswith(f".{blocked}")
+        for blocked in BLOCKED_NON_DOCUMENT_HOSTS
+    )
+
+
+def _normalized_host(raw_host: str | None) -> str:
+    host = (raw_host or "").lower().rstrip(".")
+    for prefix in HOST_PREFIXES:
+        if host.startswith(prefix):
+            return host.removeprefix(prefix)
+    return host
+
+
+def extract_doi_from_url(url: str) -> str | None:
+    try:
+        parts = urlsplit(url.strip())
+        host = _normalized_host(parts.hostname)
+    except ValueError:
+        return None
+    if parts.scheme.lower() not in HTTP_SCHEMES or not host:
+        return None
+    path = unquote(parts.path).rstrip("/")
+    if host in DOI_RESOLVER_HOSTS:
+        candidate = path.lstrip("/")
+        return candidate.lower() if DOI_CORE_PATTERN.fullmatch(candidate) else None
+    match = URL_DOI_PATH_PATTERN.search(path)
+    return match.group(1).rstrip("/").lower() if match is not None else None
+
+
+def extract_arxiv_from_url(url: str) -> str | None:
+    try:
+        parts = urlsplit(url.strip())
+        host = _normalized_host(parts.hostname)
+    except ValueError:
+        return None
+    if parts.scheme.lower() not in HTTP_SCHEMES or host not in ARXIV_HOSTS:
+        return None
+    path = unquote(parts.path).rstrip("/")
+    match = ARXIV_URL_PATH_PATTERN.fullmatch(path)
+    if match is None:
+        return None
+    return ARXIV_VERSION_PATTERN.sub("", match.group(1)) or None
+
+
+def build_web_download_urls(url: str, arxiv_id: str | None) -> tuple[str, ...]:
+    if arxiv_id is None:
+        return (url,)
+    pdf_url = f"https://arxiv.org/pdf/{arxiv_id}"
+    return (pdf_url,) if url == pdf_url else (pdf_url, url)
 
 
 def mapping_value(value: JsonValue) -> dict[str, JsonValue] | None:

@@ -162,3 +162,55 @@ def test_wikipedia_disabled_is_skipped_unconfigured(context: RuntimeContext) -> 
     batch = run_harvest(context, _query("en", ("retrieval",)), (WikipediaProvider(context),), http)
     assert batch.provider_statuses[0].status == "skipped_unconfigured"
     assert http.calls == []
+
+
+def _en_wiki_payload() -> JsonValue:
+    return {
+        "query": {
+            "search": [
+                {
+                    "title": "Sea pineapple",
+                    "snippet": "Halocynthia roretzi is an edible ascidian.",
+                    "timestamp": "2025-05-01T00:00:00Z",
+                }
+            ]
+        }
+    }
+
+
+def test_wikipedia_falls_back_to_web_queries_when_academic_empty(context: RuntimeContext) -> None:
+    en_url = "https://en.wikipedia.org/w/api.php"
+    http = WikiFakeHttp({en_url: _en_wiki_payload()})
+    fallback_query = HarvestQuery(
+        topic_slug="wiki-fallback",
+        language_queries=(
+            LanguageQueries(
+                language="en",
+                academic_queries=(),
+                book_queries=(),
+                web_queries=("Halocynthia roretzi", "sea pineapple"),
+            ),
+            LanguageQueries(
+                language="en",
+                academic_queries=("   ",),
+                book_queries=(),
+                web_queries=("ascidian farming",),
+            ),
+            LanguageQueries(
+                language="en",
+                academic_queries=("primary academic term",),
+                book_queries=(),
+                web_queries=("ignored web term",),
+            ),
+        ),
+        max_candidates_per_provider_language=5,
+    )
+    batch = run_harvest(context, fallback_query, (WikipediaProvider(context),), http)
+    assert batch.provider_statuses[0].status == "ok"
+    assert [call[1]["srsearch"] for call in http.calls] == [
+        "Halocynthia roretzi",
+        "sea pineapple",
+        "ascidian farming",
+        "primary academic term",
+    ]
+    assert len(batch.candidates) >= 1
