@@ -5,7 +5,7 @@ from pathlib import Path
 from m02_runtime.contracts import SUPPORTED_LANGUAGES, LanguageCode
 from m13_content_extractor.contracts import DetectedFormat, ExtractionSettings, VerdictCode
 from m13_content_extractor.epub_extract import extract_epub
-from m13_content_extractor.format_detect import detect_format_and_precheck
+from m13_content_extractor.format_detect import FormatProbe, detect_format_and_precheck
 from m13_content_extractor.html_extract import extract_web_html, is_academic_paywall_stub
 from m13_content_extractor.markdown_sections import (
     DocumentSection,
@@ -230,16 +230,16 @@ def _handle_html(
 
 
 def _dispatch_text_format(
-    detected_format: DetectedFormat,
+    probe: FormatProbe,
     file_path: Path,
     source_url: str | None,
     settings: ExtractionSettings,
     source_kind: str | None = None,
 ) -> WorkerPayload:
-    text = file_path.read_text(encoding="utf-8")
-    if detected_format == "html":
+    text = file_path.read_text(encoding=probe.detected_encoding or "utf-8")
+    if probe.detected_format == "html":
         return _handle_html(text, source_url, settings, source_kind)
-    if detected_format == "markdown":
+    if probe.detected_format == "markdown":
         return _finalize_text_payload("markdown", text, parse_markdown_sections(text), settings)
     plain_sections = (DocumentSection(heading_path=(), spans=(PageSpan(None, text),)),)
     return _finalize_text_payload("text", text, plain_sections, settings)
@@ -253,7 +253,8 @@ def _run_extraction(job: dict[str, object]) -> WorkerPayload:
     source_url = _opt_str(job, "source_url")
     requested_url = _opt_str(job, "requested_url")
     source_kind = _opt_str(job, "source_kind")
-    probe = detect_format_and_precheck(file_path, declared_ctype, requested_url)
+    language_hint = _parse_language_hint(job.get("language_hint"))
+    probe = detect_format_and_precheck(file_path, declared_ctype, requested_url, language_hint)
     if probe.rejection_code is not None:
         return _rejected_payload(probe.rejection_code, probe.detected_format, 0, probe.detail)
     if probe.detected_format == "pdf":
@@ -261,14 +262,12 @@ def _run_extraction(job: dict[str, object]) -> WorkerPayload:
             file_path,
             models_dir,
             settings,
-            _parse_language_hint(job.get("language_hint")),
+            language_hint,
             hint_from_record=bool(job.get("hint_from_record", False)),
         )
     if probe.detected_format == "epub":
         return _handle_epub(file_path, settings)
-    return _dispatch_text_format(
-        probe.detected_format, file_path, source_url, settings, source_kind
-    )
+    return _dispatch_text_format(probe, file_path, source_url, settings, source_kind)
 
 
 def run_extraction_worker(job_json_path: str, result_json_path: str) -> None:
