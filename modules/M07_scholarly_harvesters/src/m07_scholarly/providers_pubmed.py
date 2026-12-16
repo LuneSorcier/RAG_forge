@@ -15,8 +15,10 @@ from m07_scholarly.parsing import (
     dedupe_http_urls,
     extract_year,
     normalize_doi,
+    normalize_pmc_id,
     require_json_list,
     require_json_object,
+    search_log_payload,
     string_value,
 )
 from m07_scholarly.providers_openalex import MODULE_ID
@@ -118,6 +120,7 @@ def _pubmed_doi(article_root: XmlNode, article: XmlNode) -> str | None:
 def _pubmed_urls(
     pmid: str, doi: str | None, pmc_id: str | None
 ) -> tuple[str | None, tuple[str, ...]]:
+    normalized_pmc = normalize_pmc_id(pmc_id)
     landing_urls = dedupe_http_urls(
         (
             f"https://pubmed.ncbi.nlm.nih.gov/{pmid}/" if pmid else None,
@@ -125,7 +128,12 @@ def _pubmed_urls(
         )
     )
     open_urls = dedupe_http_urls(
-        (f"https://pmc.ncbi.nlm.nih.gov/articles/{pmc_id}/pdf/" if pmc_id else None,)
+        (
+            f"https://pmc.ncbi.nlm.nih.gov/articles/{normalized_pmc}/pdf/"
+            if normalized_pmc
+            else None,
+            f"https://pmc.ncbi.nlm.nih.gov/articles/{normalized_pmc}/" if normalized_pmc else None,
+        )
     )
     return (landing_urls[0] if landing_urls else None, open_urls)
 
@@ -214,7 +222,7 @@ class PubMedProvider(HarvestProvider):
             MODULE_ID,
             "INFO",
             "provider_search_completed",
-            {"provider": PUBMED_PROVIDER_NAME, "candidate_count": len(results)},
+            search_log_payload(PUBMED_PROVIDER_NAME, results),
         )
         return tuple(results)
 

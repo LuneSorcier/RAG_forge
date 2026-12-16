@@ -17,8 +17,11 @@ from m07_scholarly.parsing import (
     list_value,
     mapping_value,
     normalize_doi,
+    normalize_isbn,
+    preferred_isbn,
     require_json_list,
     require_json_object,
+    search_log_payload,
     string_value,
 )
 from m07_scholarly.providers_openalex import MODULE_ID
@@ -27,6 +30,9 @@ CROSSREF_WORKS_URL: str = "https://api.crossref.org/works"
 CROSSREF_PROVIDER_NAME: str = "crossref"
 CROSSREF_PRIORITY_RANK: int = 2
 CROSSREF_DATE_KEYS: tuple[str, ...] = ("issued", "published-print", "published-online", "created")
+CROSSREF_BOOK_TYPES: frozenset[str] = frozenset(
+    {"book", "monograph", "edited-book", "reference-book", "book-chapter"}
+)
 
 
 def _crossref_title(item: dict[str, JsonValue]) -> str:
@@ -90,6 +96,19 @@ def _crossref_license(item: dict[str, JsonValue]) -> str | None:
     return None
 
 
+def _crossref_isbn(item: dict[str, JsonValue]) -> str | None:
+    raw = item.get("ISBN")
+    if isinstance(raw, str):
+        return normalize_isbn(raw)
+    entries = [text for entry in list_value(raw) if (text := string_value(entry)) is not None]
+    return preferred_isbn(entries)
+
+
+def _crossref_source_kind(item: dict[str, JsonValue]) -> SourceKind:
+    work_type = (string_value(item.get("type")) or "").lower()
+    return "book" if work_type in CROSSREF_BOOK_TYPES else "academic_paper"
+
+
 def _parse_crossref_item(
     raw_item: JsonValue, query_language: LanguageCode
 ) -> DiscoveredCandidate | None:
@@ -109,12 +128,12 @@ def _parse_crossref_item(
     return DiscoveredCandidate(
         provider_name=CROSSREF_PROVIDER_NAME,
         provider_priority_rank=CROSSREF_PRIORITY_RANK,
-        source_kind="academic_paper",
+        source_kind=_crossref_source_kind(item),
         title=title,
         authors=_crossref_authors(item),
         publication_year=_crossref_year(item),
         doi=doi,
-        isbn=None,
+        isbn=_crossref_isbn(item),
         arxiv_id=None,
         landing_url=urls[0],
         open_download_urls=_crossref_download_urls(item),
@@ -138,7 +157,7 @@ class CrossrefProvider(HarvestProvider):
     @property
     @override
     def source_kinds(self) -> tuple[SourceKind, ...]:
-        return ("academic_paper",)
+        return ("academic_paper", "book")
 
     @property
     @override
@@ -168,7 +187,7 @@ class CrossrefProvider(HarvestProvider):
             MODULE_ID,
             "INFO",
             "provider_search_completed",
-            {"provider": CROSSREF_PROVIDER_NAME, "candidate_count": len(results)},
+            search_log_payload(CROSSREF_PROVIDER_NAME, results),
         )
         return tuple(results)
 

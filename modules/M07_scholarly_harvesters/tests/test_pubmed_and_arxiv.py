@@ -125,6 +125,7 @@ def test_pubmed_uses_english_queries_with_language_filters(tmp_path: Path) -> No
     assert candidate.landing_url == "https://pubmed.ncbi.nlm.nih.gov/39000111/"
     assert candidate.open_download_urls == (
         "https://pmc.ncbi.nlm.nih.gov/articles/PMC11223344/pdf/",
+        "https://pmc.ncbi.nlm.nih.gov/articles/PMC11223344/",
     )
     assert "BACKGROUND: Retrieval systems assist clinicians." in candidate.abstract_or_snippet
     assert candidate.language == "ja"
