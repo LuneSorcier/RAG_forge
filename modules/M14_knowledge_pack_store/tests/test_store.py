@@ -26,6 +26,7 @@ from m14_knowledge_store.contracts import (
     PackDeleteRefused,
     PackOpenRequest,
     PackStoreUnavailable,
+    SourceCommitRecord,
     SourceOutcomeRecord,
 )
 from m14_knowledge_store.records import clean_url, corpus_file_for
@@ -231,3 +232,39 @@ def test_corrupt_pack_writer_is_unavailable_and_releases_file(context: RuntimeCo
         pass
     delete_pack(context, "demo-corrupt-w")
     assert not pack_exists(context, "demo-corrupt-w")
+
+
+def test_corpus_front_matter_includes_doi_isbn_and_arxiv_id(context: RuntimeContext) -> None:
+    record = SourceCommitRecord(
+        canonical_id=CanonicalSourceId("doi:10.1000/fm"),
+        title="Scholarly Export",
+        authors=("Alice",),
+        publication_year=2025,
+        doi="10.1000/fm",
+        isbn="9780123456789",
+        arxiv_id="2510.21831",
+        license_label="CC-BY-4.0",
+        source_kind="academic_paper",
+        acquisition_channel="open_link",
+        resolved_url="https://example.org/fm.pdf",
+        sha256_hex="ab" * 32,
+        byte_size=42,
+        verdict_code="VALID_EMBEDDED_TEXT",
+        language="en",
+        linked_documents=(),
+        full_markdown="# Scholarly Export\n\nBody text.",
+        chunks=(
+            ChunkInput(chunk_index=0, heading_path=(), page_start=1, page_end=1, text="Body text."),
+        ),
+    )
+    with open_pack_writer(context, _request("demo-frontmatter"), FakeEmbeddingEngine()) as writer:
+        writer.commit_source(record)
+        writer.seal()
+    corpus_files = list(
+        (context.paths.knowledge_bases_dir / "demo-frontmatter" / "corpus").glob("*.md")
+    )
+    assert len(corpus_files) == 1
+    content = corpus_files[0].read_text(encoding="utf-8")
+    assert 'doi: "10.1000/fm"' in content
+    assert 'isbn: "9780123456789"' in content
+    assert 'arxiv_id: "2510.21831"' in content
