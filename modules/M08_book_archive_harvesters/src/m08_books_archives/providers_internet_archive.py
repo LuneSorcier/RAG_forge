@@ -21,8 +21,10 @@ from m08_books_archives.parsing import (
     first_string,
     first_year,
     mapping_value,
+    preferred_isbn,
     require_json_list,
     require_json_object,
+    search_log_payload,
     string_list,
     string_value,
 )
@@ -38,6 +40,9 @@ ARCHIVE_SCRAPE_MIN_COUNT: int = 100
 ARCHIVE_FIELDS: str = "identifier,title,creator,date,language,licenseurl,description"
 PLAIN_TEXT_FORMATS: frozenset[str] = frozenset({"djvutxt", "text", "txt", "plain text"})
 PROTECTED_FORMAT_WORDS: frozenset[str] = frozenset({"encrypted", "lcp", "acs", "drm"})
+PDF_FORMAT_RANK: int = 0
+EPUB_FORMAT_RANK: int = 1
+TEXT_FORMAT_RANK: int = 2
 
 
 def archive_search_request(
@@ -54,11 +59,19 @@ def archive_metadata_url(identifier: str) -> str:
     return f"{ARCHIVE_METADATA_URL}/{quote(identifier, safe='')}"
 
 
-def is_allowed_download_format(file_format: str) -> bool:
+def _download_format_rank(file_format: str) -> int | None:
     lowered = file_format.strip().lower()
     if PROTECTED_FORMAT_WORDS & frozenset(lowered.split()):
-        return False
-    return "pdf" in lowered or "epub" in lowered or lowered in PLAIN_TEXT_FORMATS
+        return None
+    if "pdf" in lowered:
+        return PDF_FORMAT_RANK
+    if "epub" in lowered:
+        return EPUB_FORMAT_RANK
+    return TEXT_FORMAT_RANK if lowered in PLAIN_TEXT_FORMATS else None
+
+
+def is_allowed_download_format(file_format: str) -> bool:
+    return _download_format_rank(file_format) is not None
 
 
 def _is_private(record: dict[str, JsonValue]) -> bool:
@@ -75,25 +88,47 @@ def _archive_files(metadata: dict[str, JsonValue]) -> list[JsonValue]:
     return require_json_list(raw_files, ARCHIVE_PROVIDER_NAME, "files")
 
 
+def _archive_file_link(identifier: str, entry: JsonValue) -> tuple[int, str] | None:
+    record = mapping_value(entry)
+    if record is None or _is_private(record):
+        return None
+    raw_name = string_value(record.get("name"))
+    rank = _download_format_rank(string_value(record.get("format")) or "")
+    file_name = raw_name.lstrip("/") if raw_name else ""
+    if not file_name or rank is None:
+        return None
+    link = f"{ARCHIVE_DOWNLOAD_URL}/{quote(identifier, safe='')}/{quote(file_name)}"
+    return (rank, link)
+
+
 def archive_download_links(identifier: str, metadata: dict[str, JsonValue]) -> tuple[str, ...]:
-    links: list[str] = []
+    ranked: dict[str, int] = {}
     for entry in _archive_files(metadata):
-        record = mapping_value(entry)
-        if record is None or _is_private(record):
+        parsed = _archive_file_link(identifier, entry)
+        if parsed is None:
             continue
-        raw_name = string_value(record.get("name"))
-        file_name = raw_name.lstrip("/") if raw_name is not None else None
-        file_format = string_value(record.get("format")) or ""
-        if not file_name or not is_allowed_download_format(file_format):
-            continue
-        link = f"{ARCHIVE_DOWNLOAD_URL}/{quote(identifier, safe='')}/{quote(file_name)}"
-        if link not in links:
-            links.append(link)
-    return tuple(links)
+        rank, link = parsed
+        if link not in ranked or rank < ranked[link]:
+            ranked[link] = rank
+    return tuple(sorted(ranked, key=ranked.__getitem__))
+
+
+def archive_isbn(
+    item: dict[str, JsonValue], metadata: dict[str, JsonValue] | None = None
+) -> str | None:
+    inner = mapping_value(metadata.get("metadata")) if metadata is not None else None
+    raw_values = (
+        *(string_list(inner.get("isbn")) if inner is not None else ()),
+        *string_list(item.get("isbn")),
+    )
+    return preferred_isbn(raw_values)
 
 
 def parse_archive_item(
-    item: dict[str, JsonValue], download_links: tuple[str, ...], query_language: LanguageCode
+    item: dict[str, JsonValue],
+    download_links: tuple[str, ...],
+    query_language: LanguageCode,
+    metadata: dict[str, JsonValue] | None = None,
 ) -> DiscoveredCandidate | None:
     identifier = string_value(item.get("identifier"))
     title = clean_plain_text(first_string(item.get("title")))
@@ -115,7 +150,7 @@ def parse_archive_item(
         ),
         publication_year=first_year(item.get("date")),
         doi=None,
-        isbn=None,
+        isbn=archive_isbn(item, metadata),
         arxiv_id=None,
         landing_url=f"{ARCHIVE_DETAILS_URL}/{quote(identifier, safe='')}",
         open_download_urls=download_links,
@@ -167,7 +202,7 @@ class InternetArchiveProvider(HarvestProvider):
             MODULE_ID,
             "INFO",
             "provider_search_completed",
-            {"provider": ARCHIVE_PROVIDER_NAME, "candidate_count": len(results)},
+            search_log_payload(ARCHIVE_PROVIDER_NAME, results),
         )
         return tuple(results)
 
@@ -205,4 +240,4 @@ class InternetArchiveProvider(HarvestProvider):
                 {"identifier": identifier, "reason": type(error).__name__},
             )
             return None
-        return parse_archive_item(item, links, language)
+        return parse_archive_item(item, links, language, metadata=metadata)

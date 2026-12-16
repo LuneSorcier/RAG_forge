@@ -5,6 +5,7 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from m13_content_extractor.contracts import DetectedFormat, VerdictCode
+from m13_content_extractor.text_encoding import detect_text_encoding
 
 PDF_MAGIC: bytes = b"%PDF-"
 ZIP_MAGICS: tuple[bytes, ...] = (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08")
@@ -31,6 +32,7 @@ class FormatProbe:
     detected_format: DetectedFormat
     rejection_code: VerdictCode | None = None
     detail: str | None = None
+    detected_encoding: str | None = None
 
 
 def _normalized_content_type(declared_content_type: str | None) -> str:
@@ -68,16 +70,6 @@ def looks_like_html_bytes(raw_bytes: bytes) -> bool:
     return HTML_START_PATTERN.match(trimmed) is not None
 
 
-def _is_strict_utf8_without_nul(raw_bytes: bytes) -> bool:
-    if b"\x00" in raw_bytes:
-        return False
-    try:
-        raw_bytes.decode("utf-8")
-    except UnicodeDecodeError:
-        return False
-    return True
-
-
 def _file_contains_token(file_path: Path, token: bytes) -> bool:
     overlap = b""
     with file_path.open("rb") as handle:
@@ -110,20 +102,25 @@ def _detect_text_or_html(
     raw_bytes: bytes,
     file_path: Path,
     declared_content_type: str | None,
+    language_hint: str | None = None,
 ) -> FormatProbe:
-    if not _is_strict_utf8_without_nul(raw_bytes):
+    ctype = _normalized_content_type(declared_content_type)
+    is_html = looks_like_html_bytes(raw_bytes) or ctype in HTML_CONTENT_TYPES
+    encoding = detect_text_encoding(
+        raw_bytes, declared_content_type, language_hint, is_html=is_html
+    )
+    if encoding is None:
         return FormatProbe(
             detected_format="unknown",
             rejection_code="REJECTED_CORRUPT_FILE",
-            detail="File is not a recognized binary format or valid UTF-8 text",
+            detail="File is not a recognized binary format or valid text encoding",
         )
-    ctype = _normalized_content_type(declared_content_type)
     suffix = file_path.suffix.lower()
-    if looks_like_html_bytes(raw_bytes) or ctype in HTML_CONTENT_TYPES or suffix in HTML_SUFFIXES:
-        return FormatProbe(detected_format="html")
+    if is_html or suffix in HTML_SUFFIXES:
+        return FormatProbe(detected_format="html", detected_encoding=encoding)
     if suffix in MARKDOWN_SUFFIXES or ctype == "text/markdown":
-        return FormatProbe(detected_format="markdown")
-    return FormatProbe(detected_format="text")
+        return FormatProbe(detected_format="markdown", detected_encoding=encoding)
+    return FormatProbe(detected_format="text", detected_encoding=encoding)
 
 
 def _detect_binary_or_text(
@@ -131,6 +128,7 @@ def _detect_binary_or_text(
     file_path: Path,
     declared_content_type: str | None,
     declared_bin: Literal["pdf", "epub"] | None,
+    language_hint: str | None = None,
 ) -> FormatProbe:
     if header.startswith(PDF_MAGIC):
         return _check_pdf_trailer_file(file_path)
@@ -142,13 +140,16 @@ def _detect_binary_or_text(
             rejection_code="REJECTED_CORRUPT_FILE",
             detail=f"File does not have valid {declared_bin.upper()} signature",
         )
-    return _detect_text_or_html(file_path.read_bytes(), file_path, declared_content_type)
+    return _detect_text_or_html(
+        file_path.read_bytes(), file_path, declared_content_type, language_hint
+    )
 
 
 def detect_format_and_precheck(
     file_path: Path,
     declared_content_type: str | None,
     requested_url: str | None = None,
+    language_hint: str | None = None,
 ) -> FormatProbe:
     with file_path.open("rb") as handle:
         header = handle.read(HEADER_READ_BYTES)
@@ -159,4 +160,6 @@ def detect_format_and_precheck(
             rejection_code="REJECTED_HTML_ERROR_PAGE",
             detail=f"HTML error page returned instead of {declared_bin.upper()}",
         )
-    return _detect_binary_or_text(header, file_path, declared_content_type, declared_bin)
+    return _detect_binary_or_text(
+        header, file_path, declared_content_type, declared_bin, language_hint
+    )

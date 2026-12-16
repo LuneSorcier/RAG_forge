@@ -1,5 +1,6 @@
 import ipaddress
 import socket
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from urllib.parse import SplitResult, urlsplit
@@ -14,6 +15,10 @@ DEFAULT_HTTP_PORT: int = 80
 DEFAULT_HTTPS_PORT: int = 443
 MIN_PORT: int = 1
 MAX_PORT: int = 65535
+ASCII_CONTROL_MIN: int = 32
+ASCII_DEL: int = 127
+DNS_CACHE_TTL_SECONDS: float = 30.0
+DNS_CACHE_MAX_ENTRIES: int = 512
 
 
 @dataclass(frozen=True)
@@ -33,6 +38,46 @@ def resolve_host_addresses(host: str, port: int) -> tuple[str, ...]:
     return tuple(addresses)
 
 
+class CachedAddressResolver:
+    def __init__(
+        self,
+        resolver: AddressResolver | None = None,
+        *,
+        ttl_seconds: float = DNS_CACHE_TTL_SECONDS,
+        max_entries: int = DNS_CACHE_MAX_ENTRIES,
+        clock: Callable[[], float] | None = None,
+    ) -> None:
+        self._resolver: AddressResolver = resolve_host_addresses if resolver is None else resolver
+        self._ttl_seconds = ttl_seconds
+        self._max_entries = max(1, max_entries)
+        self._clock: Callable[[], float] = time.monotonic if clock is None else clock
+        self._cache: dict[tuple[str, int], tuple[tuple[str, ...], float]] = {}
+
+    def _evict_if_full(self, now: float) -> None:
+        if len(self._cache) < self._max_entries:
+            return
+        expired = [key for key, (_, expiry) in self._cache.items() if expiry <= now]
+        for key in expired:
+            del self._cache[key]
+        if len(self._cache) >= self._max_entries:
+            oldest_key = next(iter(self._cache))
+            del self._cache[oldest_key]
+
+    def __call__(self, host: str, port: int) -> tuple[str, ...]:
+        now = self._clock()
+        key = (host.lower(), port)
+        entry = self._cache.get(key)
+        if entry is not None and entry[1] > now:
+            return entry[0]
+        if entry is not None:
+            del self._cache[key]
+        addresses = self._resolver(host, port)
+        if addresses and self._ttl_seconds > 0.0:
+            self._evict_if_full(now)
+            self._cache[key] = (addresses, now + self._ttl_seconds)
+        return addresses
+
+
 def _extract_port(parsed: SplitResult, scheme: str) -> int | DestinationCheck:
     try:
         explicit_port = parsed.port
@@ -45,11 +90,23 @@ def _extract_port(parsed: SplitResult, scheme: str) -> int | DestinationCheck:
     return effective_port
 
 
-def _extract_host_and_port(url: str) -> tuple[str, int] | DestinationCheck:
+def _has_control_chars(text: str) -> bool:
+    return any(ord(char) < ASCII_CONTROL_MIN or ord(char) == ASCII_DEL for char in text)
+
+
+def _parse_split_url(url: str) -> SplitResult | DestinationCheck:
+    if _has_control_chars(url):
+        return DestinationCheck(allowed=False, reason="Destination URL contains control characters")
     try:
-        parsed = urlsplit(url)
+        return urlsplit(url)
     except ValueError:
         return DestinationCheck(allowed=False, reason="Destination URL is malformed")
+
+
+def _extract_host_and_port(url: str) -> tuple[str, int] | DestinationCheck:
+    parsed = _parse_split_url(url)
+    if isinstance(parsed, DestinationCheck):
+        return parsed
     scheme = parsed.scheme.lower()
     if scheme not in ALLOWED_SCHEMES:
         return DestinationCheck(allowed=False, reason=f"Disallowed URL scheme: {scheme or 'empty'}")

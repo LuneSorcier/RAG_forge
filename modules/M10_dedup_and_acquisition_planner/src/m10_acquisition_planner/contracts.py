@@ -137,6 +137,10 @@ class AcquisitionPlan(BaseModel, frozen=True, extra="forbid"):
     deduplicated_removed_count: int = Field(ge=0, description="Candidates merged away")
     ranking_mode: RankingMode = Field(description="Whether the LLM took part in ranking")
     items: tuple[PlannedSourceItem, ...] = Field(description="Primary then reserve items")
+    localized_topic_queries: dict[LanguageCode, str] = Field(
+        default_factory=dict,
+        description="Per-language topic queries preserved for post-extraction relevance checks",
+    )
 
     @field_validator(
         "plan_version",

@@ -1,5 +1,5 @@
 from m02_runtime.api import RuntimeContext
-from m10_acquisition_planner.identifiers import is_pdf_link
+from m10_acquisition_planner.identifiers import is_pdf_link, is_redirector_link
 from m10_acquisition_planner.planner import (
     apply_operator_selection,
     plan_from_json,
@@ -37,7 +37,8 @@ def check_merged_links(context: RuntimeContext) -> SelfTestCheck:
     plan = run_main_plan(context).plan
     merged = next(item for item in plan.items if item.doi == MERGED_DOI)
     urls = tuple(link.url for link in merged.download_links)
-    passed = len(urls) == 3 and is_pdf_link(urls[0])
+    open_urls = tuple(link.url for link in merged.download_links if link.channel == "open_link")
+    passed = len(open_urls) == 3 and is_pdf_link(urls[0])
     return outcome(
         MERGED_LINKS_SENTENCE,
         passed=passed,
@@ -79,9 +80,17 @@ def check_open_access_lookup(context: RuntimeContext) -> SelfTestCheck:
     located = [
         item
         for item in run.plan.items
-        if any(link.channel == "open_access_locator" for link in item.download_links)
+        if any(
+            link.channel == "open_access_locator" and not is_redirector_link(link.url)
+            for link in item.download_links
+        )
     ]
-    urls = tuple(link.url for item in located for link in item.download_links)
+    urls = tuple(
+        link.url
+        for item in located
+        for link in item.download_links
+        if not is_redirector_link(link.url)
+    )
     passed = (
         len(located) == 1
         and located[0].doi == DOI_ONLY_DOI

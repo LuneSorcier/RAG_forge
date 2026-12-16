@@ -11,6 +11,7 @@ from m09_community_web.contracts import BackendQuotaExhausted, WebResult, WebSea
 from m09_community_web.parsing import (
     clean_plain_text,
     http_url_value,
+    is_blocked_non_document_host,
     list_value,
     mapping_value,
     require_json_list,
@@ -37,7 +38,7 @@ def _parse_web_entry(
     if entry is None:
         return None
     url = http_url_value(entry.get("url"))
-    if url is None:
+    if url is None or is_blocked_non_document_host(url):
         return None
     title = clean_plain_text(string_value(entry.get("title"))) or url
     snippet = _extract_snippet(entry, snippet_keys)

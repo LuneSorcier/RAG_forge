@@ -1,5 +1,5 @@
 from m02_runtime.api import RuntimeContext
-from m02_runtime.contracts import CanonicalSourceId
+from m02_runtime.contracts import CanonicalSourceId, LanguageCode
 from m05_query_planner.contracts import SemanticResearchBrief
 from m10_acquisition_planner.contracts import (
     MODULE_ID,
@@ -13,7 +13,7 @@ from m10_acquisition_planner.contracts import (
 )
 from m10_acquisition_planner.enrichment import enrich_open_links
 from m10_acquisition_planner.merging import MergedSource, deduplicate
-from m10_acquisition_planner.scoring import score_with_llm, shortlist_by_cosine
+from m10_acquisition_planner.scoring import CosineScored, score_with_llm, shortlist_by_cosine
 from m10_acquisition_planner.selection import (
     choose_slots,
     combine_scores,
@@ -45,6 +45,45 @@ def _query_and_anchors(brief: SemanticResearchBrief) -> tuple[str, tuple[str, ..
     return "\n".join(parts), parts
 
 
+def _localized_query_map(
+    brief: SemanticResearchBrief, *, include_prompt_language: bool = False
+) -> dict[LanguageCode, str]:
+    if brief.planning_mode == "deterministic_fallback":
+        return {}
+    localized: dict[LanguageCode, str] = {}
+    for query_set in brief.query_sets:
+        if not include_prompt_language and query_set.language == brief.prompt_language:
+            continue
+        queries = (
+            *query_set.academic_queries,
+            *query_set.book_queries,
+            *query_set.web_queries,
+        )
+        joined = "\n".join(
+            dict.fromkeys(cleaned for query in queries if (cleaned := query.strip()))
+        )
+        if joined:
+            localized[query_set.language] = joined
+    return localized
+
+
+def _enrich_shortlist(
+    context: RuntimeContext,
+    shortlist: tuple[CosineScored, ...],
+    adapters: PlannerAdapters,
+) -> tuple[CosineScored, ...]:
+    enriched = enrich_open_links(
+        context,
+        tuple(item.source for item in shortlist),
+        adapters.locator,
+        adapters.http,
+    )
+    return tuple(
+        item.model_copy(update={"source": source})
+        for item, source in zip(shortlist, enriched, strict=True)
+    )
+
+
 def _rank_items(
     context: RuntimeContext,
     brief: SemanticResearchBrief,
@@ -54,8 +93,14 @@ def _rank_items(
     settings = context.section("ranking", RankingSettings)
     query_text, anchor_texts = _query_and_anchors(brief)
     shortlist = shortlist_by_cosine(
-        adapters.engine, query_text, sources, brief.source_budget * settings.shortlist_factor
+        adapters.engine,
+        query_text,
+        sources,
+        brief.source_budget * settings.shortlist_factor,
+        localized_queries=_localized_query_map(brief),
     )
+    context.cancel.raise_if_cancelled()
+    shortlist = _enrich_shortlist(context, shortlist, adapters)
     context.cancel.raise_if_cancelled()
     topic = (brief.canonical_title, brief.core_themes)
     verdicts = score_with_llm(context, adapters.llm, topic, shortlist, settings.llm_batch_size)
@@ -65,7 +110,10 @@ def _rank_items(
         if ranking_mode == "embedding_only"
         else settings.min_semantic_score
     )
-    ranked = rank_sources(combine_scores(shortlist, verdicts, anchor_texts=anchor_texts), min_score)
+    ranked = rank_sources(
+        combine_scores(shortlist, verdicts, anchor_texts=anchor_texts),
+        min_score,
+    )
     slots = choose_slots(
         ranked, brief.source_budget, brief.reserve_budget, settings.max_language_share
     )
@@ -86,8 +134,7 @@ def build_plan(
     excluded = frozenset(request.excluded_canonical_ids)
     kept = tuple(item for item in unique if item.canonical_id not in excluded)
     context.cancel.raise_if_cancelled()
-    enriched = enrich_open_links(context, kept, adapters.locator, adapters.http)
-    ranking_mode, items = _rank_items(context, brief, enriched, adapters)
+    ranking_mode, items = _rank_items(context, brief, kept, adapters)
     plan = AcquisitionPlan(
         plan_version=PLAN_VERSION,
         topic_slug=brief.topic_slug,
@@ -98,6 +145,7 @@ def build_plan(
         deduplicated_removed_count=len(candidates) - len(unique),
         ranking_mode=ranking_mode,
         items=items,
+        localized_topic_queries=_localized_query_map(brief, include_prompt_language=True),
     )
     _log_plan(context, plan, len(candidates))
     return plan

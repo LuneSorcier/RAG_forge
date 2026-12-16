@@ -1,4 +1,5 @@
 from typing import override
+from urllib.parse import urlsplit
 
 from m02_runtime.api import RunLogger
 from m02_runtime.contracts import JsonValue, LanguageCode, SourceKind
@@ -19,6 +20,7 @@ from m07_scholarly.parsing import (
     normalize_doi,
     require_json_list,
     require_json_object,
+    search_log_payload,
     string_value,
 )
 
@@ -26,6 +28,7 @@ MODULE_ID: str = "M07"
 OPENALEX_WORKS_URL: str = "https://api.openalex.org/works"
 OPENALEX_PROVIDER_NAME: str = "openalex"
 OPENALEX_PRIORITY_RANK: int = 1
+DOI_REDIRECTOR_HOSTS: frozenset[str] = frozenset({"doi.org", "dx.doi.org"})
 
 
 def _reconstruct_abstract(inverted_index: JsonValue) -> str:
@@ -56,21 +59,48 @@ def _extract_authors(work: dict[str, JsonValue]) -> tuple[str, ...]:
     return tuple(names)
 
 
+def _is_doi_redirector(url: str) -> bool:
+    try:
+        host = (urlsplit(url).hostname or "").lower().rstrip(".")
+    except ValueError:
+        return False
+    return host in DOI_REDIRECTOR_HOSTS
+
+
+def _oa_landing_urls(
+    work: dict[str, JsonValue],
+    best: dict[str, JsonValue] | None,
+) -> list[str | None]:
+    landings: list[str | None] = [
+        string_value(best.get("landing_page_url")) if best is not None else None,
+    ]
+    for location_raw in list_value(work.get("locations")):
+        location = mapping_value(location_raw)
+        if location is not None and location.get("is_oa") is True:
+            landings.append(string_value(location.get("landing_page_url")))
+    return landings
+
+
 def _extract_pdf_urls(work: dict[str, JsonValue]) -> tuple[str, ...]:
     best = mapping_value(work.get("best_oa_location"))
     primary = mapping_value(work.get("primary_location"))
     open_access = mapping_value(work.get("open_access"))
-    urls: list[str | None] = [
+    pdf_urls: list[str | None] = [
         string_value(best.get("pdf_url")) if best is not None else None,
         string_value(primary.get("pdf_url")) if primary is not None else None,
     ]
-    if open_access is not None and open_access.get("is_oa") is True:
-        urls.append(string_value(open_access.get("oa_url")))
     for location_raw in list_value(work.get("locations")):
         location = mapping_value(location_raw)
         if location is not None:
-            urls.append(string_value(location.get("pdf_url")))
-    return dedupe_http_urls(urls)
+            pdf_urls.append(string_value(location.get("pdf_url")))
+    oa_url = (
+        string_value(open_access.get("oa_url"))
+        if open_access is not None and open_access.get("is_oa") is True
+        else None
+    )
+    deduped = dedupe_http_urls([*pdf_urls, oa_url, *_oa_landing_urls(work, best)])
+    direct = tuple(url for url in deduped if not _is_doi_redirector(url))
+    return direct if direct else deduped
 
 
 def _extract_landing_url(work: dict[str, JsonValue], doi: str | None) -> str | None:
@@ -178,7 +208,7 @@ class OpenAlexProvider(HarvestProvider):
             MODULE_ID,
             "INFO",
             "provider_search_completed",
-            {"provider": OPENALEX_PROVIDER_NAME, "candidate_count": len(results)},
+            search_log_payload(OPENALEX_PROVIDER_NAME, results),
         )
         return tuple(results)
 

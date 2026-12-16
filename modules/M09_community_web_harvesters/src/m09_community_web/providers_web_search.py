@@ -24,7 +24,15 @@ from m09_community_web.contracts import (
     WebResult,
     WebSearchBackend,
 )
-from m09_community_web.parsing import MODULE_ID, clean_plain_text, collect_round_robin
+from m09_community_web.parsing import (
+    MODULE_ID,
+    build_web_download_urls,
+    clean_plain_text,
+    collect_round_robin,
+    extract_arxiv_from_url,
+    extract_doi_from_url,
+    is_blocked_non_document_host,
+)
 
 WEB_SEARCH_PROVIDER_NAME: str = "web_search"
 WEB_SEARCH_PRIORITY_RANK: int = 13
@@ -93,6 +101,7 @@ def _plan_language_queries(
 
 def _result_to_candidate(result: WebResult, language: LanguageCode) -> DiscoveredCandidate:
     title = clean_plain_text(result.title) or result.url
+    arxiv_id = extract_arxiv_from_url(result.url)
     return DiscoveredCandidate(
         provider_name=WEB_SEARCH_PROVIDER_NAME,
         provider_priority_rank=WEB_SEARCH_PRIORITY_RANK,
@@ -100,11 +109,11 @@ def _result_to_candidate(result: WebResult, language: LanguageCode) -> Discovere
         title=title,
         authors=(),
         publication_year=None,
-        doi=None,
+        doi=extract_doi_from_url(result.url),
         isbn=None,
-        arxiv_id=None,
+        arxiv_id=arxiv_id,
         landing_url=result.url,
-        open_download_urls=(result.url,),
+        open_download_urls=build_web_download_urls(result.url, arxiv_id),
         abstract_or_snippet=clean_plain_text(result.snippet),
         license_label=None,
         language=language,
@@ -230,7 +239,11 @@ class WebSearchProvider(HarvestProvider):
             self._cancel.raise_if_cancelled()
             outcome = self._try_backend(backend, planned.text, language, http)
             if outcome is not None:
-                return tuple(_result_to_candidate(entry, language) for entry in outcome)
+                return tuple(
+                    _result_to_candidate(entry, language)
+                    for entry in outcome
+                    if not is_blocked_non_document_host(entry.url)
+                )
         return ()
 
     def _try_backend(

@@ -99,7 +99,10 @@ def test_openalex_english_and_polite_pool(tmp_path: Path) -> None:
     assert candidate.publication_year == 2023
     assert candidate.doi == "10.18653/v1/2023.emnlp-main.495"
     assert candidate.landing_url == "https://aclanthology.org/2023.emnlp-main.495"
-    assert candidate.open_download_urls == ("https://aclanthology.org/2023.emnlp-main.495.pdf",)
+    assert candidate.open_download_urls == (
+        "https://aclanthology.org/2023.emnlp-main.495.pdf",
+        "https://aclanthology.org/2023.emnlp-main.495",
+    )
     assert candidate.abstract_or_snippet == "Retrieval improves generation accuracy."
     assert candidate.license_label == "cc-by"
     assert candidate.language == "en"

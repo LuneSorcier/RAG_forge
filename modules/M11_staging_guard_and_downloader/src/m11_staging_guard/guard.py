@@ -18,9 +18,12 @@ from m11_staging_guard.contracts import (
     StagingGuard,
     StagingOutcome,
     StagingSettings,
+    TargetLink,
 )
+from m11_staging_guard.destination import CachedAddressResolver
 from m11_staging_guard.downloader import download_with_retries
 from m11_staging_guard.stream import DownloadAttemptResult, DownloadContext, DownloadRequest
+from m11_staging_guard.wayback import try_wayback_rescue
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -106,36 +109,50 @@ class ManagedStagingGuard(StagingGuard):
                     {"canonical_id": str(target.canonical_id)},
                 )
 
+    def _stage_artifact(
+        self,
+        target: AcquisitionTarget,
+        request: DownloadRequest,
+        attempt: DownloadAttemptResult,
+        total_attempts: int,
+    ) -> StagingOutcome:
+        self._staged_path = attempt.path
+        artifact = _artifact_from_attempt(target, request, attempt, total_attempts)
+        self._download_ctx.runtime.logger.event(
+            MODULE_ID,
+            "INFO",
+            "artifact_staged",
+            {
+                "canonical_id": str(target.canonical_id),
+                "channel": request.channel,
+                "byte_size": artifact.byte_size,
+                "attempts_used": artifact.attempts_used,
+            },
+        )
+        return StagingOutcome(status="staged", artifact=artifact)
+
     def _stage_target(self, target: AcquisitionTarget) -> StagingOutcome:
-        runtime = self._download_ctx.runtime
-        runtime.cancel.raise_if_cancelled()
+        self._download_ctx.runtime.cancel.raise_if_cancelled()
         total_attempts = 0
-        open_failures: list[DownloadAttemptResult] = []
+        failed_pairs: list[tuple[TargetLink, DownloadAttemptResult]] = []
         for link in target.links:
             request = DownloadRequest(url=link.url, channel=link.channel)
             attempt = download_with_retries(request, self._download_ctx)
             total_attempts += attempt.attempts_used
             if attempt.status == "staged":
-                self._staged_path = attempt.path
-                artifact = _artifact_from_attempt(target, request, attempt, total_attempts)
-                runtime.logger.event(
-                    MODULE_ID,
-                    "INFO",
-                    "artifact_staged",
-                    {
-                        "canonical_id": str(target.canonical_id),
-                        "channel": link.channel,
-                        "byte_size": artifact.byte_size,
-                        "attempts_used": artifact.attempts_used,
-                    },
-                )
-                return StagingOutcome(status="staged", artifact=artifact)
-            open_failures.append(attempt)
+                return self._stage_artifact(target, request, attempt, total_attempts)
+            failed_pairs.append((link, attempt))
+        if self._download_ctx.wayback_rescue_enabled:
+            rescued = try_wayback_rescue(tuple(failed_pairs), self._download_ctx)
+            if rescued is not None:
+                req, att, extra = rescued
+                return self._stage_artifact(target, req, att, total_attempts + extra)
+        open_failures = tuple(item[1] for item in failed_pairs)
         if not target.allow_extended:
             return self._open_failure_outcome(
-                target, tuple(open_failures), "No open download link succeeded"
+                target, open_failures, "No open download link succeeded"
             )
-        return self._try_extended(target, total_attempts, tuple(open_failures))
+        return self._try_extended(target, total_attempts, open_failures)
 
     def _open_failure_outcome(
         self,
@@ -196,20 +213,7 @@ class ManagedStagingGuard(StagingGuard):
         attempt = download_with_retries(request, self._download_ctx)
         total_attempts = prior_attempts + attempt.attempts_used
         if attempt.status == "staged":
-            self._staged_path = attempt.path
-            artifact = _artifact_from_attempt(target, request, attempt, total_attempts)
-            runtime.logger.event(
-                MODULE_ID,
-                "INFO",
-                "artifact_staged",
-                {
-                    "canonical_id": str(target.canonical_id),
-                    "channel": "extended_access",
-                    "byte_size": artifact.byte_size,
-                    "attempts_used": artifact.attempts_used,
-                },
-            )
-            return StagingOutcome(status="staged", artifact=artifact)
+            return self._stage_artifact(target, request, attempt, total_attempts)
         payload = {
             "canonical_id": str(target.canonical_id),
             "status": attempt.status,
@@ -257,6 +261,8 @@ def open_staging_guard(
             limits=limits,
             policy=policy,
             delete_retry_seconds=settings.delete_retry_seconds,
+            resolver=CachedAddressResolver(),
+            wayback_rescue_enabled=settings.wayback_rescue_enabled,
         )
         yield ManagedStagingGuard(download_ctx=download_ctx, extended=extended)
     finally:

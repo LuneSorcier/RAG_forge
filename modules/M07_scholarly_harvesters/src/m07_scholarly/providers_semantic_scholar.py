@@ -17,8 +17,10 @@ from m07_scholarly.parsing import (
     mapping_value,
     normalize_arxiv_id,
     normalize_doi,
+    normalize_pmc_id,
     require_json_list,
     require_json_object,
+    search_log_payload,
     string_value,
 )
 from m07_scholarly.providers_openalex import MODULE_ID
@@ -53,6 +55,37 @@ def _s2_landing_url(
     return urls[0] if urls else None
 
 
+def _s2_pmc_id(ext_ids: dict[str, JsonValue] | None) -> str | None:
+    if ext_ids is None:
+        return None
+    raw = ext_ids.get("PubMedCentral")
+    if isinstance(raw, int) and not isinstance(raw, bool):
+        return normalize_pmc_id(str(raw))
+    return normalize_pmc_id(string_value(raw))
+
+
+def _s2_open_download_urls(
+    oa_pdf: dict[str, JsonValue] | None,
+    ext_ids: dict[str, JsonValue] | None,
+    arxiv_id: str | None,
+) -> tuple[str, ...]:
+    oa_url = string_value(oa_pdf.get("url")) if oa_pdf is not None else None
+    urls: list[str | None] = [oa_url]
+    if arxiv_id is not None and not any(ch.isspace() for ch in arxiv_id):
+        lowered = oa_url.strip().lower() if oa_url is not None else ""
+        arxiv_lower = arxiv_id.lower()
+        existing_arxiv = {
+            f"https://arxiv.org/pdf/{arxiv_lower}",
+            f"https://arxiv.org/pdf/{arxiv_lower}.pdf",
+        }
+        if lowered not in existing_arxiv:
+            urls.append(f"https://arxiv.org/pdf/{arxiv_id}")
+    pmc_id = _s2_pmc_id(ext_ids)
+    if pmc_id is not None:
+        urls.append(f"https://pmc.ncbi.nlm.nih.gov/articles/{pmc_id}/pdf/")
+    return dedupe_http_urls(urls)
+
+
 def _parse_s2_paper(
     raw_paper: JsonValue, query_language: LanguageCode
 ) -> DiscoveredCandidate | None:
@@ -69,7 +102,7 @@ def _parse_s2_paper(
     if not title or landing_url is None:
         return None
     oa_pdf = mapping_value(paper.get("openAccessPdf"))
-    open_urls = dedupe_http_urls((string_value(oa_pdf.get("url")) if oa_pdf is not None else None,))
+    open_urls = _s2_open_download_urls(oa_pdf, ext_ids, arxiv_id)
     license_label = string_value(oa_pdf.get("license")) if oa_pdf is not None else None
     return DiscoveredCandidate(
         provider_name=S2_PROVIDER_NAME,
@@ -133,7 +166,7 @@ class SemanticScholarProvider(HarvestProvider):
             MODULE_ID,
             "INFO",
             "provider_search_completed",
-            {"provider": S2_PROVIDER_NAME, "candidate_count": len(results)},
+            search_log_payload(S2_PROVIDER_NAME, results),
         )
         return tuple(results)
 

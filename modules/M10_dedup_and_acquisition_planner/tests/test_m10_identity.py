@@ -1,4 +1,6 @@
 from m10_acquisition_planner.identifiers import (
+    extract_arxiv_from_url,
+    extract_doi_from_url,
     is_pdf_link,
     normalize_arxiv,
     normalize_doi,
@@ -6,7 +8,7 @@ from m10_acquisition_planner.identifiers import (
     ordered_links,
     url_fingerprint,
 )
-from m10_acquisition_planner.merging import deduplicate
+from m10_acquisition_planner.merging import deduplicate, merge_group
 from m10_acquisition_planner.selftest.dataset import recorded
 
 OPENALEX = ("openalex", 1)
@@ -135,3 +137,103 @@ def test_url_only_identity_and_language_preference() -> None:
 def test_isbn_identity_when_no_doi() -> None:
     book = recorded(OPENALEX, "Book", "https://b.org/x").model_copy(update={"isbn": "0306406152"})
     assert deduplicate((book,))[0].canonical_id == "isbn:9780306406157"
+
+
+def test_extract_doi_from_url_handles_resolvers_and_doi_paths() -> None:
+    assert extract_doi_from_url("https://doi.org/10.1000/ABC") == "10.1000/abc"
+    assert extract_doi_from_url("http://dx.doi.org/10.1000/ABC?utm_source=x#top") == "10.1000/abc"
+    assert extract_doi_from_url("https://www.doi.org/10.1000%2FABC/") == "10.1000/abc"
+    assert extract_doi_from_url("https://onlinelibrary.wiley.com/doi/10.1111/W1") == "10.1111/w1"
+    assert (
+        extract_doi_from_url("https://dl.acm.org/doi/pdf/10.1145/3580305.3599888?download=1")
+        == "10.1145/3580305.3599888"
+    )
+    assert (
+        extract_doi_from_url("https://onlinelibrary.wiley.com/doi/full/10.1111/w2/") == "10.1111/w2"
+    )
+    assert extract_doi_from_url("https://doi.org/about") is None
+    assert extract_doi_from_url("http://[bad/url") is None
+    assert extract_doi_from_url("") is None
+
+
+def test_extract_arxiv_from_url_handles_abs_pdf_versions_and_legacy() -> None:
+    assert extract_arxiv_from_url("https://arxiv.org/abs/2510.21831") == "2510.21831"
+    assert extract_arxiv_from_url("https://arxiv.org/abs/2510.21831v2") == "2510.21831"
+    assert (
+        extract_arxiv_from_url("https://arxiv.org/pdf/2510.21831v3.pdf?download=1#page=1")
+        == "2510.21831"
+    )
+    assert extract_arxiv_from_url("https://www.arxiv.org/pdf/2510.21831") == "2510.21831"
+    assert (
+        extract_arxiv_from_url("http://export.arxiv.org/abs/hep-th/9901001v2") == "hep-th/9901001"
+    )
+    assert extract_arxiv_from_url("https://notarxiv.org/abs/2510.21831") is None
+    assert extract_arxiv_from_url("https://arxiv.org/list/cs.AI/recent") is None
+    assert extract_arxiv_from_url("http://[bad/url") is None
+
+
+def test_web_arxiv_url_merges_with_arxiv_candidate() -> None:
+    web = recorded(WEB, "Web arXiv mirror", "https://arxiv.org/abs/2510.21831").model_copy(
+        update={"arxiv_id": None, "doi": None}
+    )
+    arxiv = recorded(("arxiv", 3), "arXiv paper", "https://arxiv.org/abs/2510.21831v2").model_copy(
+        update={
+            "arxiv_id": "2510.21831",
+            "open_download_urls": ("https://arxiv.org/pdf/2510.21831.pdf",),
+        }
+    )
+    merged = deduplicate((web, arxiv))
+    assert len(merged) == 1
+    assert merged[0].canonical_id == "arxiv:2510.21831"
+    assert merged[0].arxiv_id == "2510.21831"
+    assert merged[0].providers == ("web_search", "arxiv")
+
+
+def test_web_doi_url_merges_with_scholarly_doi_candidate() -> None:
+    web = recorded(
+        WEB, "Web Wiley mirror", "https://onlinelibrary.wiley.com/doi/10.1111/abc.1"
+    ).model_copy(update={"doi": None})
+    scholarly = recorded(OPENALEX, "Wiley paper", "https://openalex.org/W9").model_copy(
+        update={"doi": "10.1111/ABC.1"}
+    )
+    merged = deduplicate((web, scholarly))
+    assert len(merged) == 1
+    assert merged[0].canonical_id == "doi:10.1111/abc.1"
+    assert merged[0].doi == "10.1111/abc.1"
+
+
+def test_merge_group_retains_richer_secondary_metadata_when_lead_is_empty() -> None:
+    lead = recorded(OPENALEX, "Lead title", "https://openalex.org/W1").model_copy(
+        update={
+            "doi": "10.1000/meta",
+            "abstract_or_snippet": "",
+            "authors": (),
+            "publication_year": None,
+            "license_label": None,
+        }
+    )
+    secondary = recorded(("crossref", 2), "Crossref title", "https://crossref.org/1").model_copy(
+        update={
+            "doi": "10.1000/meta",
+            "abstract_or_snippet": "Short summary.",
+            "authors": ("J. Doe", "A. Smith"),
+            "publication_year": 2024,
+            "license_label": "CC-BY-4.0",
+        }
+    )
+    tertiary = recorded(WEB, "Web title", "https://web.example.org/1").model_copy(
+        update={
+            "doi": "10.1000/meta",
+            "abstract_or_snippet": (
+                "Full detailed abstract covering marine ascidian aquaculture methods."
+            ),
+            "authors": ("Other Author",),
+            "publication_year": 2020,
+            "license_label": "MIT",
+        }
+    )
+    merged = merge_group((tertiary, lead, secondary))
+    assert merged.snippet == "Full detailed abstract covering marine ascidian aquaculture methods."
+    assert merged.authors == ("J. Doe", "A. Smith")
+    assert merged.publication_year == 2024
+    assert merged.license_label == "CC-BY-4.0"

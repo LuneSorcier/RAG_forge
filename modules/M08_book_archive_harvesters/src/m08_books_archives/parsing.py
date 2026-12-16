@@ -2,7 +2,7 @@ import html
 import re
 from collections.abc import Sequence
 
-from m02_runtime.contracts import JsonValue
+from m02_runtime.contracts import JsonValue, LogValue
 from m06_harvest_core.contracts import DiscoveredCandidate, ProviderResponseInvalid
 
 TAG_PATTERN: re.Pattern[str] = re.compile(r"<[^>]+>")
@@ -97,6 +97,18 @@ def string_list(value: JsonValue) -> tuple[str, ...]:
     if not isinstance(value, list):
         return ()
     return tuple(item for item in (string_value(entry) for entry in value) if item is not None)
+
+
+def search_log_payload(
+    provider_name: str, results: Sequence[DiscoveredCandidate]
+) -> dict[str, LogValue]:
+    return {
+        "provider": provider_name,
+        "candidate_count": len(results),
+        "with_doi_count": sum(1 for item in results if item.doi is not None),
+        "with_isbn_count": sum(1 for item in results if item.isbn is not None),
+        "with_open_url_count": sum(1 for item in results if item.open_download_urls),
+    }
 
 
 def collect_round_robin(

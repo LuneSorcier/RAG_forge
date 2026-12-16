@@ -7,6 +7,7 @@ from m04_embeddings.contracts import EmbeddingEngine, EmbeddingModelUnavailable
 from m06_harvest_core.api import user_agent
 from m10_acquisition_planner.api import apply_operator_selection, plan_from_json, plan_to_json
 from m10_acquisition_planner.contracts import AcquisitionPlan
+from m11_staging_guard.api import NoExtendedAccess
 from m14_knowledge_store.api import open_pack_reader, open_pack_writer, pack_exists
 from m14_knowledge_store.contracts import PackOpenRequest, PackStoreUnavailable
 from m15_pipeline.acquisition import AcquisitionJob, run_acquisition
@@ -110,9 +111,17 @@ def _run_pack(context: RuntimeContext, run: PackRun, emitter: EventEmitter) -> B
                 plan = _selected(plan, request.excluded_numbers)
                 writer.save_plan_text(plan_to_json(plan))
             settings = context.section("build", BuildSettings)
-            retry = run.mode == "review_plan"
+            retry_deferred = run.mode == "review_plan"
+            retry_unavailable = not isinstance(run.services.extended, NoExtendedAccess)
             job = AcquisitionJob(
-                plan, writer, run.services, emitter, settings, retry_deferred=retry
+                plan,
+                writer,
+                run.services,
+                emitter,
+                settings,
+                retry_deferred=retry_deferred,
+                retry_unavailable=retry_unavailable,
+                localized_topic_queries=plan.localized_topic_queries,
             )
             return run_acquisition(context, job)
     except PackStoreUnavailable as error:

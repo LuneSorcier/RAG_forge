@@ -8,6 +8,7 @@ from m06_harvest_core.contracts import (
     DiscoveredCandidate,
     HarvestProvider,
     HarvestQuery,
+    LanguageQueries,
     PoliteHttpClient,
     ProviderHttpError,
     ProviderNotConfigured,
@@ -39,6 +40,13 @@ def wikipedia_search_url(language: LanguageCode) -> str:
 
 def encode_wikipedia_title(title: str) -> str:
     return quote(title.replace(" ", "_"), safe="")
+
+
+def _wikipedia_terms(group: LanguageQueries) -> tuple[str, ...]:
+    academic = tuple(cleaned for term in group.academic_queries if (cleaned := term.strip()))
+    if academic:
+        return academic
+    return tuple(cleaned for term in group.web_queries if (cleaned := term.strip()))
 
 
 def parse_wikipedia_hit(raw_hit: JsonValue, language: LanguageCode) -> DiscoveredCandidate | None:
@@ -117,9 +125,8 @@ class WikipediaProvider(HarvestProvider):
         results: list[DiscoveredCandidate] = []
         for lang_group in query.language_queries:
             buckets = [
-                self._search_term(term.strip(), lang_group.language, limit, http)
-                for term in lang_group.academic_queries
-                if term.strip()
+                self._search_term(term, lang_group.language, limit, http)
+                for term in _wikipedia_terms(lang_group)
             ]
             results.extend(collect_round_robin(buckets, limit))
         self._logger.event(

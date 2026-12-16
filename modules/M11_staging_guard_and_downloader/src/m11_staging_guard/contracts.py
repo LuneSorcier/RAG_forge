@@ -88,27 +88,16 @@ def _reject_bool_numeric(value: object) -> object:
 
 
 class StagingSettings(BaseModel, frozen=True, extra="forbid"):
-    max_bytes: int = Field(
-        default=1073741824,
-        ge=1,
-        description="Maximum raw download size in bytes before stopping the transfer",
-    )
+    max_bytes: int = Field(default=1073741824, ge=1, description="Max raw download bytes")
     timeout_seconds: float = Field(
-        default=1800.0,
-        gt=0.0,
-        allow_inf_nan=False,
-        description="Maximum seconds allowed for downloading a single candidate link",
+        default=1800.0, gt=0.0, allow_inf_nan=False, description="Max seconds per download link"
     )
-    max_attempts: int = Field(
-        default=3,
-        ge=1,
-        description="Maximum attempts for each download link including the first try",
-    )
+    max_attempts: int = Field(default=3, ge=1, description="Max download attempts per link")
     delete_retry_seconds: float = Field(
-        default=2.0,
-        ge=0.0,
-        allow_inf_nan=False,
-        description="Seconds to retry deleting a staged file before halting the build",
+        default=2.0, ge=0.0, allow_inf_nan=False, description="Seconds to retry file deletion"
+    )
+    wayback_rescue_enabled: bool = Field(
+        default=False, description="Try Wayback snapshots on 404/410 or DNS failure"
     )
 
     @field_validator(

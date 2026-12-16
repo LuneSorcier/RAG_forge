@@ -5,7 +5,6 @@ from collections import Counter
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Literal, Protocol, override
-from urllib.parse import urlsplit
 
 from ddgs import DDGS
 from ddgs.exceptions import DDGSException, RatelimitException, TimeoutException
@@ -18,22 +17,14 @@ from m06_harvest_core.contracts import (
     ProviderTimeout,
 )
 from m09_community_web.contracts import BackendQuotaExhausted, WebResult, WebSearchBackend
-from m09_community_web.parsing import ALLOWED_HTTP_PREFIXES, clean_plain_text
+from m09_community_web.parsing import (
+    ALLOWED_HTTP_PREFIXES,
+    clean_plain_text,
+    is_blocked_non_document_host,
+)
 from m09_community_web.regions import ddgs_region_for
 
 DEFAULT_DDGS_TIMEOUT_SECONDS: int = 10
-BLOCKED_NON_DOCUMENT_HOSTS: frozenset[str] = frozenset(
-    {
-        "youtube.com",
-        "youtu.be",
-        "vimeo.com",
-        "tiktok.com",
-        "instagram.com",
-        "facebook.com",
-        "x.com",
-        "twitter.com",
-    }
-)
 MAX_TITLE_ELLIPSIS_COUNT: int = 2
 MAX_SERP_TITLE_LENGTH: int = 220
 MIN_GLUED_SEGMENT_DELIMITERS: int = 2
@@ -135,16 +126,6 @@ class FixtureDdgsClient(DdgsClient):
         return tuple(row for row in rows if row is not None)
 
 
-def _is_blocked_host(url: str) -> bool:
-    hostname = (urlsplit(url).hostname or "").lower().rstrip(".")
-    if not hostname:
-        return True
-    return any(
-        hostname == blocked or hostname.endswith(f".{blocked}")
-        for blocked in BLOCKED_NON_DOCUMENT_HOSTS
-    )
-
-
 def _has_glued_serp_markers(normalized: str) -> bool:
     if GLUED_SITE_MARKER_PATTERN.search(normalized) is not None:
         return True
@@ -171,7 +152,7 @@ def _is_malformed_serp_title(title: str) -> bool:
 
 def _row_to_web_result(row: Mapping[str, str]) -> WebResult | None:
     url = row.get("href", "").strip()
-    if not url or not url.startswith(ALLOWED_HTTP_PREFIXES) or _is_blocked_host(url):
+    if not url or not url.startswith(ALLOWED_HTTP_PREFIXES) or is_blocked_non_document_host(url):
         return None
     raw_title = clean_plain_text(row.get("title"))
     if _is_malformed_serp_title(raw_title):

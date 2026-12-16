@@ -2,7 +2,7 @@ import html
 import re
 from collections.abc import Sequence
 
-from m02_runtime.contracts import JsonValue
+from m02_runtime.contracts import JsonValue, LogValue
 from m06_harvest_core.contracts import DiscoveredCandidate, ProviderResponseInvalid
 
 TAG_PATTERN: re.Pattern[str] = re.compile(r"<[^>]+>")
@@ -16,6 +16,10 @@ ARXIV_PREFIX_PATTERN: re.Pattern[str] = re.compile(
 )
 MIN_VALID_YEAR: int = 1500
 MAX_VALID_YEAR: int = 2100
+ISBN_STRIP_PATTERN: re.Pattern[str] = re.compile(r"[\s-]")
+ISBN13_PATTERN: re.Pattern[str] = re.compile(r"^97[89]\d{10}$")
+ISBN10_PATTERN: re.Pattern[str] = re.compile(r"^\d{9}[\dX]$")
+ISBN13_LENGTH: int = 13
 
 
 def clean_plain_text(raw_text: str | None) -> str:
@@ -40,6 +44,42 @@ def normalize_arxiv_id(raw_arxiv: str | None) -> str | None:
     if cleaned.lower().endswith(".pdf"):
         cleaned = cleaned[:-4]
     return cleaned if cleaned else None
+
+
+def normalize_isbn(raw_isbn: str | None) -> str | None:
+    if not raw_isbn:
+        return None
+    cleaned = ISBN_STRIP_PATTERN.sub("", raw_isbn).upper()
+    if ISBN13_PATTERN.match(cleaned) or ISBN10_PATTERN.match(cleaned):
+        return cleaned
+    return None
+
+
+def preferred_isbn(raw_values: Sequence[str | None]) -> str | None:
+    valid = [item for raw in raw_values if (item := normalize_isbn(raw)) is not None]
+    thirteen = [item for item in valid if len(item) == ISBN13_LENGTH]
+    if thirteen:
+        return thirteen[0]
+    return valid[0] if valid else None
+
+
+def normalize_pmc_id(raw_pmc: str | None) -> str | None:
+    if not raw_pmc:
+        return None
+    digits = raw_pmc.strip().upper().removeprefix("PMC").strip()
+    return f"PMC{digits}" if digits and digits.isdigit() else None
+
+
+def search_log_payload(
+    provider_name: str, results: Sequence[DiscoveredCandidate]
+) -> dict[str, LogValue]:
+    return {
+        "provider": provider_name,
+        "candidate_count": len(results),
+        "with_doi_count": sum(1 for item in results if item.doi is not None),
+        "with_isbn_count": sum(1 for item in results if item.isbn is not None),
+        "with_open_url_count": sum(1 for item in results if item.open_download_urls),
+    }
 
 
 def extract_year(raw_value: object) -> int | None:

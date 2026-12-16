@@ -13,6 +13,7 @@ from m11_staging_guard.contracts import (
     DownloadLimits,
     SessionCookie,
 )
+from m11_staging_guard.destination import AddressResolver, resolve_host_addresses
 
 type AttemptStatus = Literal["staged", "exceeded_byte_limit", "timed_out", "failed"]
 DEFAULT_ACCEPT_HEADER: str = (
@@ -36,6 +37,14 @@ class DownloadContext:
     limits: DownloadLimits
     policy: DestinationPolicy
     delete_retry_seconds: float
+    max_retry_after_seconds: float = 30.0
+    resolver: AddressResolver | None = None
+    wayback_rescue_enabled: bool = False
+    wayback_api_url: str = "https://archive.org/wayback/available"
+
+    @property
+    def effective_resolver(self) -> AddressResolver:
+        return resolve_host_addresses if self.resolver is None else self.resolver
 
 
 @dataclass(frozen=True)
@@ -49,6 +58,8 @@ class DownloadAttemptResult:
     failure_reason: str | None = None
     retryable: bool = False
     attempts_used: int = 1
+    retry_after_seconds: float | None = None
+    close_connection_on_retry: bool = False
 
 
 def build_request_headers(

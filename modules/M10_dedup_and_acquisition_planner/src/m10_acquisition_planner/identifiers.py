@@ -24,6 +24,18 @@ REDIRECTOR_HOSTS: frozenset[str] = frozenset({"doi.org", "dx.doi.org", "linkingh
 TIER_DIRECT_DOCUMENT: int = 0
 TIER_OPEN_OR_REPOSITORY: int = 1
 TIER_REDIRECTOR: int = 2
+DOI_RESOLVER_HOSTS: frozenset[str] = frozenset({"doi.org", "dx.doi.org"})
+ARXIV_HOSTS: frozenset[str] = frozenset({"arxiv.org", "export.arxiv.org"})
+HTTP_SCHEMES: frozenset[str] = frozenset({"http", "https"})
+DOI_CORE_PATTERN: re.Pattern[str] = re.compile(r"^10\.\d{4,9}/[^\s?#]+$")
+URL_DOI_PATH_PATTERN: re.Pattern[str] = re.compile(
+    r"/doi/(?:(?:abs|full|pdf|epdf|pdfdirect)/)?(10\.\d{4,9}/[^\s?#]+)",
+    re.IGNORECASE,
+)
+ARXIV_URL_PATH_PATTERN: re.Pattern[str] = re.compile(
+    r"^/(?:abs|pdf)/((?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[a-z-]+)?/\d{7})(?:v\d+)?)(?:\.pdf)?$",
+    re.IGNORECASE,
+)
 
 
 def normalize_doi(raw: str | None) -> str | None:
@@ -63,6 +75,43 @@ def normalize_arxiv(raw: str | None) -> str | None:
     if value.lower().startswith(ARXIV_PREFIX):
         value = value[len(ARXIV_PREFIX) :].strip()
     return ARXIV_VERSION.sub("", value) or None
+
+
+def _normalized_host(raw_host: str | None) -> str:
+    host = (raw_host or "").lower().rstrip(".")
+    for prefix in HOST_PREFIXES:
+        if host.startswith(prefix):
+            return host.removeprefix(prefix)
+    return host
+
+
+def extract_doi_from_url(url: str) -> str | None:
+    try:
+        parts = urlsplit(url.strip())
+        host = _normalized_host(parts.hostname)
+    except ValueError:
+        return None
+    if parts.scheme.lower() not in HTTP_SCHEMES or not host:
+        return None
+    path = unquote(parts.path).rstrip("/")
+    if host in DOI_RESOLVER_HOSTS:
+        candidate = path.lstrip("/")
+        return normalize_doi(candidate) if DOI_CORE_PATTERN.fullmatch(candidate) else None
+    match = URL_DOI_PATH_PATTERN.search(path)
+    return normalize_doi(match.group(1).rstrip("/")) if match is not None else None
+
+
+def extract_arxiv_from_url(url: str) -> str | None:
+    try:
+        parts = urlsplit(url.strip())
+        host = _normalized_host(parts.hostname)
+    except ValueError:
+        return None
+    if parts.scheme.lower() not in HTTP_SCHEMES or host not in ARXIV_HOSTS:
+        return None
+    path = unquote(parts.path).rstrip("/")
+    match = ARXIV_URL_PATH_PATTERN.fullmatch(path)
+    return normalize_arxiv(match.group(1)) if match is not None else None
 
 
 def _is_tracking_param(key: str) -> bool:

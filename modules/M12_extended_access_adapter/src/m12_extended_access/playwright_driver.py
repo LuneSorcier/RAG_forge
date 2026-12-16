@@ -1,18 +1,44 @@
 import os
 from collections.abc import Iterator
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import AbstractContextManager, contextmanager, suppress
 from pathlib import Path
 from typing import override
 
-from playwright.sync_api import BrowserContext, Page, Playwright, sync_playwright
+from playwright.sync_api import (
+    BrowserContext,
+    Locator,
+    Page,
+    Playwright,
+    StorageState,
+    sync_playwright,
+)
 from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 from pydantic import SecretStr
 
+from m02_runtime.api import RunLogger
 from m11_staging_guard.contracts import SessionCookie
 from m12_extended_access.driver import BrowserLauncher, BrowserPage, BrowserStepError
 
 BROWSERS_PATH_VARIABLE: str = "PLAYWRIGHT_BROWSERS_PATH"
 MILLISECONDS: float = 1000.0
+POST_SUBMIT_SETTLE_MS: float = 1500.0
+MIN_REDACTED_SECRET_LEN: int = 6
+
+
+def _redact_secret(logger: RunLogger, value: str | None) -> None:
+    if value is not None and len(value) >= MIN_REDACTED_SECRET_LEN:
+        logger.redact_value(value)
+
+
+def _redact_storage_state(state: StorageState, logger: RunLogger | None) -> None:
+    if logger is None:
+        return
+    for cookie in state.get("cookies", ()):
+        _redact_secret(logger, cookie.get("value"))
+    for origin in state.get("origins", ()):
+        for item in origin.get("localStorage", ()):
+            _redact_secret(logger, item.get("value"))
 
 
 class PlaywrightPage(BrowserPage):
@@ -53,16 +79,26 @@ class PlaywrightPage(BrowserPage):
             return None
         return None
 
+    def _trigger_submit(self, box: Locator, submit_selector: str | None) -> None:
+        if submit_selector is None:
+            box.press("Enter", timeout=self._timeout_ms)
+            return
+        self._page.locator(submit_selector).first.click(timeout=self._timeout_ms)
+
+    def _wait_after_submit(self) -> None:
+        settle_ms = min(POST_SUBMIT_SETTLE_MS, self._timeout_ms)
+        with suppress(PlaywrightTimeoutError):
+            self._page.wait_for_load_state("load", timeout=self._timeout_ms)
+        with suppress(PlaywrightTimeoutError):
+            self._page.wait_for_load_state("networkidle", timeout=settle_ms)
+
     @override
     def fill_and_submit(self, selector: str, text: str, submit_selector: str | None) -> None:
         try:
             box = self._page.locator(selector).first
             box.fill(text, timeout=self._timeout_ms)
-            with self._page.expect_navigation(wait_until="load", timeout=self._timeout_ms):
-                if submit_selector is None:
-                    box.press("Enter", timeout=self._timeout_ms)
-                else:
-                    self._page.locator(submit_selector).first.click(timeout=self._timeout_ms)
+            self._trigger_submit(box, submit_selector)
+            self._wait_after_submit()
         except PlaywrightError as error:
             raise BrowserStepError.navigation(self._page.url, error.message) from error
 
@@ -96,9 +132,17 @@ class PlaywrightPage(BrowserPage):
 
 
 class PlaywrightLauncher(BrowserLauncher):
-    def __init__(self, browsers_dir: Path, timeout_seconds: float) -> None:
+    def __init__(
+        self,
+        browsers_dir: Path,
+        timeout_seconds: float,
+        *,
+        logger: RunLogger | None = None,
+    ) -> None:
         self._browsers_dir = browsers_dir
         self._timeout_ms = timeout_seconds * MILLISECONDS
+        self._logger = logger
+        self._storage_state: StorageState | None = None
 
     @override
     def launch(self, *, headless: bool) -> AbstractContextManager[BrowserPage]:
@@ -117,15 +161,30 @@ class PlaywrightLauncher(BrowserLauncher):
             else:
                 os.environ[BROWSERS_PATH_VARIABLE] = previous
 
+    def _capture_state(self, session: BrowserContext) -> None:
+        try:
+            state = session.storage_state()
+        except PlaywrightError:
+            return
+        _redact_storage_state(state, self._logger)
+        self._storage_state = state
+
     def _browse(self, driver: Playwright, *, headless: bool) -> Iterator[BrowserPage]:
         try:
             browser = driver.chromium.launch(headless=headless)
         except PlaywrightError as error:
             raise BrowserStepError.launch_failed(error.message) from error
         try:
-            session = browser.new_context()
+            session = (
+                browser.new_context(storage_state=self._storage_state)
+                if self._storage_state is not None
+                else browser.new_context()
+            )
             page = session.new_page()
             page.set_default_timeout(self._timeout_ms)
-            yield PlaywrightPage(session, page, self._timeout_ms)
+            try:
+                yield PlaywrightPage(session, page, self._timeout_ms)
+            finally:
+                self._capture_state(session)
         finally:
             browser.close()

@@ -14,6 +14,8 @@ from m13_content_extractor.markdown_sections import (
 from m13_content_extractor.ocr_engine import OcrPageRunner, OcrSession
 
 OCR_RENDER_SCALE: float = 2.78
+REPLACEMENT_CHAR: str = "\ufffd"
+GARBLED_CMAP_MAX_RATIO: float = 0.20
 
 
 @dataclass(frozen=True)
@@ -50,6 +52,31 @@ def _advance_heading_stack(
     return tuple(item[1] for item in stack)
 
 
+def _has_garbled_cmap(text: str) -> bool:
+    non_ws = [char for char in text if not char.isspace()]
+    if not non_ws:
+        return False
+    garbled_count = sum(1 for char in non_ws if char == REPLACEMENT_CHAR)
+    return (garbled_count / len(non_ws)) > GARBLED_CMAP_MAX_RATIO
+
+
+def _render_page_png(page: pypdfium2.PdfPage) -> bytes:
+    bitmap = page.render(scale=OCR_RENDER_SCALE)
+    try:
+        buf = io.BytesIO()
+        bitmap.to_pil().save(buf, "PNG")
+        return buf.getvalue()
+    finally:
+        bitmap.close()
+
+
+def _prefer_ocr_text(embedded: str, recognized: str, *, garbled: bool) -> bool:
+    recognized_chars = count_extracted_chars(recognized)
+    if garbled:
+        return recognized_chars > 0 and not _has_garbled_cmap(recognized)
+    return recognized_chars > count_extracted_chars(embedded)
+
+
 def _extract_page_text(
     page: pypdfium2.PdfPage,
     ocr_min_page_chars: int,
@@ -60,17 +87,12 @@ def _extract_page_text(
         embedded = textpage.get_text_bounded().strip()
     finally:
         textpage.close()
-    if count_extracted_chars(embedded) >= ocr_min_page_chars or not ocr_runner.can_run():
+    garbled = _has_garbled_cmap(embedded)
+    needs_ocr = garbled or count_extracted_chars(embedded) < ocr_min_page_chars
+    if not needs_ocr or not ocr_runner.can_run():
         return (embedded, False)
-    bitmap = page.render(scale=OCR_RENDER_SCALE)
-    try:
-        buf = io.BytesIO()
-        bitmap.to_pil().save(buf, "PNG")
-        image_bytes = buf.getvalue()
-    finally:
-        bitmap.close()
-    recognized = ocr_runner.read_page(image_bytes).strip()
-    if count_extracted_chars(recognized) > count_extracted_chars(embedded):
+    recognized = ocr_runner.read_page(_render_page_png(page)).strip()
+    if _prefer_ocr_text(embedded, recognized, garbled=garbled):
         return (recognized, True)
     return (embedded, False)
 
