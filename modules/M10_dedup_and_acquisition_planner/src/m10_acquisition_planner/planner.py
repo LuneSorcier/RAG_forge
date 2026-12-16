@@ -45,12 +45,14 @@ def _query_and_anchors(brief: SemanticResearchBrief) -> tuple[str, tuple[str, ..
     return "\n".join(parts), parts
 
 
-def _localized_query_map(brief: SemanticResearchBrief) -> dict[LanguageCode, str]:
+def _localized_query_map(
+    brief: SemanticResearchBrief, *, include_prompt_language: bool = False
+) -> dict[LanguageCode, str]:
     if brief.planning_mode == "deterministic_fallback":
         return {}
     localized: dict[LanguageCode, str] = {}
     for query_set in brief.query_sets:
-        if query_set.language == brief.prompt_language:
+        if not include_prompt_language and query_set.language == brief.prompt_language:
             continue
         queries = (
             *query_set.academic_queries,
@@ -143,6 +145,7 @@ def build_plan(
         deduplicated_removed_count=len(candidates) - len(unique),
         ranking_mode=ranking_mode,
         items=items,
+        localized_topic_queries=_localized_query_map(brief, include_prompt_language=True),
     )
     _log_plan(context, plan, len(candidates))
     return plan
