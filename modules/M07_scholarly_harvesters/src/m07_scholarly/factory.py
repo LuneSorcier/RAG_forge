@@ -2,6 +2,7 @@ from m02_runtime.api import RuntimeContext
 from m06_harvest_core.api import resolve_contact_email
 from m06_harvest_core.contracts import HarvestProvider, OpenAccessLocator
 from m07_scholarly.contracts import ScholarlyProviderSettings
+from m07_scholarly.oa_chain import CompositeOpenAccessLocator, OpenAlexDoiLocator
 from m07_scholarly.providers_arxiv import ArxivProvider
 from m07_scholarly.providers_core import CoreProvider
 from m07_scholarly.providers_crossref import CrossrefProvider
@@ -57,4 +58,17 @@ def build_unpaywall_locator(
         "unpaywall_locator_built",
         {"configured": bool(resolved_email)},
     )
-    return UnpaywallLocator(resolved_email, context.logger)
+    unpaywall = UnpaywallLocator(resolved_email, context.logger)
+    if not resolved_email:
+        return unpaywall
+    openalex = OpenAlexDoiLocator(resolved_email, context.logger)
+    return CompositeOpenAccessLocator((unpaywall, openalex), context.logger)
+
+
+def build_open_access_locator(
+    context: RuntimeContext, *, contact_email: str | None = None
+) -> OpenAccessLocator:
+    resolved_email = resolve_contact_email(context, contact_email=contact_email)
+    unpaywall = UnpaywallLocator(resolved_email, context.logger)
+    openalex = OpenAlexDoiLocator(resolved_email, context.logger)
+    return CompositeOpenAccessLocator((unpaywall, openalex), context.logger)
