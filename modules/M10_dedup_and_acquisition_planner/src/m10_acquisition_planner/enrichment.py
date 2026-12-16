@@ -12,7 +12,12 @@ from m06_harvest_core.contracts import (
     ProviderTimeout,
 )
 from m10_acquisition_planner.contracts import MODULE_ID, DownloadChannel, DownloadLink
-from m10_acquisition_planner.identifiers import is_pdf_link, ordered_links
+from m10_acquisition_planner.identifiers import (
+    is_pdf_link,
+    is_redirector_link,
+    normalize_doi,
+    ordered_links,
+)
 from m10_acquisition_planner.merging import MergedSource
 
 PAYWALL_OR_BLOCKED_HOSTS: frozenset[str] = frozenset(
@@ -26,6 +31,41 @@ PAYWALL_OR_BLOCKED_HOSTS: frozenset[str] = frozenset(
         "linkinghub.elsevier.com",
     }
 )
+LOOPBACK_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::1"})
+MIN_PRINTABLE_ASCII: int = 32
+
+
+def _is_loopback_host(url: str) -> bool:
+    try:
+        host = (urlsplit(url).hostname or "").lower().rstrip(".")
+    except ValueError:
+        return False
+    return host in LOOPBACK_HOSTS
+
+
+def _has_doi_resolver_link(links: tuple[DownloadLink, ...], doi: str) -> bool:
+    doi_url = f"https://doi.org/{doi}"
+    return any(
+        link.url.strip().lower() == doi_url
+        or (is_redirector_link(link.url) and normalize_doi(link.url) == doi)
+        for link in links
+    )
+
+
+def _with_doi_fallback(
+    doi: str | None,
+    links: tuple[DownloadLink, ...],
+) -> tuple[DownloadLink, ...]:
+    normalized = normalize_doi(doi)
+    if normalized is None or any(
+        ch.isspace() or ord(ch) < MIN_PRINTABLE_ASCII for ch in normalized
+    ):
+        return links
+    has_public_link = any(not _is_loopback_host(link.url) for link in links)
+    if not has_public_link or _has_doi_resolver_link(links, normalized):
+        return links
+    fallback = DownloadLink(url=f"https://doi.org/{normalized}", channel="open_access_locator")
+    return _merge_download_links(links, (fallback,))
 
 
 def _is_paywall_or_blocked_host(url: str) -> bool:
@@ -100,12 +140,9 @@ def enrich_open_links(
     enriched: list[MergedSource] = []
     for source in sources:
         context.cancel.raise_if_cancelled()
-        if not _needs_enrichment(source):
-            enriched.append(source)
-            continue
-        found = _locate_links(context, source, locator, http)
+        found = _locate_links(context, source, locator, http) if _needs_enrichment(source) else ()
         existing_urls = {link.url.strip() for link in source.download_links if link.url.strip()}
-        merged = _merge_download_links(source.download_links, found)
+        merged = _with_doi_fallback(source.doi, _merge_download_links(source.download_links, found))
         added_count = sum(1 for link in merged if link.url not in existing_urls)
         if added_count > 0:
             context.logger.event(
@@ -114,5 +151,9 @@ def enrich_open_links(
                 "open_access_link_added",
                 {"canonical_id": source.canonical_id, "link_count": added_count},
             )
-        enriched.append(source.model_copy(update={"download_links": merged}))
+        enriched.append(
+            source.model_copy(update={"download_links": merged})
+            if merged != source.download_links
+            else source
+        )
     return tuple(enriched)

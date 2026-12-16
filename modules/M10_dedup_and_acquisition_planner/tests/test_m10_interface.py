@@ -75,7 +75,10 @@ def test_malformed_and_blank_urls_and_unique_fallback_ids(context: RuntimeContex
     ids = [item.canonical_id for item in plan.items]
     assert len(ids) == len(set(ids)) == 4
     doi_item = next(item for item in plan.items if item.doi == "10.1/d")
-    assert [link.url for link in doi_item.download_links] == ["https://oa.org/10.1/d.pdf"]
+    assert [link.url for link in doi_item.download_links] == [
+        "https://oa.org/10.1/d.pdf",
+        "https://doi.org/10.1/d",
+    ]
     assert locator.calls == ["10.1/d"]
 
 
