@@ -7,6 +7,7 @@ from m11_staging_guard.contracts import SessionCookie
 
 class BrowserStepError(builtins.Exception):
     status_code: int | None = None
+    selector_key: str | None = None
 
     @classmethod
     def navigation(cls, url: str, reason: str) -> Self:
@@ -20,7 +21,9 @@ class BrowserStepError(builtins.Exception):
 
     @classmethod
     def no_match(cls, selector_key: str) -> Self:
-        return cls(f"No element matched the {selector_key} selector")
+        error = cls(f"No element matched the {selector_key} selector")
+        error.selector_key = selector_key
+        return error
 
     @classmethod
     def launch_failed(cls, reason: str) -> Self:

@@ -101,10 +101,17 @@ def endpoint_order(entry: ExtendedSourceEntry, mirrors: tuple[str, ...]) -> tupl
     return tuple(ordered)
 
 
-def identifier_for(entry: ExtendedSourceEntry, target: AcquisitionTarget) -> str | None:
+def identifiers_for(entry: ExtendedSourceEntry, target: AcquisitionTarget) -> tuple[str, ...]:
     values = {"doi": target.doi, "isbn": target.isbn, "title": target.title}
+    ordered: list[str] = []
     for kind in entry.supported_identifiers:
-        value = values[kind]
-        if value:
-            return value
-    return None
+        raw = values[kind]
+        cleaned = raw.strip() if raw is not None else ""
+        if cleaned and cleaned not in ordered:
+            ordered.append(cleaned)
+    return tuple(ordered)
+
+
+def identifier_for(entry: ExtendedSourceEntry, target: AcquisitionTarget) -> str | None:
+    found = identifiers_for(entry, target)
+    return found[0] if found else None

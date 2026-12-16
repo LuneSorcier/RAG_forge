@@ -27,7 +27,7 @@ DEFAULT_TIMEOUT_SECONDS: float = 10.0
 def _launcher(context: RuntimeContext) -> PlaywrightLauncher:
     config = load_sources_config(context)
     timeout = float(config.health_check_timeout_seconds) if config else DEFAULT_TIMEOUT_SECONDS
-    return PlaywrightLauncher(context.paths.browsers_dir, timeout)
+    return PlaywrightLauncher(context.paths.browsers_dir, timeout, logger=context.logger)
 
 
 def is_configured(context: RuntimeContext) -> bool:

@@ -6,7 +6,7 @@ from typing import override
 from m02_runtime.api import RuntimeContext
 from m02_runtime.contracts import ExecutionMode
 from m11_staging_guard.contracts import AcquisitionTarget, ExtendedAccessPort, ExtendedFetchResult
-from m12_extended_access.config_loading import identifier_for
+from m12_extended_access.config_loading import identifiers_for
 from m12_extended_access.contracts import (
     MAX_CONSECUTIVE_FAILURES,
     MODULE_ID,
@@ -20,6 +20,10 @@ from m12_extended_access.driver import BrowserLauncher, BrowserPage, BrowserStep
 from m12_extended_access.engine import StepEngine, StepRequest
 
 MAX_HANDOFF_ROUNDS: int = 3
+MIN_REDACTED_COOKIE_LEN: int = 6
+FALLBACK_SELECTOR_KEYS: frozenset[str] = frozenset(
+    {"result_items", "mirror_links", "download_link"}
+)
 HANDOFF_INSTRUCTION: str = (
     "Sign in or complete the check in the visible browser window, then answer done"
 )
@@ -74,7 +78,7 @@ class ExtendedAccessAdapter(ExtendedAccessPort):
 
     @override
     def find(self, target: AcquisitionTarget) -> ExtendedFetchResult:
-        matching = [plan for plan in self._plans if identifier_for(plan.entry, target)]
+        matching = [plan for plan in self._plans if identifiers_for(plan.entry, target)]
         refusal = self._refusal(matching)
         if refusal is not None:
             return refusal
@@ -85,6 +89,10 @@ class ExtendedAccessAdapter(ExtendedAccessPort):
                 result = self._try_sources(page, matching, target)
         except BrowserStepError as error:
             result = _result("error", str(error))
+        for cookie in result.cookies:
+            secret_value = cookie.value.get_secret_value()
+            if len(secret_value) >= MIN_REDACTED_COOKIE_LEN:
+                self._context.logger.redact_value(secret_value)
         self._log("extended_find", target, {"status": result.status})
         return result
 
@@ -114,7 +122,8 @@ class ExtendedAccessAdapter(ExtendedAccessPort):
     def _try_source(
         self, page: BrowserPage, plan: SourcePlan, target: AcquisitionTarget
     ) -> ExtendedFetchResult | None:
-        identifier = identifier_for(plan.entry, target) or target.title
+        identifiers = identifiers_for(plan.entry, target) or (target.title,)
+        candidates = identifiers if plan.selectors.search_input is not None else identifiers[:1]
         indicators = plan.selectors.challenge_indicators
         engine = StepEngine(
             page, lambda current: self._gate(current, target, indicators), self._pause
@@ -123,13 +132,44 @@ class ExtendedAccessAdapter(ExtendedAccessPort):
             self._context.cancel.raise_if_cancelled()
             if not self._usable(url):
                 continue
+            result = self._try_url(engine, plan, url, candidates)
+            if result is not None:
+                return result
+        return None
+
+    def _try_url(
+        self,
+        engine: StepEngine,
+        plan: SourcePlan,
+        url: str,
+        identifiers: tuple[str, ...],
+    ) -> ExtendedFetchResult | None:
+        last_error: BrowserStepError | None = None
+        for index, identifier in enumerate(identifiers):
+            self._context.cancel.raise_if_cancelled()
             try:
                 result = engine.run(StepRequest(plan.selectors, identifier, url))
             except BrowserStepError as error:
-                self._record_failure(url, plan.name, str(error))
-                continue
+                last_error = error
+                remaining = len(identifiers) - index - 1
+                if error.selector_key in FALLBACK_SELECTOR_KEYS and remaining > 0:
+                    self._context.logger.event(
+                        MODULE_ID,
+                        "INFO",
+                        "identifier_fallback",
+                        {
+                            "source": plan.name,
+                            "url": url,
+                            "selector_key": error.selector_key,
+                            "remaining": remaining,
+                        },
+                    )
+                    continue
+                break
             self._failures[url] = 0
             return result
+        if last_error is not None:
+            self._record_failure(url, plan.name, str(last_error))
         return None
 
     def _usable(self, url: str) -> bool:
