@@ -7,6 +7,8 @@ from m02_runtime.contracts import CanonicalSourceId, LanguageCode, SourceKind
 from m06_harvest_core.contracts import DiscoveredCandidate
 from m10_acquisition_planner.contracts import DownloadLink
 from m10_acquisition_planner.identifiers import (
+    extract_arxiv_from_url,
+    extract_doi_from_url,
     normalize_arxiv,
     normalize_doi,
     normalize_isbn,
@@ -22,13 +24,19 @@ class MergedSource(BaseModel, frozen=True, extra="forbid"):
     priority_rank: int = Field(description="Lowest provider priority rank in the group")
     source_kind: SourceKind = Field(description="Kind taken from the best-ranked member")
     title: str = Field(description="Title taken from the best-ranked member")
-    snippet: str = Field(description="Abstract or snippet of the best-ranked member")
-    authors: tuple[str, ...] = Field(description="Authors of the best-ranked member")
-    publication_year: int | None = Field(description="Year of the best-ranked member")
+    snippet: str = Field(description="Longest non-empty abstract or snippet in the group")
+    authors: tuple[str, ...] = Field(
+        description="First non-empty authors tuple in provider priority order"
+    )
+    publication_year: int | None = Field(
+        description="First known publication year in provider priority order"
+    )
     doi: str | None = Field(description="Chosen normalized DOI")
     isbn: str | None = Field(description="Chosen ISBN-13")
     arxiv_id: str | None = Field(description="Chosen arXiv id")
-    license_label: str | None = Field(description="License of the best-ranked member")
+    license_label: str | None = Field(
+        description="First known license label in provider priority order"
+    )
     download_links: tuple[DownloadLink, ...] = Field(description="Open links, PDF first")
     providers: tuple[str, ...] = Field(description="Providers that found any member")
     language: LanguageCode | None = Field(description="Chosen language")
@@ -39,27 +47,37 @@ def _fallback_key(candidate: DiscoveredCandidate) -> str:
     return f"{candidate.provider_name}\0{candidate.title}\0{candidate.landing_url.strip()}"
 
 
-def _has_identifier(candidate: DiscoveredCandidate) -> bool:
-    return any(
-        (
-            normalize_doi(candidate.doi),
-            normalize_isbn(candidate.isbn),
-            normalize_arxiv(candidate.arxiv_id),
-            url_fingerprint(candidate.landing_url),
-        )
-    )
+def _resolve_doi(candidate: DiscoveredCandidate) -> str | None:
+    direct = normalize_doi(candidate.doi)
+    if direct is not None:
+        return direct
+    for url in (candidate.landing_url, *candidate.open_download_urls):
+        extracted = extract_doi_from_url(url)
+        if extracted is not None:
+            return extracted
+    return None
+
+
+def _resolve_arxiv(candidate: DiscoveredCandidate) -> str | None:
+    direct = normalize_arxiv(candidate.arxiv_id)
+    if direct is not None:
+        return direct
+    for url in (candidate.landing_url, *candidate.open_download_urls):
+        extracted = extract_arxiv_from_url(url)
+        if extracted is not None:
+            return extracted
+    return None
 
 
 def _identity_keys(candidate: DiscoveredCandidate) -> tuple[str, ...]:
-    if not _has_identifier(candidate):
-        return (f"fallback:{_fallback_key(candidate)}",)
     pairs = (
-        ("doi", normalize_doi(candidate.doi)),
+        ("doi", _resolve_doi(candidate)),
         ("isbn", normalize_isbn(candidate.isbn)),
-        ("arxiv", normalize_arxiv(candidate.arxiv_id)),
+        ("arxiv", _resolve_arxiv(candidate)),
         ("url", url_fingerprint(candidate.landing_url)),
     )
-    return tuple(f"{kind}:{value}" for kind, value in pairs if value)
+    keys = tuple(f"{kind}:{value}" for kind, value in pairs if value)
+    return keys if keys else (f"fallback:{_fallback_key(candidate)}",)
 
 
 def _find_root(parents: list[int], index: int) -> int:
@@ -125,12 +143,44 @@ def _merged_links(members: Sequence[DiscoveredCandidate]) -> tuple[DownloadLink,
     return tuple(DownloadLink(url=url, channel="open_link") for url in urls)
 
 
+def _best_snippet(ordered: Sequence[DiscoveredCandidate]) -> str:
+    candidates = [
+        (len(stripped), member.abstract_or_snippet)
+        for member in ordered
+        if (stripped := member.abstract_or_snippet.strip())
+    ]
+    if not candidates:
+        return ordered[0].abstract_or_snippet
+    return max(candidates, key=lambda pair: pair[0])[1]
+
+
+def _best_authors(ordered: Sequence[DiscoveredCandidate]) -> tuple[str, ...]:
+    for member in ordered:
+        if any(author.strip() for author in member.authors):
+            return member.authors
+    return ()
+
+
+def _best_year(ordered: Sequence[DiscoveredCandidate]) -> int | None:
+    for member in ordered:
+        if member.publication_year is not None:
+            return member.publication_year
+    return None
+
+
+def _best_license(ordered: Sequence[DiscoveredCandidate]) -> str | None:
+    for member in ordered:
+        if member.license_label is not None and member.license_label.strip():
+            return member.license_label
+    return None
+
+
 def merge_group(members: Sequence[DiscoveredCandidate]) -> MergedSource:
     ordered = sorted(members, key=lambda member: member.provider_priority_rank)
     lead = ordered[0]
-    doi = _best_value(members, lambda member: normalize_doi(member.doi))
+    doi = _best_value(members, _resolve_doi)
     isbn = _best_value(members, lambda member: normalize_isbn(member.isbn))
-    arxiv = _best_value(members, lambda member: normalize_arxiv(member.arxiv_id))
+    arxiv = _best_value(members, _resolve_arxiv)
     fingerprint = _best_value(members, lambda member: url_fingerprint(member.landing_url))
     if fingerprint is None:
         fingerprint = _fallback_key(lead)
@@ -140,13 +190,13 @@ def merge_group(members: Sequence[DiscoveredCandidate]) -> MergedSource:
         priority_rank=lead.provider_priority_rank,
         source_kind=lead.source_kind,
         title=lead.title,
-        snippet=lead.abstract_or_snippet,
-        authors=lead.authors,
-        publication_year=lead.publication_year,
+        snippet=_best_snippet(ordered),
+        authors=_best_authors(ordered),
+        publication_year=_best_year(ordered),
         doi=doi,
         isbn=isbn,
         arxiv_id=arxiv,
-        license_label=lead.license_label,
+        license_label=_best_license(ordered),
         download_links=_merged_links(ordered),
         providers=tuple(dict.fromkeys(member.provider_name for member in members)),
         language=language,

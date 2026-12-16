@@ -1,9 +1,10 @@
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from pydantic import BaseModel, Field
 
 from m02_runtime.api import RuntimeContext
+from m02_runtime.contracts import LanguageCode
 from m03_llm_gateway.contracts import LlmGateway, LlmInvalidOutput, LlmUnavailable
 from m04_embeddings.contracts import EmbeddingEngine
 from m10_acquisition_planner.contracts import MODULE_ID, CandidateScore, ScoreBatch
@@ -32,17 +33,68 @@ def _cosine(left: Sequence[float], right: Sequence[float]) -> float:
     return sum(first * second for first, second in zip(left, right, strict=True)) / norms
 
 
+def _needed_languages(
+    sources: Sequence[MergedSource],
+    localized_queries: Mapping[LanguageCode, str] | None,
+) -> tuple[LanguageCode, ...]:
+    if not localized_queries:
+        return ()
+    return tuple(
+        dict.fromkeys(
+            source.language
+            for source in sources
+            if source.language is not None and localized_queries.get(source.language, "").strip()
+        )
+    )
+
+
+def _embed_queries(
+    engine: EmbeddingEngine,
+    query_text: str,
+    sources: Sequence[MergedSource],
+    localized_queries: Mapping[LanguageCode, str] | None,
+) -> tuple[tuple[float, ...], dict[LanguageCode, tuple[float, ...]]]:
+    needed = _needed_languages(sources, localized_queries)
+    if not needed or not localized_queries:
+        return engine.embed((query_text,), "query").vectors[0], {}
+    query_texts = (query_text, *(localized_queries[lang] for lang in needed))
+    vectors = engine.embed(query_texts, "query").vectors
+    return vectors[0], dict(zip(needed, vectors[1:], strict=True))
+
+
+def _best_cosine(
+    default_vector: Sequence[float],
+    localized_vectors: Mapping[LanguageCode, Sequence[float]],
+    source: MergedSource,
+    passage_vector: Sequence[float],
+) -> float:
+    default_score = _cosine(default_vector, passage_vector)
+    localized_vector = (
+        localized_vectors.get(source.language) if source.language is not None else None
+    )
+    if localized_vector is None:
+        return default_score
+    return max(default_score, _cosine(localized_vector, passage_vector))
+
+
 def shortlist_by_cosine(
     engine: EmbeddingEngine,
     query_text: str,
     sources: Sequence[MergedSource],
     shortlist_size: int,
+    *,
+    localized_queries: Mapping[LanguageCode, str] | None = None,
 ) -> tuple[CosineScored, ...]:
     if not sources:
         return ()
-    query_vector = engine.embed((query_text,), "query").vectors[0]
+    default_vector, localized_vectors = _embed_queries(
+        engine, query_text, sources, localized_queries
+    )
     passages = engine.embed(tuple(f"{item.title}\n{item.snippet}" for item in sources), "passage")
-    cosines = [_cosine(query_vector, vector) for vector in passages.vectors]
+    cosines = [
+        _best_cosine(default_vector, localized_vectors, source, vector)
+        for source, vector in zip(sources, passages.vectors, strict=True)
+    ]
     order = sorted(
         range(len(sources)),
         key=lambda index: (-cosines[index], sources[index].priority_rank, index),
