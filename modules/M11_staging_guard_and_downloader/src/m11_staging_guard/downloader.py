@@ -196,7 +196,7 @@ def _execute_hop(
             failure_reason=reason,
             retryable=not exhausted,
         )
-    except (httpx.HTTPError, OSError) as error:
+    except (httpx.HTTPError, httpx.InvalidURL, OSError) as error:
         return _transport_failure(error, current_url, headers, download_ctx)
 
 
@@ -231,7 +231,9 @@ def _download_once(
     ) as client:
         for _ in range(MAX_REDIRECTS + 1):
             download_ctx.runtime.cancel.raise_if_cancelled()
-            check = validate_destination(current_url, download_ctx.policy)
+            check = validate_destination(
+                current_url, download_ctx.policy, download_ctx.effective_resolver
+            )
             if not check.allowed:
                 download_ctx.runtime.logger.event(
                     MODULE_ID,
