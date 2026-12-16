@@ -1,4 +1,6 @@
+import re
 from typing import override
+from urllib.parse import quote
 
 from m02_runtime.api import RunLogger
 from m02_runtime.contracts import JsonValue, LanguageCode, SourceKind
@@ -17,6 +19,7 @@ from m08_books_archives.parsing import (
     preferred_isbn,
     require_json_list,
     require_json_object,
+    search_log_payload,
     string_list,
     string_value,
 )
@@ -29,6 +32,11 @@ OPEN_LIBRARY_PRIORITY_RANK: int = 8
 OPEN_LIBRARY_FIELDS: str = (
     "key,title,subtitle,author_name,first_publish_year,isbn,language,ebook_access,first_sentence"
 )
+ARCHIVE_DOWNLOAD_URL: str = "https://archive.org/download"
+ARCHIVE_DETAILS_URL: str = "https://archive.org/details"
+ARCHIVE_ID_PATTERN: re.Pattern[str] = re.compile(r"^[A-Za-z0-9._-]+$")
+DISALLOWED_IA_IDS: frozenset[str] = frozenset({".", ".."})
+MAX_OPEN_LIBRARY_IA_IDS: int = 3
 
 
 def open_library_request(
@@ -62,6 +70,30 @@ def _clean_authors(raw_names: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(name for name in cleaned if name)
 
 
+def _valid_ia_ids(document: dict[str, JsonValue]) -> tuple[str, ...]:
+    if string_value(document.get("ebook_access")) != "public":
+        return ()
+    unique: list[str] = []
+    for raw_id in string_list(document.get("ia")):
+        if raw_id in DISALLOWED_IA_IDS or not ARCHIVE_ID_PATTERN.match(raw_id):
+            continue
+        if raw_id not in unique:
+            unique.append(raw_id)
+        if len(unique) >= MAX_OPEN_LIBRARY_IA_IDS:
+            break
+    return tuple(unique)
+
+
+def _open_library_download_urls(document: dict[str, JsonValue]) -> tuple[str, ...]:
+    identifiers = _valid_ia_ids(document)
+    pdf_urls = tuple(
+        f"{ARCHIVE_DOWNLOAD_URL}/{quote(item, safe='')}/{quote(item, safe='')}.pdf"
+        for item in identifiers
+    )
+    detail_urls = tuple(f"{ARCHIVE_DETAILS_URL}/{quote(item, safe='')}" for item in identifiers)
+    return (*pdf_urls, *detail_urls)
+
+
 def parse_open_library_document(
     raw_document: JsonValue, query_language: LanguageCode
 ) -> DiscoveredCandidate | None:
@@ -86,7 +118,7 @@ def parse_open_library_document(
         isbn=preferred_isbn(string_list(document.get("isbn"))),
         arxiv_id=None,
         landing_url=landing_url,
-        open_download_urls=(),
+        open_download_urls=_open_library_download_urls(document),
         abstract_or_snippet=_open_library_snippet(document),
         license_label=None,
         language=language,
@@ -135,7 +167,7 @@ class OpenLibraryProvider(HarvestProvider):
             MODULE_ID,
             "INFO",
             "provider_search_completed",
-            {"provider": OPEN_LIBRARY_PROVIDER_NAME, "candidate_count": len(results)},
+            search_log_payload(OPEN_LIBRARY_PROVIDER_NAME, results),
         )
         return tuple(results)
 
