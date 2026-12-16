@@ -9,6 +9,7 @@ from m02_runtime.contracts import SUPPORTED_LANGUAGES, Cancelled, LanguageCode, 
 from m03_llm_gateway.api import FakeLlmGateway
 from m05_query_planner.api import plan_brief
 from m05_query_planner.contracts import QuerySetDraft, ResearchPromptInput
+from m05_query_planner.prompts import build_brief_request
 from m05_query_planner.selftest.fixtures import (
     make_brief_draft_json,
     make_valid_query_set_draft,
@@ -128,3 +129,21 @@ def test_cancelled_context_raises_without_fallback(tmp_path: Path) -> None:
                 ResearchPromptInput(prompt_text="Hybrid retrieval", depth_profile="quick"),
                 llm,
             )
+
+
+def test_brief_system_prompt_guides_disambiguation_angles_and_core_themes() -> None:
+    request = build_brief_request("Sea pineapple farming", ("en", "ja"), 2, ("en",))
+    prompt = request.system_prompt.lower()
+    assert "disambiguat" in prompt
+    assert "scientific" in prompt
+    assert "taxonomic" in prompt or "binomial" in prompt
+    assert "applied" in prompt
+    assert "methodological" in prompt
+    assert "synonym" in prompt
+    assert "handbook" in prompt
+    assert "core_themes" in prompt
+    assert "ranking" in prompt
+    assert "writing system" in prompt
+    assert "academic_queries" in prompt
+    assert "book_queries" in prompt
+    assert "web_queries" in prompt

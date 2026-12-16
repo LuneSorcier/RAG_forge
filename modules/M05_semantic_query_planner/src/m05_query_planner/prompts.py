@@ -10,8 +10,16 @@ BRIEF_SYSTEM_PROMPT: str = (
     "by how likely relevant literature exists in each language, and write native-language "
     "query_sets for the leading languages up to keep_count. "
     "Always include the always_kept languages first. "
+    "Disambiguate ambiguous or colloquial terms with formal domain or scientific nomenclature "
+    "or taxonomic binomials where applicable. "
+    "Make core_themes concise high-signal domain terms, including formal scientific or "
+    "technical names, to support downstream semantic ranking. "
     "For every language in query_sets, provide exactly 3 distinct non-empty academic_queries, "
-    "3 book_queries, and 3 web_queries written natively in that language's own writing system."
+    "3 book_queries, and 3 web_queries written natively in that language's own writing system. "
+    "Across the 3 queries in each category, cover complementary angles: "
+    "(1) the core exact topic paired with its formal scientific or domain term, "
+    "(2) an applied, methodological, or technical angle, and "
+    "(3) a broader synonym or review/handbook angle."
 )
 REPAIR_SYSTEM_PROMPT: str = (
     "You are repairing invalid or missing multilingual search query sets. "
