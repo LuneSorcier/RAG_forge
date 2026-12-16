@@ -146,12 +146,13 @@ def _build_setup(
     )
 
 
-LOC_PACK_REQ: PackOpenRequest = PackOpenRequest(
-    topic_slug="loc-test",
-    canonical_title="Sea Pineapple",
-    brief_hash="0" * 64,
-    execution_mode="full_auto",
-)
+def _loc_pack_req() -> PackOpenRequest:
+    return PackOpenRequest(
+        topic_slug="loc-test",
+        canonical_title="Sea Pineapple",
+        brief_hash="0" * 64,
+        execution_mode="full_auto",
+    )
 
 
 def _run_one(
@@ -176,7 +177,7 @@ def _run_one(
         )
         with (
             open_staging_guard(ctx, limits, policy, NoExtendedAccess()) as guard,
-            open_pack_writer(ctx, LOC_PACK_REQ, _ControlledEngine()) as writer,
+            open_pack_writer(ctx, _loc_pack_req(), _ControlledEngine()) as writer,
         ):
             setup = _build_setup(
                 ctx,

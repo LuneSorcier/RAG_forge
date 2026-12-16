@@ -27,16 +27,26 @@ class AcquisitionJob:
     topic_query: str | None = None
     min_topic_similarity: float | None = None
     localized_topic_queries: Mapping[LanguageCode, str] = MappingProxyType({})
+    retry_unavailable: bool = False
 
 
 def _included_items(plan: AcquisitionPlan) -> tuple[PlannedSourceItem, ...]:
     return tuple(item for item in plan.items if item.included)
 
 
-def _should_process(previous: PackSourceOutcome | None, *, retry_deferred: bool) -> bool:
+def _should_process(
+    previous: PackSourceOutcome | None,
+    *,
+    retry_deferred: bool,
+    retry_unavailable: bool = False,
+) -> bool:
     if previous is None:
         return True
-    return previous == "deferred_human" and retry_deferred
+    if previous == "deferred_human":
+        return retry_deferred
+    if previous == "skipped_unavailable":
+        return retry_unavailable
+    return False
 
 
 def _runner_for(context: RuntimeContext, job: AcquisitionJob, guard: StagingGuard) -> SourceRunner:
@@ -78,7 +88,11 @@ def _process_items(
             tally.skipped_already_committed += 1
             continue
         previous = recorded.get(item.canonical_id)
-        if not _should_process(previous, retry_deferred=job.retry_deferred):
+        if not _should_process(
+            previous,
+            retry_deferred=job.retry_deferred,
+            retry_unavailable=job.retry_unavailable,
+        ):
             continue
         report = runner.run(item, len(included))
         tally.add(report)
