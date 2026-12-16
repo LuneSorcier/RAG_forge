@@ -1,4 +1,5 @@
 import dataclasses
+import math
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -20,11 +21,13 @@ from m11_staging_guard.stream import (
 )
 
 MAX_REDIRECTS: int = 10
+MIN_CLOSE_RETRY_ATTEMPT: int = 2
 RETRY_BACKOFF_SECONDS: float = 0.05
 HTTP_OK_MIN: int = 200
 HTTP_OK_MAX: int = 300
 HTTP_SERVER_ERROR_MIN: int = 500
 RETRYABLE_STATUS_CODES: frozenset[int] = frozenset({408, 429})
+RETRY_AFTER_STATUS_CODES: frozenset[int] = frozenset({429, 503})
 REDIRECT_STATUS_CODES: frozenset[int] = frozenset({301, 302, 303, 307, 308})
 URL_PATTERN: re.Pattern[str] = re.compile(r"https?://[^\s'\"]+")
 EMAIL_PATTERN: re.Pattern[str] = re.compile(
@@ -55,6 +58,43 @@ def _resolve_redirect_step(
     return _RedirectStep(next_url=urljoin(current_url, location))
 
 
+def _parse_retry_after_seconds(response: httpx.Response) -> float | None:
+    raw_value = (
+        response.headers.get("retry-after")
+        if response.status_code in RETRY_AFTER_STATUS_CODES
+        else None
+    )
+    if raw_value is None:
+        return None
+    try:
+        seconds = float(raw_value.strip())
+    except ValueError:
+        return None
+    return seconds if math.isfinite(seconds) and seconds >= 0.0 else None
+
+
+def _headers_for_attempt(
+    headers: dict[str, str],
+    attempt: int,
+    *,
+    force_close: bool,
+) -> dict[str, str]:
+    if attempt >= MIN_CLOSE_RETRY_ATTEMPT and force_close:
+        return {**headers, "Connection": "close"}
+    return headers
+
+
+def _retry_sleep_seconds(
+    result: DownloadAttemptResult,
+    attempt: int,
+    remaining: float,
+    max_retry_after_seconds: float,
+) -> float:
+    if result.retry_after_seconds is not None:
+        return min(result.retry_after_seconds, remaining, max(max_retry_after_seconds, 0.0))
+    return min(RETRY_BACKOFF_SECONDS * attempt, remaining)
+
+
 def _evaluate_response(
     response: httpx.Response,
     current_url: str,
@@ -72,6 +112,7 @@ def _evaluate_response(
             status="failed",
             failure_reason=f"HTTP {response.status_code}",
             retryable=retryable,
+            retry_after_seconds=_parse_retry_after_seconds(response),
         )
     declared_len = declared_content_length(response)
     if declared_len is not None and declared_len > download_ctx.limits.max_bytes:
@@ -121,7 +162,13 @@ def _transport_failure(
         "download_transport_failed",
         {"host": (urlsplit(current_url).hostname or "").lower(), "reason": reason},
     )
-    return DownloadAttemptResult(status="failed", failure_reason=reason, retryable=True)
+    close_on_retry = isinstance(error, (httpx.ProtocolError, httpx.NetworkError, OSError))
+    return DownloadAttemptResult(
+        status="failed",
+        failure_reason=reason,
+        retryable=True,
+        close_connection_on_retry=close_on_retry,
+    )
 
 
 def _execute_hop(
@@ -215,11 +262,14 @@ def download_with_retries(
     headers = build_request_headers(download_ctx.policy, request.request_headers)
     cookie_jar = build_cookie_jar(request.cookies, download_ctx.runtime)
     last_result = DownloadAttemptResult(status="failed", failure_reason="No download attempt made")
+    force_close = False
     for attempt in range(1, download_ctx.limits.max_attempts + 1):
         download_ctx.runtime.cancel.raise_if_cancelled()
-        result = _download_once(request, download_ctx, link_deadline, headers, cookie_jar)
+        attempt_headers = _headers_for_attempt(headers, attempt, force_close=force_close)
+        result = _download_once(request, download_ctx, link_deadline, attempt_headers, cookie_jar)
         if result.status == "staged" or not result.retryable:
             return dataclasses.replace(result, attempts_used=attempt)
+        force_close = force_close or result.close_connection_on_retry
         last_result = dataclasses.replace(result, attempts_used=attempt)
         if attempt < download_ctx.limits.max_attempts:
             remaining = link_deadline - download_ctx.runtime.clock.monotonic()
@@ -228,5 +278,8 @@ def download_with_retries(
                 return DownloadAttemptResult(
                     status="timed_out", failure_reason=reason, attempts_used=attempt
                 )
-            download_ctx.runtime.clock.sleep(min(RETRY_BACKOFF_SECONDS * attempt, remaining))
+            wait = _retry_sleep_seconds(
+                result, attempt, remaining, download_ctx.max_retry_after_seconds
+            )
+            download_ctx.runtime.clock.sleep(wait)
     return last_result
