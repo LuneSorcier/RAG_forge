@@ -3,7 +3,7 @@ FOREIGN_FUNCTION_WORDS: frozenset[str] = frozenset(
         *("para", "como", "sobre", "entre", "pela", "pelo", "pelas", "pelos", "quando", "onde"),
         *("numa", "seus", "suas", "mais", "esta", "este", "essa", "esse", "isso", "também"),
         *("desde", "hasta", "según", "cuando", "donde", "pero", "unos", "unas", "sino", "cómo"),
-        *("dans", "pour", "avec", "sans", "sous", "leur", "leurs", "cette", "comme", "entre"),
+        *("dans", "pour", "avec", "sans", "sous", "leur", "leurs", "cette", "comme"),
         *("della", "delle", "degli", "dello", "dalla", "dalle", "nella", "nelle", "negli"),
         *("sulla", "sulle", "sugli", "alla", "alle", "agli", "come", "sono", "questo", "questa"),
         *("eine", "einer", "eines", "einem", "einen", "oder", "über", "unter", "nach", "durch"),

@@ -1,3 +1,4 @@
+import unicodedata
 from collections.abc import Mapping
 from types import MappingProxyType
 
@@ -177,3 +178,86 @@ def test_consensus_survives_inflection_and_combining_marks(
     localized: dict[LanguageCode, str] = {language: queries}
     assert _score(on_topic, language, SOCIOCRACY_CORE, localized) == pytest.approx(COSINE)
     assert _score(off_topic, language, SOCIOCRACY_CORE, localized) == pytest.approx(PENALIZED)
+
+
+@pytest.mark.parametrize("core", [("Sociocracy",), ("Sociocracy", "dynamic governance")])
+@pytest.mark.parametrize(
+    ("title", "expected"),
+    [
+        ("Many Voices One Song: Shared Power with Sociocracy", COSINE),
+        ("Public administration implementation studies in rural healthcare", PENALIZED),
+        ("Organizational design empirical evaluation in banking", PENALIZED),
+    ],
+)
+def test_concise_core_stays_strict_for_queries_in_its_language(
+    core: tuple[str, ...], title: str, expected: float
+) -> None:
+    localized: dict[LanguageCode, str] = {
+        "en": "Sociocracy public administration implementation studies\n"
+        "Consent-based decision making organizational design empirical evaluation\n"
+        "Handbook of Sociocracy in modern organizations\n"
+        "how to implement sociocracy in schools"
+    }
+    assert _score(title, "en", core, localized) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Public Administration Reform in Rural Municipalities",
+        "Large Bureaucratic Organizations in the 19th Century",
+    ],
+)
+def test_core_language_query_fragments_do_not_become_anchors(title: str) -> None:
+    localized: dict[LanguageCode, str] = {
+        "en": "sociocracy implementation guide for public administration\n"
+        "adapting sociocracy for large bureaucratic organizations"
+    }
+    assert _score(title, "en", SOCIOCRACY_CORE, localized) == pytest.approx(PENALIZED)
+
+
+def test_foreign_function_word_does_not_form_a_strict_phrase() -> None:
+    title = "Como adaptar receitas de bolo de cenoura"
+    assert _score(title, "pt", SOCIOCRACY_CORE, REALISTIC_QUERIES) == pytest.approx(PENALIZED)
+
+
+@pytest.mark.parametrize(
+    ("title", "expected"),
+    [
+        ("マボヤの養殖技術", COSINE),
+        ("ホヤの養殖技術", COSINE),
+        ("ティラピアの養殖ガイド", PENALIZED),
+        ("ティラピアの養殖技術", PENALIZED),
+    ],
+)
+def test_standalone_localized_term_keeps_generic_words_from_matching(
+    title: str, expected: float
+) -> None:
+    localized: dict[LanguageCode, str] = {"ja": "マボヤ\nマボヤ 養殖\nホヤ 養殖 技術"}
+    assert _score(title, "ja", SEA_PINEAPPLE_CORE, localized) == pytest.approx(expected)
+
+
+def test_localized_queries_still_anchor_when_the_core_is_empty() -> None:
+    localized: dict[LanguageCode, str] = {"pt": "Sociocracia"}
+    title = "Receitas tradicionais de bolo de cenoura"
+    assert _score(title, "pt", (), localized) == pytest.approx(PENALIZED)
+
+
+def test_decomposed_diacritics_match_composed_queries() -> None:
+    localized: dict[LanguageCode, str] = {"pt": "Gestão"}
+    title = unicodedata.normalize("NFD", "Gestão escolar")
+    assert _score(title, "pt", SOCIOCRACY_CORE, localized) == pytest.approx(COSINE)
+
+
+def test_unsegmented_query_sentence_is_not_a_standalone_term() -> None:
+    core = ("Google Colab LLM and Antigravity Agent Integration", "Google Colab")
+    localized: dict[LanguageCode, str] = {
+        "zh": "云端环境与 Google Colab 中的大语言模型编程\n"
+        "面向AI驱动软件开发的先进笔记本架构\n"
+        "分布式AI代码生成智能体的双向通信协议\n"
+        "基于云端Jupyter笔记本的协同大模型软件合成环境\n"
+        "如何将 Google Colab 的 LLM 连接到 Antigravity 进行协同编程"
+    }
+    on_topic = "Google Antigravity 使用入门"
+    assert _score(on_topic, "zh", core, localized) == pytest.approx(COSINE)
+    assert _score("红烧肉的家常做法", "zh", core, localized) == pytest.approx(PENALIZED)

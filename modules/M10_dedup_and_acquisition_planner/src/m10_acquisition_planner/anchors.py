@@ -35,6 +35,7 @@ MIN_ANCHOR_TOKEN_LENGTH: int = 3
 MIN_NON_LATIN_TOKEN_LENGTH: int = 2
 MIN_SINGLE_ANCHOR_LENGTH: int = 4
 MIN_PLURAL_STEM_LENGTH: int = 5
+MAX_NON_LATIN_TERM_LENGTH: int = 16
 MIN_MULTI_TOKEN_MATCH: int = 2
 MIN_CONSENSUS_QUERY_LINES: int = 2
 MIN_INFLECTED_LENGTH: int = 8
@@ -74,10 +75,14 @@ class LexicalAnchorIndex(BaseModel, frozen=True, extra="forbid"):
         return None
 
 
+def _fold(text: str) -> str:
+    return unicodedata.normalize("NFC", text.casefold())
+
+
 def _split_words(text: str) -> list[str]:
     return "".join(
         char if char.isalnum() or unicodedata.category(char).startswith("M") else " "
-        for char in text.casefold()
+        for char in _fold(text)
     ).split()
 
 
@@ -87,8 +92,8 @@ def _is_latin_word(word: str) -> bool:
     )
 
 
-def _is_significant(word: str) -> bool:
-    if word in ANCHOR_STOPWORDS:
+def _is_significant(word: str, extra_stopwords: frozenset[str] = frozenset()) -> bool:
+    if word in ANCHOR_STOPWORDS or word in extra_stopwords:
         return False
     minimum = MIN_ANCHOR_TOKEN_LENGTH if _is_latin_word(word) else MIN_NON_LATIN_TOKEN_LENGTH
     return len(word) >= minimum
@@ -109,20 +114,24 @@ def _is_specific(word: str) -> bool:
     return len(word) >= minimum
 
 
-def _single_term_anchor(words: Sequence[str]) -> tuple[str, ...] | None:
-    significant = [word for word in words if _is_significant(word)]
+def _single_term_anchor(
+    words: Sequence[str], extra_stopwords: frozenset[str] = frozenset()
+) -> tuple[str, ...] | None:
+    significant = [word for word in words if _is_significant(word, extra_stopwords)]
     if len(significant) == 1 and _is_specific(significant[0]):
         return (_stem_token(significant[0]),)
     return None
 
 
-def _segment_anchors(segment: str) -> tuple[list[tuple[str, ...]], set[str]]:
+def _segment_anchors(
+    segment: str, extra_stopwords: frozenset[str] = frozenset()
+) -> tuple[list[tuple[str, ...]], set[str]]:
     words = _split_words(segment)
     phrases: list[tuple[str, ...]] = []
     tokens: set[str] = set()
     run: list[str] = []
     for raw_word in [*words, ""]:
-        if _is_significant(raw_word):
+        if _is_significant(raw_word, extra_stopwords):
             stemmed = _stem_token(raw_word)
             tokens.add(stemmed)
             run.append(stemmed)
@@ -130,18 +139,20 @@ def _segment_anchors(segment: str) -> tuple[list[tuple[str, ...]], set[str]]:
         if len(run) >= MIN_MULTI_TOKEN_MATCH:
             phrases.append(tuple(run))
         run = []
-    single_term = _single_term_anchor(words)
+    single_term = _single_term_anchor(words, extra_stopwords)
     if single_term is not None:
         phrases.append(single_term)
     return phrases, tokens
 
 
-def extract_anchors(anchor_texts: Sequence[str]) -> AnchorSet:
+def extract_anchors(
+    anchor_texts: Sequence[str], extra_stopwords: frozenset[str] = frozenset()
+) -> AnchorSet:
     phrases: list[tuple[str, ...]] = []
     tokens: set[str] = set()
     for text in anchor_texts:
         for segment in SEGMENT_SPLIT_PATTERN.split(text):
-            segment_phrases, segment_tokens = _segment_anchors(segment)
+            segment_phrases, segment_tokens = _segment_anchors(segment, extra_stopwords)
             phrases.extend(segment_phrases)
             tokens.update(segment_tokens)
     return AnchorSet(phrases=tuple(dict.fromkeys(phrases)), tokens=frozenset(tokens))
@@ -156,7 +167,7 @@ def _merge_anchor_sets(first: AnchorSet, second: AnchorSet) -> AnchorSet:
 
 
 def _is_content_word(word: str) -> bool:
-    if word in FOREIGN_FUNCTION_WORDS or not _is_significant(word):
+    if not _is_significant(word, FOREIGN_FUNCTION_WORDS):
         return False
     has_letter_case = word.upper() != word
     return len(word) >= MIN_SINGLE_ANCHOR_LENGTH if has_letter_case else _is_specific(word)
@@ -175,7 +186,7 @@ def _line_mentions(token: str, folded_line: str, line_tokens: frozenset[str]) ->
 
 
 def _consensus_tokens(lines: Sequence[str]) -> tuple[str, ...]:
-    line_tokens = [(line.casefold(), _content_tokens(line)) for line in lines]
+    line_tokens = [(_fold(line), _content_tokens(line)) for line in lines]
     counts = {
         token: sum(1 for folded, tokens in line_tokens if _line_mentions(token, folded, tokens))
         for token in sorted(frozenset[str]().union(*(tokens for _, tokens in line_tokens)))
@@ -187,16 +198,32 @@ def _consensus_tokens(lines: Sequence[str]) -> tuple[str, ...]:
 
 
 def _shares_core_language(core: AnchorSet, lines: Sequence[str]) -> bool:
+    if not core.tokens:
+        return False
     shared = sum(
-        1 for line in lines if len(_content_tokens(line) & core.tokens) >= MIN_MULTI_TOKEN_MATCH
+        1
+        for line in lines
+        if passes_lexical_anchor(line, core)
+        or len(_content_tokens(line) & core.tokens) >= MIN_MULTI_TOKEN_MATCH
     )
     return shared * 2 >= len(lines)
 
 
+def _has_single_term(anchors: AnchorSet) -> bool:
+    return any(
+        len(phrase) == 1
+        and (_is_latin_word(phrase[0]) or len(phrase[0]) <= MAX_NON_LATIN_TERM_LENGTH)
+        for phrase in anchors.phrases
+    )
+
+
 def _localized_anchors(core: AnchorSet, text: str) -> AnchorSet:
-    strict = _merge_anchor_sets(core, extract_anchors((text,)))
     lines = tuple(dict.fromkeys(line.strip() for line in text.splitlines() if line.strip()))
     if _shares_core_language(core, lines):
+        return core
+    localized_strict = extract_anchors((text,), extra_stopwords=FOREIGN_FUNCTION_WORDS)
+    strict = _merge_anchor_sets(core, localized_strict)
+    if _has_single_term(localized_strict) and not _has_single_term(core):
         return strict
     consensus = _consensus_tokens(lines)
     segments = (_content_tokens(segment) for segment in SEGMENT_SPLIT_PATTERN.split(text))
@@ -231,7 +258,7 @@ def _word_present(word: str, candidate_tokens: frozenset[str], folded_text: str)
 def passes_lexical_anchor(candidate_text: str, anchors: AnchorSet) -> bool:
     if not anchors.tokens:
         return True
-    folded_text = candidate_text.casefold()
+    folded_text = _fold(candidate_text)
     candidate_tokens = frozenset(
         _stem_token(word) for word in _split_words(folded_text) if _is_significant(word)
     )
