@@ -14,6 +14,31 @@ ISBN10_PATTERN: re.Pattern[str] = re.compile(r"^\d{9}[\dX]$")
 ISBN13_LENGTH: int = 13
 MIN_VALID_YEAR: int = 1500
 MAX_VALID_YEAR: int = 2100
+MAX_QUERY_TOKENS: int = 5
+MAX_QUERY_LENGTH: int = 120
+QUERY_BRACKETS_PATTERN: re.Pattern[str] = re.compile(r"[()\[\]{}]")
+QUERY_EDGE_PUNCTUATION: str = ",;:?!\"'"
+BOOLEAN_OPERATORS: frozenset[str] = frozenset({"AND", "OR", "NOT"})
+QUERY_FILLER_WORDS: frozenset[str] = frozenset(
+    {
+        "a",
+        "about",
+        "an",
+        "and",
+        "at",
+        "by",
+        "for",
+        "from",
+        "in",
+        "into",
+        "of",
+        "on",
+        "or",
+        "the",
+        "to",
+        "with",
+    }
+)
 
 
 def clean_plain_text(raw_text: str | None) -> str:
@@ -56,6 +81,16 @@ def require_json_object(payload: JsonValue, source_name: str) -> dict[str, JsonV
         message = f"{source_name} returned a non-object JSON payload"
         raise ProviderResponseInvalid(message)
     return payload
+
+
+def require_json_object_field(
+    payload: dict[str, JsonValue], source_name: str, field_name: str
+) -> dict[str, JsonValue]:
+    value = payload.get(field_name)
+    if not isinstance(value, dict):
+        message = f"{source_name} payload field '{field_name}' is not an object"
+        raise ProviderResponseInvalid(message)
+    return value
 
 
 def require_json_list(value: JsonValue, source_name: str, field_name: str) -> list[JsonValue]:
@@ -125,3 +160,73 @@ def collect_round_robin(
                 if len(selected) >= limit:
                     return tuple(selected)
     return tuple(selected)
+
+
+def _deduplicate_tokens(tokens: Sequence[str]) -> list[str]:
+    seen: set[str] = set()
+    unique: list[str] = []
+    for token in tokens:
+        folded = token.casefold()
+        if folded not in seen:
+            seen.add(folded)
+            unique.append(token)
+    return unique
+
+
+def _strip_edge_operators(tokens: list[str]) -> list[str]:
+    trimmed = list(tokens)
+    while trimmed and trimmed[0] in BOOLEAN_OPERATORS:
+        trimmed.pop(0)
+    while trimmed and trimmed[-1] in BOOLEAN_OPERATORS:
+        trimmed.pop()
+    return trimmed
+
+
+def _compact_query_tokens(tokens: Sequence[str]) -> list[str]:
+    content = [
+        token
+        for token in tokens
+        if token in BOOLEAN_OPERATORS or token.casefold() not in QUERY_FILLER_WORDS
+    ]
+    selected = _deduplicate_tokens(content if content else tokens)[:MAX_QUERY_TOKENS]
+    cleaned = _strip_edge_operators(selected)
+    if cleaned:
+        return cleaned
+    fallback = [token for token in tokens if token not in BOOLEAN_OPERATORS]
+    return _deduplicate_tokens(fallback if fallback else tokens)[:MAX_QUERY_TOKENS]
+
+
+def _truncate_query_length(text: str) -> str:
+    if len(text) <= MAX_QUERY_LENGTH:
+        return text
+    sliced = text[:MAX_QUERY_LENGTH].rstrip()
+    if " " in sliced:
+        head = sliced.rsplit(" ", 1)[0].strip()
+        if head:
+            return head
+    return sliced
+
+
+def normalize_search_term(raw_term: str) -> str:
+    collapsed = WHITESPACE_PATTERN.sub(" ", QUERY_BRACKETS_PATTERN.sub(" ", raw_term)).strip()
+    tokens = [
+        cleaned for token in collapsed.split() if (cleaned := token.strip(QUERY_EDGE_PUNCTUATION))
+    ]
+    if not tokens:
+        return ""
+    chosen = _compact_query_tokens(tokens) if len(tokens) > MAX_QUERY_TOKENS else tokens
+    return _truncate_query_length(" ".join(chosen))
+
+
+def query_normalization_log_payload(
+    provider_name: str,
+    language: str,
+    original_length: int,
+    normalized_length: int,
+) -> dict[str, LogValue]:
+    return {
+        "provider": provider_name,
+        "language": language,
+        "original_length": original_length,
+        "normalized_length": normalized_length,
+    }

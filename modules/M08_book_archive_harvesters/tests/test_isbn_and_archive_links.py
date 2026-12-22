@@ -24,9 +24,10 @@ from m08_books_archives.providers_open_library import (
     parse_open_library_document,
 )
 
-EXPECTED_ARCHIVE_FIELDS: str = "identifier,title,creator,date,language,licenseurl,description"
+EXPECTED_ARCHIVE_FIELDS: str = "identifier,title,creator,date,language,licenseurl,description,isbn"
 EXPECTED_OPEN_LIBRARY_FIELDS: str = (
-    "key,title,subtitle,author_name,first_publish_year,isbn,language,ebook_access,first_sentence"
+    "key,title,subtitle,author_name,first_publish_year,isbn,language,"
+    "ebook_access,first_sentence,ia,edition_count,ratings_average"
 )
 
 
@@ -110,17 +111,19 @@ def _completed_log_payload(log_file: Path) -> dict[str, JsonValue]:
 
 def _archive_stub_responses() -> dict[str, JsonValue]:
     return {
-        "https://archive.org/services/search/v1/scrape": {
-            "items": [
-                {"identifier": "book_one", "title": "Book One", "language": "eng"},
-                {
-                    "identifier": "book_two",
-                    "title": "Book Two",
-                    "language": "eng",
-                    "isbn": "978-0-13-463837-9",
-                },
-                {"identifier": "book_three", "title": "Book Three", "language": "eng"},
-            ]
+        "https://archive.org/advancedsearch.php": {
+            "response": {
+                "docs": [
+                    {"identifier": "book_one", "title": "Book One", "language": "eng"},
+                    {
+                        "identifier": "book_two",
+                        "title": "Book Two",
+                        "language": "eng",
+                        "isbn": "978-0-13-463837-9",
+                    },
+                    {"identifier": "book_three", "title": "Book Three", "language": "eng"},
+                ]
+            }
         },
         "https://archive.org/metadata/book_one": {
             "metadata": {"isbn": ["0-13-463837-9", "978-3-030-81464-9"]},
@@ -214,7 +217,7 @@ def _open_library_public_doc() -> dict[str, JsonValue]:
     }
 
 
-def test_open_library_public_ia_builds_safe_archive_links_without_changing_fields(
+def test_open_library_public_ia_builds_safe_archive_links_with_expected_fields(
     tmp_path: Path,
 ) -> None:
     assert OPEN_LIBRARY_FIELDS == EXPECTED_OPEN_LIBRARY_FIELDS

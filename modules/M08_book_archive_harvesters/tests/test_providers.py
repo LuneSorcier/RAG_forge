@@ -4,7 +4,7 @@ import pytest
 
 from m06_harvest_core.contracts import ProviderResponseInvalid
 from m08_books_archives.fixtures_spec import english_fixture_query, russian_fixture_query
-from m08_books_archives.parsing import normalize_isbn, preferred_isbn
+from m08_books_archives.parsing import normalize_isbn, normalize_search_term, preferred_isbn
 from m08_books_archives.providers_internet_archive import (
     archive_download_links,
     archive_search_request,
@@ -89,9 +89,13 @@ def test_archive_formats_and_links() -> None:
 
 
 def test_archive_search_request_and_item() -> None:
-    _, params = archive_search_request("rag", "zh", 10)
+    url, params = archive_search_request("rag", "zh", 10)
+    assert url == "https://archive.org/advancedsearch.php"
     assert params["q"] == "(rag) AND mediatype:texts AND language:(chi OR Chinese)"
-    assert params["count"] == "100"
+    assert params["rows"] == "10"
+    assert params["output"] == "json"
+    assert params["sort[]"] == "downloads desc"
+    assert params["fl[]"] == "identifier,title,creator,date,language,licenseurl,description,isbn"
     item: dict[str, JsonValue] = {"identifier": "abc", "title": "T", "language": "Chinese"}
     candidate = parse_archive_item(item, ("https://archive.org/download/abc/a.pdf",), "zh")
     assert candidate is not None
@@ -114,3 +118,11 @@ def test_archive_search_request_and_item() -> None:
 def test_queries_use_book_queries_only() -> None:
     assert english_fixture_query().language_queries[0].academic_queries == ()
     assert russian_fixture_query().language_queries[0].book_queries
+
+
+def test_normalize_search_term_handles_dangling_operators_and_length_cap() -> None:
+    assert normalize_search_term("alpha beta gamma delta OR epsilon") == "alpha beta gamma delta"
+    assert normalize_search_term("the and of in to for on") == "the and of in to"
+    long_word = "sociocracy" * 20
+    assert len(normalize_search_term(long_word)) == 120
+    assert normalize_search_term("() : ;") == ""

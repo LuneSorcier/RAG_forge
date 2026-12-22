@@ -21,23 +21,27 @@ from m08_books_archives.parsing import (
     first_string,
     first_year,
     mapping_value,
+    normalize_search_term,
     preferred_isbn,
+    query_normalization_log_payload,
     require_json_list,
     require_json_object,
+    require_json_object_field,
     search_log_payload,
     string_list,
     string_value,
 )
 from m08_books_archives.providers_open_library import MODULE_ID
 
-ARCHIVE_SEARCH_URL: str = "https://archive.org/services/search/v1/scrape"
+ARCHIVE_SEARCH_URL: str = "https://archive.org/advancedsearch.php"
 ARCHIVE_METADATA_URL: str = "https://archive.org/metadata"
 ARCHIVE_DOWNLOAD_URL: str = "https://archive.org/download"
 ARCHIVE_DETAILS_URL: str = "https://archive.org/details"
 ARCHIVE_PROVIDER_NAME: str = "internet_archive"
 ARCHIVE_PRIORITY_RANK: int = 9
-ARCHIVE_SCRAPE_MIN_COUNT: int = 100
-ARCHIVE_FIELDS: str = "identifier,title,creator,date,language,licenseurl,description"
+ARCHIVE_FIELDS: str = "identifier,title,creator,date,language,licenseurl,description,isbn"
+ARCHIVE_SORT_ORDER: str = "downloads desc"
+ARCHIVE_OUTPUT_FORMAT: str = "json"
 PLAIN_TEXT_FORMATS: frozenset[str] = frozenset({"djvutxt", "text", "txt", "plain text"})
 PROTECTED_FORMAT_WORDS: frozenset[str] = frozenset({"encrypted", "lcp", "acs", "drm"})
 PDF_FORMAT_RANK: int = 0
@@ -48,10 +52,16 @@ TEXT_FORMAT_RANK: int = 2
 def archive_search_request(
     term: str, language: LanguageCode, limit: int
 ) -> tuple[str, dict[str, str]]:
+    cleaned = normalize_search_term(term)
     language_clause = internet_archive_language_clause(language)
-    clauses = f"({term.strip()}) AND mediatype:texts AND {language_clause}"
-    count = max(limit, ARCHIVE_SCRAPE_MIN_COUNT)
-    params = {"q": clauses, "fields": ARCHIVE_FIELDS, "count": str(count)}
+    clauses = f"({cleaned}) AND mediatype:texts AND {language_clause}"
+    params = {
+        "q": clauses,
+        "fl[]": ARCHIVE_FIELDS,
+        "sort[]": ARCHIVE_SORT_ORDER,
+        "rows": str(limit),
+        "output": ARCHIVE_OUTPUT_FORMAT,
+    }
     return (ARCHIVE_SEARCH_URL, params)
 
 
@@ -195,7 +205,7 @@ class InternetArchiveProvider(HarvestProvider):
             buckets = [
                 self._search_term(term, lang_group.language, limit, http)
                 for term in lang_group.book_queries
-                if term.strip()
+                if normalize_search_term(term)
             ]
             results.extend(collect_round_robin(buckets, limit))
         self._logger.event(
@@ -209,9 +219,21 @@ class InternetArchiveProvider(HarvestProvider):
     def _search_term(
         self, term: str, language: LanguageCode, limit: int, http: PoliteHttpClient
     ) -> tuple[DiscoveredCandidate, ...]:
-        url, params = archive_search_request(term, language, limit)
+        raw_collapsed = " ".join(term.split())
+        normalized = normalize_search_term(term)
+        if normalized != raw_collapsed:
+            self._logger.event(
+                MODULE_ID,
+                "INFO",
+                "query_term_normalized",
+                query_normalization_log_payload(
+                    ARCHIVE_PROVIDER_NAME, language, len(raw_collapsed), len(normalized)
+                ),
+            )
+        url, params = archive_search_request(normalized, language, limit)
         payload = require_json_object(http.get_json(url, params), ARCHIVE_PROVIDER_NAME)
-        items = require_json_list(payload.get("items"), ARCHIVE_PROVIDER_NAME, "items")
+        response = require_json_object_field(payload, ARCHIVE_PROVIDER_NAME, "response")
+        items = require_json_list(response.get("docs"), ARCHIVE_PROVIDER_NAME, "response.docs")
         found: list[DiscoveredCandidate] = []
         for raw_item in items:
             if len(found) >= limit:
