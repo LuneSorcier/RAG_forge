@@ -160,66 +160,78 @@ class LocalOpenAiServer:
     ) -> Iterable[bytes]:
         method, path, authorization, body_text = self._record_request(environ)
         if method == "GET" and path.endswith("/models"):
-            status_code, content_type, payload = self._serve_models(authorization)
+            status_code, content_type, payload, extra_headers = self._serve_models(authorization)
         elif method == "POST" and path.endswith("/chat/completions"):
-            status_code, content_type, payload = self._serve_completion(authorization, body_text)
+            status_code, content_type, payload, extra_headers = self._serve_completion(
+                authorization, body_text
+            )
         else:
-            status_code, content_type, payload = (
+            status_code, content_type, payload, extra_headers = (
                 404,
                 "application/json",
                 b'{"error": {"message": "Not found"}}',
+                (),
             )
         headers = [
             ("Content-Type", content_type),
             ("Content-Length", str(len(payload))),
+            *extra_headers,
         ]
         start_response(_status_line(status_code), headers)
         return [payload]
 
-    def _serve_models(self, authorization: str | None) -> tuple[int, str, bytes]:
+    def _serve_models(
+        self, authorization: str | None
+    ) -> tuple[int, str, bytes, tuple[tuple[str, str], ...]]:
         with self._lock:
             cfg = self._models_response
         if cfg.delay_seconds > 0:
             self._stop_event.wait(cfg.delay_seconds)
         if cfg.raw_body is not None:
-            return (cfg.status_code, cfg.content_type, cfg.raw_body)
+            return (cfg.status_code, cfg.content_type, cfg.raw_body, ())
         if cfg.status_code == HTTP_NO_CONTENT_STATUS:
-            return (cfg.status_code, cfg.content_type, b"")
+            return (cfg.status_code, cfg.content_type, b"", ())
         if cfg.status_code != HTTP_OK_STATUS:
             payload = build_error_payload(authorization, echo_auth=cfg.echo_auth_in_error)
-            return (cfg.status_code, cfg.content_type, payload)
-        return (HTTP_OK_STATUS, cfg.content_type, build_models_payload(cfg.model))
+            return (cfg.status_code, cfg.content_type, payload, ())
+        return (HTTP_OK_STATUS, cfg.content_type, build_models_payload(cfg.model), ())
 
     def _render_completion(
         self,
         scripted: ScriptedCompletion,
         call_index: int,
         authorization: str | None,
-    ) -> tuple[int, str, bytes]:
+    ) -> tuple[int, str, bytes, tuple[tuple[str, str], ...]]:
         if scripted.delay_seconds > 0:
             self._stop_event.wait(scripted.delay_seconds)
         if scripted.raw_body is not None:
-            return (scripted.status_code, scripted.content_type, scripted.raw_body)
+            return (
+                scripted.status_code,
+                scripted.content_type,
+                scripted.raw_body,
+                scripted.extra_headers,
+            )
         if scripted.status_code == HTTP_NO_CONTENT_STATUS:
-            return (scripted.status_code, scripted.content_type, b"")
+            return (scripted.status_code, scripted.content_type, b"", scripted.extra_headers)
         if scripted.status_code != HTTP_OK_STATUS:
             payload = build_error_payload(
                 authorization,
                 echo_auth=scripted.echo_auth_in_error,
                 error_message=scripted.error_message,
             )
-            return (scripted.status_code, scripted.content_type, payload)
+            return (scripted.status_code, scripted.content_type, payload, scripted.extra_headers)
         return (
             HTTP_OK_STATUS,
             scripted.content_type,
             build_completion_payload(scripted, call_index),
+            scripted.extra_headers,
         )
 
     def _serve_ping(
         self,
         authorization: str | None,
         requested_model: str,
-    ) -> tuple[int, str, bytes]:
+    ) -> tuple[int, str, bytes, tuple[tuple[str, str], ...]]:
         with self._lock:
             self._completion_counter += 1
             call_index = self._completion_counter
@@ -229,7 +241,7 @@ class LocalOpenAiServer:
             return self._render_completion(ping_cfg, call_index, authorization)
         if requested_model != known_model:
             payload = json.dumps({"error": {"message": f"Model '{requested_model}' not found"}})
-            return (404, "application/json", payload.encode("utf-8"))
+            return (404, "application/json", payload.encode("utf-8"), ())
         return self._render_completion(
             ScriptedCompletion(content="ok", model=known_model),
             call_index,
@@ -238,7 +250,7 @@ class LocalOpenAiServer:
 
     def _serve_completion(
         self, authorization: str | None, body_text: str
-    ) -> tuple[int, str, bytes]:
+    ) -> tuple[int, str, bytes, tuple[tuple[str, str], ...]]:
         ping_model = parse_ping_model(body_text)
         if ping_model is not None:
             return self._serve_ping(authorization, ping_model)

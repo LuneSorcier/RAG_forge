@@ -132,38 +132,56 @@ def _embedding_only_score(
     return item.cosine_score * LEXICAL_ANCHOR_PENALTY_FACTOR
 
 
+def _ranked_for_item(
+    item: CosineScored,
+    verdict: LlmVerdict | None,
+    anchors: tuple[tuple[tuple[str, ...], ...], frozenset[str], bool],
+) -> RankedSource:
+    if verdict is None:
+        phrases, anchor_tokens, anchor_is_latin = anchors
+        return RankedSource(
+            scored=item,
+            llm_score=None,
+            semantic_score=_embedding_only_score(
+                item, phrases, anchor_tokens, anchor_is_latin=anchor_is_latin
+            ),
+            rationale=EMBEDDING_ONLY_RATIONALE,
+        )
+    return RankedSource(
+        scored=item,
+        llm_score=verdict.score,
+        semantic_score=0.5 * item.cosine_score + 0.5 * verdict.score,
+        rationale=verdict.rationale,
+    )
+
+
 def combine_scores(
     shortlist: Sequence[CosineScored],
-    verdicts: Sequence[LlmVerdict] | None,
+    verdicts: Sequence[LlmVerdict | None] | None,
     *,
     anchor_texts: Sequence[str] = (),
 ) -> tuple[RankedSource, ...]:
+    anchors = _extract_anchors(anchor_texts)
     if verdicts is None:
-        phrases, anchor_tokens, anchor_is_latin = _extract_anchors(anchor_texts)
-        return tuple(
-            RankedSource(
-                scored=item,
-                llm_score=None,
-                semantic_score=_embedding_only_score(
-                    item, phrases, anchor_tokens, anchor_is_latin=anchor_is_latin
-                ),
-                rationale=EMBEDDING_ONLY_RATIONALE,
-            )
-            for item in shortlist
-        )
+        return tuple(_ranked_for_item(item, None, anchors) for item in shortlist)
     return tuple(
-        RankedSource(
-            scored=item,
-            llm_score=verdict.score,
-            semantic_score=0.5 * item.cosine_score + 0.5 * verdict.score,
-            rationale=verdict.rationale,
-        )
+        _ranked_for_item(item, verdict, anchors)
         for item, verdict in zip(shortlist, verdicts, strict=True)
     )
 
 
-def rank_sources(ranked: Sequence[RankedSource], min_score: float) -> tuple[RankedSource, ...]:
-    kept = [item for item in ranked if item.semantic_score >= min_score]
+def rank_sources(
+    ranked: Sequence[RankedSource],
+    min_score: float,
+    *,
+    fallback_min_score: float | None = None,
+) -> tuple[RankedSource, ...]:
+    unscored_floor = min_score if fallback_min_score is None else fallback_min_score
+    kept = [
+        item
+        for item in ranked
+        if item.semantic_score >= (unscored_floor if item.llm_score is None else min_score)
+    ]
     return tuple(
         sorted(
             kept,

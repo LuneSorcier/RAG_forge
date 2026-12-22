@@ -1,3 +1,5 @@
+import hashlib
+import json
 import math
 from collections.abc import Mapping, Sequence
 
@@ -5,7 +7,12 @@ from pydantic import BaseModel, Field
 
 from m02_runtime.api import RuntimeContext
 from m02_runtime.contracts import LanguageCode
-from m03_llm_gateway.contracts import LlmGateway, LlmInvalidOutput, LlmUnavailable
+from m03_llm_gateway.contracts import (
+    CompletionRequest,
+    LlmGateway,
+    LlmInvalidOutput,
+    LlmUnavailable,
+)
 from m04_embeddings.contracts import EmbeddingEngine
 from m10_acquisition_planner.contracts import MODULE_ID, CandidateScore, ScoreBatch
 from m10_acquisition_planner.merging import MergedSource
@@ -127,27 +134,112 @@ def _verdicts_for_batch(scores: Sequence[CandidateScore], size: int) -> tuple[Ll
     )
 
 
+def _normalize_payload_text(text: str) -> str:
+    normalized = text.replace("\r\n", "\n").replace("\r", "\n")
+    lines = [" ".join(line.split()) for line in normalized.split("\n")]
+    return "\n".join(lines).strip()
+
+
+def batch_request_cache_key(request: CompletionRequest) -> str:
+    payload = {
+        "system_prompt": _normalize_payload_text(request.system_prompt),
+        "user_prompt": _normalize_payload_text(request.user_prompt),
+        "temperature": request.temperature,
+    }
+    encoded = json.dumps(
+        payload,
+        sort_keys=True,
+        ensure_ascii=False,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _handle_batch_failure(
+    context: RuntimeContext,
+    error: LlmUnavailable | LlmInvalidOutput,
+    verdicts: list[LlmVerdict | None],
+    batch_start: int,
+    total_count: int,
+) -> tuple[LlmVerdict | None, ...] | None:
+    retained = len(verdicts)
+    unscored = total_count - retained
+    context.logger.event(
+        MODULE_ID,
+        "WARNING",
+        "llm_ranking_partial" if retained > 0 else "llm_ranking_unavailable",
+        {
+            "error": type(error).__name__,
+            "batch_start": batch_start,
+            "retained_count": retained,
+            "unscored_count": unscored,
+        },
+    )
+    if retained == 0:
+        return None
+    verdicts.extend([None] * unscored)
+    return tuple(verdicts)
+
+
+class LlmBatchScorer:
+    def __init__(self, llm: LlmGateway) -> None:
+        self._llm = llm
+        self._cache: dict[str, tuple[LlmVerdict, ...]] = {}
+
+    @property
+    def cached_batch_count(self) -> int:
+        return len(self._cache)
+
+    def _score_batch(
+        self,
+        context: RuntimeContext,
+        request: CompletionRequest,
+        batch_start: int,
+        batch_len: int,
+    ) -> tuple[LlmVerdict, ...]:
+        cache_key = batch_request_cache_key(request)
+        cached = self._cache.get(cache_key)
+        if cached is not None:
+            context.logger.event(
+                MODULE_ID,
+                "INFO",
+                "llm_ranking_batch_cache_hit",
+                {
+                    "batch_start": batch_start,
+                    "batch_size": batch_len,
+                    "payload_sha256": cache_key,
+                },
+            )
+            return cached
+        result = self._llm.complete(request, ScoreBatch)
+        batch_verdicts = _verdicts_for_batch(result.value.scores, batch_len)
+        self._cache[cache_key] = batch_verdicts
+        return batch_verdicts
+
+    def score(
+        self,
+        context: RuntimeContext,
+        topic: tuple[str, tuple[str, ...]],
+        shortlist: Sequence[CosineScored],
+        batch_size: int,
+    ) -> tuple[LlmVerdict | None, ...] | None:
+        verdicts: list[LlmVerdict | None] = []
+        for start in range(0, len(shortlist), batch_size):
+            context.cancel.raise_if_cancelled()
+            batch = [item.source for item in shortlist[start : start + batch_size]]
+            request = build_score_request(topic[0], topic[1], batch)
+            try:
+                verdicts.extend(self._score_batch(context, request, start, len(batch)))
+            except (LlmUnavailable, LlmInvalidOutput) as error:
+                return _handle_batch_failure(context, error, verdicts, start, len(shortlist))
+        return tuple(verdicts)
+
+
 def score_with_llm(
     context: RuntimeContext,
     llm: LlmGateway,
     topic: tuple[str, tuple[str, ...]],
     shortlist: Sequence[CosineScored],
     batch_size: int,
-) -> tuple[LlmVerdict, ...] | None:
-    verdicts: list[LlmVerdict] = []
-    for start in range(0, len(shortlist), batch_size):
-        context.cancel.raise_if_cancelled()
-        batch = [item.source for item in shortlist[start : start + batch_size]]
-        request = build_score_request(topic[0], topic[1], batch)
-        try:
-            result = llm.complete(request, ScoreBatch)
-        except (LlmUnavailable, LlmInvalidOutput) as error:
-            context.logger.event(
-                MODULE_ID,
-                "WARNING",
-                "llm_ranking_unavailable",
-                {"error": type(error).__name__, "batch_start": start},
-            )
-            return None
-        verdicts.extend(_verdicts_for_batch(result.value.scores, len(batch)))
-    return tuple(verdicts)
+) -> tuple[LlmVerdict | None, ...] | None:
+    return LlmBatchScorer(llm).score(context, topic, shortlist, batch_size)

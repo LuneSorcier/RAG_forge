@@ -83,7 +83,7 @@ providers:
     document_query_variants: true
 ranking:
   shortlist_factor: 3
-  llm_batch_size: 10
+  llm_batch_size: 20
   min_semantic_score: 0.35
   fallback_min_semantic_score: 0.50
   max_language_share: 0.5

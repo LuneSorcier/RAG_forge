@@ -5,7 +5,7 @@ from typing import override
 import pytest
 from pydantic import ValidationError
 
-from m02_runtime.api import RuntimeContext, open_runtime
+from m02_runtime.api import RuntimeContext, open_runtime, write_section
 from m02_runtime.contracts import RuntimeOpenRequest
 from m03_llm_gateway.api import FakeLlmGateway
 from m04_embeddings.api import FakeEmbeddingEngine
@@ -181,8 +181,10 @@ def test_enrichment_queries_unpaywall_when_publisher_or_non_pdf_links_exist(
             topic_slug="sea-pineapple", candidates=items, provider_statuses=()
         ),
     )
+    write_section(context, "ranking", RankingSettings(fallback_min_semantic_score=0.0))
     plan = build_plan(context, request, adapters)
-    assert locator.calls == ["10.1007/s1", "10.1016/s1", "10.1111/w1", "10.1000/rg1"]
+    assert set(locator.calls) == {"10.1007/s1", "10.1016/s1", "10.1111/w1", "10.1000/rg1"}
+    assert len(locator.calls) == 4
     springer = next(item for item in plan.items if item.doi == "10.1007/s1")
     assert [(link.url, link.channel) for link in springer.download_links] == [
         ("https://repo.edu/bitstreams/1/content", "open_access_locator"),

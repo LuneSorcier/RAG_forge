@@ -10,11 +10,13 @@ from m10_acquisition_planner.contracts import (
     PlannerAdapters,
     RankingMode,
     RankingSettings,
+    SourceRole,
 )
 from m10_acquisition_planner.enrichment import enrich_open_links
 from m10_acquisition_planner.merging import MergedSource, deduplicate
-from m10_acquisition_planner.scoring import CosineScored, score_with_llm, shortlist_by_cosine
+from m10_acquisition_planner.scoring import LlmVerdict, score_with_llm, shortlist_by_cosine
 from m10_acquisition_planner.selection import (
+    RankedSource,
     choose_slots,
     combine_scores,
     rank_sources,
@@ -67,21 +69,37 @@ def _localized_query_map(
     return localized
 
 
-def _enrich_shortlist(
+def _enrich_slots(
     context: RuntimeContext,
-    shortlist: tuple[CosineScored, ...],
+    slots: tuple[tuple[RankedSource, SourceRole], ...],
     adapters: PlannerAdapters,
-) -> tuple[CosineScored, ...]:
+) -> tuple[tuple[RankedSource, SourceRole], ...]:
     enriched = enrich_open_links(
         context,
-        tuple(item.source for item in shortlist),
+        tuple(item.scored.source for item, _ in slots),
         adapters.locator,
         adapters.http,
     )
     return tuple(
-        item.model_copy(update={"source": source})
-        for item, source in zip(shortlist, enriched, strict=True)
+        (
+            item.model_copy(update={"scored": item.scored.model_copy(update={"source": source})}),
+            role,
+        )
+        for (item, role), source in zip(slots, enriched, strict=True)
     )
+
+
+def _resolve_ranking_mode(
+    verdicts: tuple[LlmVerdict | None, ...] | None,
+    items: tuple[PlannedSourceItem, ...],
+) -> RankingMode:
+    if verdicts is None:
+        return "embedding_only"
+    if not any(verdict is None for verdict in verdicts):
+        return "embedding_plus_llm"
+    if any(item.llm_score is not None for item in items):
+        return "hybrid_partial"
+    return "embedding_only"
 
 
 def _rank_items(
@@ -100,27 +118,23 @@ def _rank_items(
         localized_queries=_localized_query_map(brief),
     )
     context.cancel.raise_if_cancelled()
-    shortlist = _enrich_shortlist(context, shortlist, adapters)
-    context.cancel.raise_if_cancelled()
     topic = (brief.canonical_title, brief.core_themes)
     verdicts = score_with_llm(context, adapters.llm, topic, shortlist, settings.llm_batch_size)
-    ranking_mode: RankingMode = "embedding_only" if verdicts is None else "embedding_plus_llm"
-    min_score = (
-        settings.fallback_min_semantic_score
-        if ranking_mode == "embedding_only"
-        else settings.min_semantic_score
-    )
     ranked = rank_sources(
         combine_scores(shortlist, verdicts, anchor_texts=anchor_texts),
-        min_score,
+        settings.min_semantic_score,
+        fallback_min_score=settings.fallback_min_semantic_score,
     )
     slots = choose_slots(
         ranked, brief.source_budget, brief.reserve_budget, settings.max_language_share
     )
+    context.cancel.raise_if_cancelled()
+    enriched_slots = _enrich_slots(context, slots, adapters)
     items = tuple(
-        to_planned_item(rank, item, role) for rank, (item, role) in enumerate(slots, start=1)
+        to_planned_item(rank, item, role)
+        for rank, (item, role) in enumerate(enriched_slots, start=1)
     )
-    return ranking_mode, items
+    return _resolve_ranking_mode(verdicts, items), items
 
 
 def build_plan(
