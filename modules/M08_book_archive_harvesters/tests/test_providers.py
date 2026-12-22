@@ -126,3 +126,56 @@ def test_normalize_search_term_handles_dangling_operators_and_length_cap() -> No
     long_word = "sociocracy" * 20
     assert len(normalize_search_term(long_word)) == 120
     assert normalize_search_term("() : ;") == ""
+
+
+def test_normalize_search_term_preserves_balanced_fielded_phrases() -> None:
+    phrase = 'title:"Many Voices One Song"'
+    assert normalize_search_term(phrase) == phrase
+    _, ol_params = open_library_request(phrase, "en", 5)
+    assert ol_params["q"] == '(title:"Many Voices One Song") language:eng'
+    _, ia_params = archive_search_request(phrase, "en", 5)
+    assert ia_params["q"] == (
+        '(title:"Many Voices One Song") AND mediatype:texts AND language:(eng OR English)'
+    )
+
+
+def test_normalize_search_term_drops_unmatched_quotes_and_empty_phrases() -> None:
+    for raw in ('title:"Many Voices', '"Many Voices', 'Many Voices"', 'alpha "beta'):
+        cleaned = normalize_search_term(raw)
+        assert '"' not in cleaned
+        assert cleaned
+    assert normalize_search_term('""') == ""
+    assert normalize_search_term('title:""') == ""
+    assert normalize_search_term('alpha "" "   " beta') == "alpha beta"
+    assert normalize_search_term('title:"Many" "Voices') == 'title:"Many" Voices'
+
+
+def test_normalize_search_term_keeps_even_quotes_after_length_truncation() -> None:
+    spaced_phrase = 'title:"' + " ".join(["governance"] * 15) + '"'
+    unspaced_phrase = '"' + ("a" * 140) + '"'
+    mixed_phrase = ("alpha " * 16) + 'title:"' + " ".join(["sociocracy"] * 10) + '"'
+    edge_quote = ("a" * 118) + ':"hello world"'
+    for raw in (spaced_phrase, unspaced_phrase, mixed_phrase, edge_quote):
+        result = normalize_search_term(raw)
+        assert len(result) <= 120
+        assert result.count('"') % 2 == 0
+        assert normalize_search_term(result) == result
+    assert normalize_search_term(spaced_phrase)
+    assert normalize_search_term(unspaced_phrase)
+
+
+def test_normalize_search_term_preserves_repeated_boolean_operators() -> None:
+    assert (
+        normalize_search_term('sociocracy OR holacracy OR "dynamic governance" OR consent')
+        == 'sociocracy OR holacracy OR "dynamic governance"'
+    )
+    collapsed = normalize_search_term("alpha OR alpha OR beta gamma delta")
+    assert "OR OR" not in collapsed
+    assert collapsed == "alpha OR beta gamma delta"
+    assert (
+        normalize_search_term("OR alpha OR alpha OR beta gamma delta")
+        == "alpha OR beta gamma delta"
+    )
+    assert (
+        normalize_search_term("alpha AND alpha OR beta gamma delta") == "alpha AND beta gamma delta"
+    )

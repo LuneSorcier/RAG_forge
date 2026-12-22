@@ -17,7 +17,9 @@ MAX_VALID_YEAR: int = 2100
 MAX_QUERY_TOKENS: int = 5
 MAX_QUERY_LENGTH: int = 120
 QUERY_BRACKETS_PATTERN: re.Pattern[str] = re.compile(r"[()\[\]{}]")
-QUERY_EDGE_PUNCTUATION: str = ",;:?!\"'"
+QUERY_TOKEN_PATTERN: re.Pattern[str] = re.compile(r'[^\s"]*"[^"]*"|[^\s"]+')
+TRAILING_UNQUOTED_TOKEN_PATTERN: re.Pattern[str] = re.compile(r'[^\s"]+$')
+QUERY_EDGE_PUNCTUATION: str = ",;:?!'"
 BOOLEAN_OPERATORS: frozenset[str] = frozenset({"AND", "OR", "NOT"})
 QUERY_FILLER_WORDS: frozenset[str] = frozenset(
     {
@@ -162,10 +164,36 @@ def collect_round_robin(
     return tuple(selected)
 
 
+def _clean_query_token(raw_token: str) -> str | None:
+    if '"' not in raw_token:
+        cleaned = raw_token.strip(QUERY_EDGE_PUNCTUATION)
+        return cleaned if cleaned else None
+    prefix, _, remainder = raw_token.partition('"')
+    phrase = remainder[:-1].strip()
+    if not phrase.strip(QUERY_EDGE_PUNCTUATION).strip():
+        return None
+    clean_prefix = prefix.lstrip(QUERY_EDGE_PUNCTUATION)
+    return f'{clean_prefix}"{phrase}"'
+
+
+def _tokenize_search_term(raw_term: str) -> list[str]:
+    collapsed = WHITESPACE_PATTERN.sub(" ", QUERY_BRACKETS_PATTERN.sub(" ", raw_term)).strip()
+    tokens: list[str] = []
+    for raw_token in QUERY_TOKEN_PATTERN.findall(collapsed):
+        cleaned = _clean_query_token(raw_token)
+        if cleaned is not None:
+            tokens.append(cleaned)
+    return tokens
+
+
 def _deduplicate_tokens(tokens: Sequence[str]) -> list[str]:
     seen: set[str] = set()
     unique: list[str] = []
     for token in tokens:
+        if token in BOOLEAN_OPERATORS:
+            if unique and unique[-1] not in BOOLEAN_OPERATORS:
+                unique.append(token)
+            continue
         folded = token.casefold()
         if folded not in seen:
             seen.add(folded)
@@ -196,22 +224,45 @@ def _compact_query_tokens(tokens: Sequence[str]) -> list[str]:
     return _deduplicate_tokens(fallback if fallback else tokens)[:MAX_QUERY_TOKENS]
 
 
+def _strip_trailing_operator_text(text: str) -> str:
+    result = text.rstrip()
+    while result:
+        head, sep, tail = result.rpartition(" ")
+        if tail not in BOOLEAN_OPERATORS:
+            return result
+        result = head.rstrip() if sep else ""
+    return ""
+
+
+def _close_or_trim_unbalanced_quote(text: str) -> str:
+    if text.count('"') % 2 == 0:
+        return text
+    last_quote = text.rfind('"')
+    trimmed = text[: MAX_QUERY_LENGTH - 1].rstrip()
+    if last_quote < len(trimmed):
+        inner = trimmed[last_quote + 1 :].strip(QUERY_EDGE_PUNCTUATION).strip()
+        if inner:
+            return f'{trimmed}"'
+    prefix = text[:last_quote]
+    return _strip_trailing_operator_text(TRAILING_UNQUOTED_TOKEN_PATTERN.sub("", prefix).rstrip())
+
+
 def _truncate_query_length(text: str) -> str:
     if len(text) <= MAX_QUERY_LENGTH:
-        return text
+        return _close_or_trim_unbalanced_quote(text)
     sliced = text[:MAX_QUERY_LENGTH].rstrip()
     if " " in sliced:
         head = sliced.rsplit(" ", 1)[0].strip()
         if head:
-            return head
-    return sliced
+            sliced = head
+    balanced = _close_or_trim_unbalanced_quote(sliced)
+    if not balanced.endswith('"'):
+        balanced = balanced.rstrip(QUERY_EDGE_PUNCTUATION).rstrip()
+    return _strip_trailing_operator_text(balanced)
 
 
 def normalize_search_term(raw_term: str) -> str:
-    collapsed = WHITESPACE_PATTERN.sub(" ", QUERY_BRACKETS_PATTERN.sub(" ", raw_term)).strip()
-    tokens = [
-        cleaned for token in collapsed.split() if (cleaned := token.strip(QUERY_EDGE_PUNCTUATION))
-    ]
+    tokens = _tokenize_search_term(raw_term)
     if not tokens:
         return ""
     chosen = _compact_query_tokens(tokens) if len(tokens) > MAX_QUERY_TOKENS else tokens
