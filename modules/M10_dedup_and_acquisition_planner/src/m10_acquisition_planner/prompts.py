@@ -37,11 +37,13 @@ def _candidate_block(number: int, source: MergedSource) -> str:
 
 
 def _criteria_block(inclusion_criteria: Sequence[str], exclusion_criteria: Sequence[str]) -> str:
+    inclusion = [item.strip() for item in inclusion_criteria if item.strip()]
+    exclusion = [item.strip() for item in exclusion_criteria if item.strip()]
     lines: list[str] = []
-    if inclusion_criteria:
-        lines.append(f"Inclusion criteria: {'; '.join(inclusion_criteria)}")
-    if exclusion_criteria:
-        lines.append(f"Exclusion criteria: {'; '.join(exclusion_criteria)}")
+    if inclusion:
+        lines.append(f"Inclusion criteria: {'; '.join(inclusion)}")
+    if exclusion:
+        lines.append(f"Exclusion criteria: {'; '.join(exclusion)}")
     if not lines:
         return ""
     lines.append(CRITERIA_GUIDANCE)

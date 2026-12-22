@@ -140,7 +140,7 @@ def _combine_with_anchors(
         shortlist,
         verdicts,
         anchor_texts=anchor_texts,
-        localized_anchor_texts=_localized_query_map(brief),
+        localized_anchor_texts=_localized_query_map(brief, include_prompt_language=True),
         prompt_language=brief.prompt_language,
     )
     _log_lexical_penalties(context, combined)

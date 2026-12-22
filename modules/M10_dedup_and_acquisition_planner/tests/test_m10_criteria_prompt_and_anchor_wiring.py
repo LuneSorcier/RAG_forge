@@ -15,7 +15,11 @@ from m03_llm_gateway.contracts import (
 from m04_embeddings.contracts import E5_DIMENSIONS, EmbeddingBatch, EmbeddingEngine, EmbeddingUsage
 from m05_query_planner.contracts import LocalizedQuerySet, SemanticResearchBrief
 from m06_harvest_core.contracts import DiscoveredCandidate, HarvestBatch
-from m10_acquisition_planner.contracts import AcquisitionPlanRequest, PlannerAdapters
+from m10_acquisition_planner.contracts import (
+    AcquisitionPlan,
+    AcquisitionPlanRequest,
+    PlannerAdapters,
+)
 from m10_acquisition_planner.merging import deduplicate
 from m10_acquisition_planner.planner import build_plan
 from m10_acquisition_planner.prompts import build_score_request
@@ -99,6 +103,24 @@ def test_build_score_request_without_criteria_is_unchanged() -> None:
     )
 
 
+def test_build_score_request_ignores_blank_criteria() -> None:
+    batch = deduplicate((candidate("Sociocracy handbook", "https://a.example.org/1"),))
+    plain = build_score_request("Sociocracy", ("consent",), batch)
+    blank = build_score_request(
+        "Sociocracy",
+        ("consent",),
+        batch,
+        inclusion_criteria=("  ", ""),
+        exclusion_criteria=("",),
+    )
+    mixed = build_score_request(
+        "Sociocracy", ("consent",), batch, inclusion_criteria=(" ", " Handbooks ")
+    )
+    assert blank.user_prompt == plain.user_prompt
+    assert "Inclusion criteria: Handbooks\n" in mixed.user_prompt
+    assert "Exclusion criteria" not in mixed.user_prompt
+
+
 def _brief() -> SemanticResearchBrief:
     return SemanticResearchBrief(
         topic_slug="sociocracy",
@@ -146,8 +168,9 @@ def _wiring_candidates() -> tuple[DiscoveredCandidate, ...]:
     )
 
 
-def test_planner_wires_criteria_and_localized_anchors(tmp_path: Path) -> None:
-    llm = RecordingUnavailableLlm()
+def _build(
+    tmp_path: Path, brief: SemanticResearchBrief, llm: RecordingUnavailableLlm
+) -> AcquisitionPlan:
     adapters = PlannerAdapters(
         llm=llm,
         engine=FlatEmbeddingEngine(),
@@ -155,13 +178,18 @@ def test_planner_wires_criteria_and_localized_anchors(tmp_path: Path) -> None:
         http=OfflineHttpClient(),
     )
     request = AcquisitionPlanRequest(
-        brief=_brief(),
+        brief=brief,
         harvest_batch=HarvestBatch(
             topic_slug="sociocracy", candidates=_wiring_candidates(), provider_statuses=()
         ),
     )
     with open_runtime(RuntimeOpenRequest(repo_root=tmp_path, process_kind="selftest")) as context:
-        plan = build_plan(context, request, adapters)
+        return build_plan(context, request, adapters)
+
+
+def test_planner_wires_criteria_and_localized_anchors(tmp_path: Path) -> None:
+    llm = RecordingUnavailableLlm()
+    plan = _build(tmp_path, _brief(), llm)
     assert plan.ranking_mode == "embedding_only"
     assert sorted(item.title for item in plan.items) == [
         "Many Voices One Song: Shared Power with Sociocracy",
@@ -175,3 +203,25 @@ def test_planner_wires_criteria_and_localized_anchors(tmp_path: Path) -> None:
         for path in (tmp_path / "app-runtime-logs").rglob("*.jsonl")
     )
     assert "lexical_anchor_penalty_applied" in logs
+
+
+def test_planner_anchors_non_english_prompt_language_on_its_own_queries(tmp_path: Path) -> None:
+    brief = _brief().model_copy(
+        update={
+            "canonical_title": "Sociocracy",
+            "core_themes": ("Sociocracy", "dynamic governance"),
+            "prompt_language": "pt",
+            "query_sets": (
+                LocalizedQuerySet(
+                    language="pt",
+                    academic_queries=("Sociocracia governança dinâmica administração pública",),
+                    book_queries=("Manual de Implementação de Modelos Sociocráticos",),
+                    web_queries=("como adaptar a sociocracia melhorias estruturais",),
+                ),
+            ),
+        }
+    )
+    plan = _build(tmp_path, brief, RecordingUnavailableLlm())
+    scores = {item.title: item.semantic_score for item in plan.items}
+    assert scores["Sociocracia: um guia prático para organizações"] == FLAT_RELEVANCE
+    assert "Receitas tradicionais de bolo de cenoura" not in scores
