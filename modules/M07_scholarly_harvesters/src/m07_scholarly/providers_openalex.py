@@ -12,7 +12,6 @@ from m06_harvest_core.contracts import (
 from m07_scholarly.languages import OPENALEX_LANGUAGE_CODES, resolve_language
 from m07_scholarly.parsing import (
     clean_plain_text,
-    collect_round_robin,
     dedupe_http_urls,
     extract_year,
     list_value,
@@ -23,6 +22,7 @@ from m07_scholarly.parsing import (
     search_log_payload,
     string_value,
 )
+from m07_scholarly.term_isolation import TermIsolation, academic_language_terms
 
 MODULE_ID: str = "M07"
 OPENALEX_WORKS_URL: str = "https://api.openalex.org/works"
@@ -194,23 +194,19 @@ class OpenAlexProvider(HarvestProvider):
                 "openalex_polite_pool_skipped",
                 {"reason": "missing_contact_email"},
             )
-        results: list[DiscoveredCandidate] = []
-        for lang_group in query.language_queries:
-            buckets = [
-                self._search_term(
-                    term, lang_group.language, query.max_candidates_per_provider_language, http
-                )
-                for term in lang_group.academic_queries
-                if term.strip()
-            ]
-            results.extend(collect_round_robin(buckets, query.max_candidates_per_provider_language))
+        limit = query.max_candidates_per_provider_language
+        results = TermIsolation(MODULE_ID, OPENALEX_PROVIDER_NAME, self._logger).harvest(
+            academic_language_terms(query),
+            limit,
+            lambda term, language: self._search_term(term, language, limit, http),
+        )
         self._logger.event(
             MODULE_ID,
             "INFO",
             "provider_search_completed",
             search_log_payload(OPENALEX_PROVIDER_NAME, results),
         )
-        return tuple(results)
+        return results
 
     def _search_term(
         self,

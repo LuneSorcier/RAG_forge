@@ -12,7 +12,6 @@ from m06_harvest_core.contracts import (
 from m07_scholarly.languages import resolve_language
 from m07_scholarly.parsing import (
     clean_plain_text,
-    collect_round_robin,
     dedupe_http_urls,
     extract_year,
     list_value,
@@ -23,6 +22,7 @@ from m07_scholarly.parsing import (
     string_value,
 )
 from m07_scholarly.providers_openalex import MODULE_ID
+from m07_scholarly.term_isolation import TermIsolation, academic_language_terms
 
 DOAJ_ARTICLES_URL: str = "https://doaj.org/api/search/articles"
 DOAJ_PROVIDER_NAME: str = "doaj"
@@ -169,23 +169,19 @@ class DoajProvider(HarvestProvider):
     def search(
         self, query: HarvestQuery, http: PoliteHttpClient
     ) -> tuple[DiscoveredCandidate, ...]:
-        results: list[DiscoveredCandidate] = []
-        for lang_group in query.language_queries:
-            buckets = [
-                self._search_term(
-                    term, lang_group.language, query.max_candidates_per_provider_language, http
-                )
-                for term in lang_group.academic_queries
-                if term.strip()
-            ]
-            results.extend(collect_round_robin(buckets, query.max_candidates_per_provider_language))
+        limit = query.max_candidates_per_provider_language
+        results = TermIsolation(MODULE_ID, DOAJ_PROVIDER_NAME, self._logger).harvest(
+            academic_language_terms(query),
+            limit,
+            lambda term, language: self._search_term(term, language, limit, http),
+        )
         self._logger.event(
             MODULE_ID,
             "INFO",
             "provider_search_completed",
             {"provider": DOAJ_PROVIDER_NAME, "candidate_count": len(results)},
         )
-        return tuple(results)
+        return results
 
     def _search_term(
         self,

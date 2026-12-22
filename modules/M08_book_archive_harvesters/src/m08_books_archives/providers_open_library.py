@@ -14,7 +14,6 @@ from m06_harvest_core.contracts import (
 from m08_books_archives.languages import open_library_language_clause, resolve_record_languages
 from m08_books_archives.parsing import (
     clean_plain_text,
-    collect_round_robin,
     extract_year,
     mapping_value,
     normalize_search_term,
@@ -26,6 +25,7 @@ from m08_books_archives.parsing import (
     string_list,
     string_value,
 )
+from m08_books_archives.term_isolation import TermIsolation, book_language_terms
 
 MODULE_ID: str = "M08"
 OPEN_LIBRARY_SEARCH_URL: str = "https://openlibrary.org/search.json"
@@ -177,22 +177,19 @@ class OpenLibraryProvider(HarvestProvider):
     def search(
         self, query: HarvestQuery, http: PoliteHttpClient
     ) -> tuple[DiscoveredCandidate, ...]:
-        results: list[DiscoveredCandidate] = []
         limit = query.max_candidates_per_provider_language
-        for lang_group in query.language_queries:
-            buckets = [
-                self._search_term(term, lang_group.language, limit, http)
-                for term in lang_group.book_queries
-                if normalize_search_term(term)
-            ]
-            results.extend(collect_round_robin(buckets, limit))
+        results = TermIsolation(MODULE_ID, OPEN_LIBRARY_PROVIDER_NAME, self._logger).harvest(
+            book_language_terms(query),
+            limit,
+            lambda term, language: self._search_term(term, language, limit, http),
+        )
         self._logger.event(
             MODULE_ID,
             "INFO",
             "provider_search_completed",
             search_log_payload(OPEN_LIBRARY_PROVIDER_NAME, results),
         )
-        return tuple(results)
+        return results
 
     def _search_term(
         self, term: str, language: LanguageCode, limit: int, http: PoliteHttpClient

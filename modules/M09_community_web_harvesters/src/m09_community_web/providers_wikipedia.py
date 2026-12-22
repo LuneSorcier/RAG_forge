@@ -18,7 +18,6 @@ from m09_community_web.contracts import CommunityProviderSettings
 from m09_community_web.parsing import (
     MODULE_ID,
     clean_plain_text,
-    collect_round_robin,
     extract_year,
     mapping_value,
     require_json_list,
@@ -26,6 +25,8 @@ from m09_community_web.parsing import (
     string_value,
 )
 from m09_community_web.providers_stack_exchange import COMMUNITY_SETTINGS_SECTION
+from m09_community_web.term_isolation import TermIsolation
+from m09_community_web.wikipedia_terms import wikipedia_concept_terms
 
 WIKIPEDIA_PROVIDER_NAME: str = "wikipedia"
 WIKIPEDIA_PRIORITY_RANK: int = 12
@@ -43,10 +44,7 @@ def encode_wikipedia_title(title: str) -> str:
 
 
 def _wikipedia_terms(group: LanguageQueries) -> tuple[str, ...]:
-    academic = tuple(cleaned for term in group.academic_queries if (cleaned := term.strip()))
-    if academic:
-        return academic
-    return tuple(cleaned for term in group.web_queries if (cleaned := term.strip()))
+    return wikipedia_concept_terms(group)
 
 
 def parse_wikipedia_hit(raw_hit: JsonValue, language: LanguageCode) -> DiscoveredCandidate | None:
@@ -122,20 +120,18 @@ class WikipediaProvider(HarvestProvider):
             message = "Wikipedia provider is disabled in settings"
             raise ProviderNotConfigured(message)
         limit = query.max_candidates_per_provider_language
-        results: list[DiscoveredCandidate] = []
-        for lang_group in query.language_queries:
-            buckets = [
-                self._search_term(term, lang_group.language, limit, http)
-                for term in _wikipedia_terms(lang_group)
-            ]
-            results.extend(collect_round_robin(buckets, limit))
+        results = TermIsolation(MODULE_ID, WIKIPEDIA_PROVIDER_NAME, self._logger).harvest(
+            ((group.language, _wikipedia_terms(group)) for group in query.language_queries),
+            limit,
+            lambda term, language: self._search_term(term, language, limit, http),
+        )
         self._logger.event(
             MODULE_ID,
             "INFO",
             "provider_search_completed",
             {"provider": WIKIPEDIA_PROVIDER_NAME, "candidate_count": len(results)},
         )
-        return tuple(results)
+        return results
 
     def _search_term(
         self,

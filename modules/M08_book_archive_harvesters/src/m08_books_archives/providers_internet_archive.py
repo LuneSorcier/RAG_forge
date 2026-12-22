@@ -17,7 +17,6 @@ from m08_books_archives.languages import (
 )
 from m08_books_archives.parsing import (
     clean_plain_text,
-    collect_round_robin,
     first_string,
     first_year,
     mapping_value,
@@ -32,6 +31,7 @@ from m08_books_archives.parsing import (
     string_value,
 )
 from m08_books_archives.providers_open_library import MODULE_ID
+from m08_books_archives.term_isolation import TermIsolation, book_language_terms
 
 ARCHIVE_SEARCH_URL: str = "https://archive.org/advancedsearch.php"
 ARCHIVE_METADATA_URL: str = "https://archive.org/metadata"
@@ -199,22 +199,19 @@ class InternetArchiveProvider(HarvestProvider):
     def search(
         self, query: HarvestQuery, http: PoliteHttpClient
     ) -> tuple[DiscoveredCandidate, ...]:
-        results: list[DiscoveredCandidate] = []
         limit = query.max_candidates_per_provider_language
-        for lang_group in query.language_queries:
-            buckets = [
-                self._search_term(term, lang_group.language, limit, http)
-                for term in lang_group.book_queries
-                if normalize_search_term(term)
-            ]
-            results.extend(collect_round_robin(buckets, limit))
+        results = TermIsolation(MODULE_ID, ARCHIVE_PROVIDER_NAME, self._logger).harvest(
+            book_language_terms(query),
+            limit,
+            lambda term, language: self._search_term(term, language, limit, http),
+        )
         self._logger.event(
             MODULE_ID,
             "INFO",
             "provider_search_completed",
             search_log_payload(ARCHIVE_PROVIDER_NAME, results),
         )
-        return tuple(results)
+        return results
 
     def _search_term(
         self, term: str, language: LanguageCode, limit: int, http: PoliteHttpClient
