@@ -1,45 +1,24 @@
 import math
-import re
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from decimal import Decimal
+from types import MappingProxyType
 
 from pydantic import BaseModel, Field
 
+from m02_runtime.contracts import LanguageCode
+from m10_acquisition_planner.anchors import (
+    AnchorSet,
+    LexicalAnchorIndex,
+    build_anchor_index,
+    passes_lexical_anchor,
+)
 from m10_acquisition_planner.contracts import PlannedSourceItem, SourceRole
 from m10_acquisition_planner.scoring import CosineScored, LlmVerdict
 
 EMBEDDING_ONLY_RATIONALE: str = "Ranked by text similarity only because the AI was unavailable"
-ANCHOR_STOPWORDS: frozenset[str] = frozenset(
-    {
-        "about",
-        "and",
-        "are",
-        "for",
-        "from",
-        "how",
-        "into",
-        "over",
-        "that",
-        "the",
-        "this",
-        "through",
-        "under",
-        "using",
-        "what",
-        "when",
-        "where",
-        "which",
-        "why",
-        "with",
-    }
-)
-MIN_ANCHOR_TOKEN_LENGTH: int = 3
-MIN_PLURAL_STEM_LENGTH: int = 5
-MIN_MULTI_TOKEN_MATCH: int = 2
 LEXICAL_ANCHOR_PENALTY_FACTOR: float = 0.45
-WORD_TOKEN_PATTERN: re.Pattern[str] = re.compile(r"[^\W_]+")
-SEGMENT_SPLIT_PATTERN: re.Pattern[str] = re.compile(r"[,:;()\[\]?!.]+")
+EMPTY_LOCALIZED_ANCHORS: Mapping[LanguageCode, str] = MappingProxyType({})
 
 
 class RankedSource(BaseModel, frozen=True, extra="forbid"):
@@ -47,106 +26,33 @@ class RankedSource(BaseModel, frozen=True, extra="forbid"):
     llm_score: float | None = Field(description="LLM score or None")
     semantic_score: float = Field(description="Combined score")
     rationale: str = Field(description="Relevance rationale")
+    lexical_anchor_penalized: bool = Field(
+        default=False,
+        description="True when the embedding-only score was cut by the lexical anchor penalty",
+    )
 
 
-def _has_latin_letters(text: str) -> bool:
-    return any(char.isascii() and char.isalpha() for char in text)
-
-
-def _stem_token(token: str) -> str:
-    if len(token) < MIN_PLURAL_STEM_LENGTH:
-        return token
-    if token.endswith("ies"):
-        return token[:-3] + "y"
-    if token.endswith("s") and not token.endswith("ss"):
-        return token[:-1]
-    return token
-
-
-def _segment_phrases_and_tokens(segment: str) -> tuple[list[tuple[str, ...]], set[str]]:
-    phrases: list[tuple[str, ...]] = []
-    tokens: set[str] = set()
-    run: list[str] = []
-    for raw_word in WORD_TOKEN_PATTERN.findall(segment.casefold()):
-        if len(raw_word) < MIN_ANCHOR_TOKEN_LENGTH or raw_word in ANCHOR_STOPWORDS:
-            if len(run) >= MIN_MULTI_TOKEN_MATCH:
-                phrases.append(tuple(run))
-            run = []
-            continue
-        stemmed = _stem_token(raw_word)
-        tokens.add(stemmed)
-        run.append(stemmed)
-    if len(run) >= MIN_MULTI_TOKEN_MATCH:
-        phrases.append(tuple(run))
-    return phrases, tokens
-
-
-def _extract_anchors(
-    anchor_texts: Sequence[str],
-) -> tuple[tuple[tuple[str, ...], ...], frozenset[str], bool]:
-    phrases: list[tuple[str, ...]] = []
-    tokens: set[str] = set()
-    for text in anchor_texts:
-        for segment in SEGMENT_SPLIT_PATTERN.split(text):
-            seg_phrases, seg_tokens = _segment_phrases_and_tokens(segment)
-            phrases.extend(seg_phrases)
-            tokens.update(seg_tokens)
-    unique_phrases = tuple(dict.fromkeys(phrases))
-    anchor_is_latin = any(_has_latin_letters(text) for text in anchor_texts)
-    return unique_phrases, frozenset(tokens), anchor_is_latin
-
-
-def _passes_lexical_anchor(
-    candidate_text: str,
-    phrases: tuple[tuple[str, ...], ...],
-    anchor_tokens: frozenset[str],
-    *,
-    anchor_is_latin: bool,
-) -> bool:
-    if not anchor_tokens or anchor_is_latin != _has_latin_letters(candidate_text):
-        return True
-    candidate_tokens = {
-        _stem_token(word)
-        for word in WORD_TOKEN_PATTERN.findall(candidate_text.casefold())
-        if len(word) >= MIN_ANCHOR_TOKEN_LENGTH
-    }
-    if phrases:
-        return any(all(word in candidate_tokens for word in phrase) for phrase in phrases)
-    if len(anchor_tokens) >= MIN_MULTI_TOKEN_MATCH:
-        return len(anchor_tokens & candidate_tokens) >= MIN_MULTI_TOKEN_MATCH
-    return bool(anchor_tokens & candidate_tokens)
-
-
-def _embedding_only_score(
-    item: CosineScored,
-    phrases: tuple[tuple[str, ...], ...],
-    anchor_tokens: frozenset[str],
-    *,
-    anchor_is_latin: bool,
-) -> float:
+def _embedding_only_ranked(item: CosineScored, anchors: AnchorSet | None) -> RankedSource:
     candidate_text = f"{item.source.title}\n{item.source.snippet}"
-    if _passes_lexical_anchor(
-        candidate_text, phrases, anchor_tokens, anchor_is_latin=anchor_is_latin
-    ):
-        return item.cosine_score
-    return item.cosine_score * LEXICAL_ANCHOR_PENALTY_FACTOR
+    penalized = anchors is not None and not passes_lexical_anchor(candidate_text, anchors)
+    return RankedSource(
+        scored=item,
+        llm_score=None,
+        semantic_score=item.cosine_score * LEXICAL_ANCHOR_PENALTY_FACTOR
+        if penalized
+        else item.cosine_score,
+        rationale=EMBEDDING_ONLY_RATIONALE,
+        lexical_anchor_penalized=penalized,
+    )
 
 
 def _ranked_for_item(
     item: CosineScored,
     verdict: LlmVerdict | None,
-    anchors: tuple[tuple[tuple[str, ...], ...], frozenset[str], bool],
+    index: LexicalAnchorIndex,
 ) -> RankedSource:
     if verdict is None:
-        phrases, anchor_tokens, anchor_is_latin = anchors
-        return RankedSource(
-            scored=item,
-            llm_score=None,
-            semantic_score=_embedding_only_score(
-                item, phrases, anchor_tokens, anchor_is_latin=anchor_is_latin
-            ),
-            rationale=EMBEDDING_ONLY_RATIONALE,
-        )
+        return _embedding_only_ranked(item, index.anchors_for(item.source.language))
     return RankedSource(
         scored=item,
         llm_score=verdict.score,
@@ -160,12 +66,14 @@ def combine_scores(
     verdicts: Sequence[LlmVerdict | None] | None,
     *,
     anchor_texts: Sequence[str] = (),
+    localized_anchor_texts: Mapping[LanguageCode, str] = EMPTY_LOCALIZED_ANCHORS,
+    prompt_language: LanguageCode | None = None,
 ) -> tuple[RankedSource, ...]:
-    anchors = _extract_anchors(anchor_texts)
+    index = build_anchor_index(anchor_texts, localized_anchor_texts, prompt_language)
     if verdicts is None:
-        return tuple(_ranked_for_item(item, None, anchors) for item in shortlist)
+        return tuple(_ranked_for_item(item, None, index) for item in shortlist)
     return tuple(
-        _ranked_for_item(item, verdict, anchors)
+        _ranked_for_item(item, verdict, index)
         for item, verdict in zip(shortlist, verdicts, strict=True)
     )
 

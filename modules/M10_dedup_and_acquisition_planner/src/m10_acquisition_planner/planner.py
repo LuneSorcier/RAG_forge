@@ -1,3 +1,5 @@
+from collections import Counter
+
 from m02_runtime.api import RuntimeContext
 from m02_runtime.contracts import CanonicalSourceId, LanguageCode
 from m05_query_planner.contracts import SemanticResearchBrief
@@ -14,7 +16,13 @@ from m10_acquisition_planner.contracts import (
 )
 from m10_acquisition_planner.enrichment import enrich_open_links
 from m10_acquisition_planner.merging import MergedSource, deduplicate
-from m10_acquisition_planner.scoring import LlmVerdict, score_with_llm, shortlist_by_cosine
+from m10_acquisition_planner.scoring import (
+    CosineScored,
+    LlmVerdict,
+    ScoringTopic,
+    score_with_llm,
+    shortlist_by_cosine,
+)
 from m10_acquisition_planner.selection import (
     RankedSource,
     choose_slots,
@@ -102,6 +110,52 @@ def _resolve_ranking_mode(
     return "embedding_only"
 
 
+def _log_lexical_penalties(context: RuntimeContext, combined: tuple[RankedSource, ...]) -> None:
+    penalized = [item for item in combined if item.lexical_anchor_penalized]
+    if not penalized:
+        return
+    by_language = Counter(item.scored.source.language or "unknown" for item in penalized)
+    context.logger.event(
+        MODULE_ID,
+        "INFO",
+        "lexical_anchor_penalty_applied",
+        {
+            "penalized_count": len(penalized),
+            "unscored_count": sum(1 for item in combined if item.llm_score is None),
+            "penalized_by_language": ",".join(
+                f"{language}:{count}" for language, count in sorted(by_language.items())
+            ),
+        },
+    )
+
+
+def _combine_with_anchors(
+    context: RuntimeContext,
+    brief: SemanticResearchBrief,
+    shortlist: tuple[CosineScored, ...],
+    verdicts: tuple[LlmVerdict | None, ...] | None,
+) -> tuple[RankedSource, ...]:
+    _, anchor_texts = _query_and_anchors(brief)
+    combined = combine_scores(
+        shortlist,
+        verdicts,
+        anchor_texts=anchor_texts,
+        localized_anchor_texts=_localized_query_map(brief),
+        prompt_language=brief.prompt_language,
+    )
+    _log_lexical_penalties(context, combined)
+    return combined
+
+
+def _scoring_topic(brief: SemanticResearchBrief) -> ScoringTopic:
+    return ScoringTopic(
+        canonical_title=brief.canonical_title,
+        core_themes=brief.core_themes,
+        inclusion_criteria=brief.inclusion_criteria,
+        exclusion_criteria=brief.exclusion_criteria,
+    )
+
+
 def _rank_items(
     context: RuntimeContext,
     brief: SemanticResearchBrief,
@@ -109,7 +163,7 @@ def _rank_items(
     adapters: PlannerAdapters,
 ) -> tuple[RankingMode, tuple[PlannedSourceItem, ...]]:
     settings = context.section("ranking", RankingSettings)
-    query_text, anchor_texts = _query_and_anchors(brief)
+    query_text, _ = _query_and_anchors(brief)
     shortlist = shortlist_by_cosine(
         adapters.engine,
         query_text,
@@ -118,10 +172,11 @@ def _rank_items(
         localized_queries=_localized_query_map(brief),
     )
     context.cancel.raise_if_cancelled()
-    topic = (brief.canonical_title, brief.core_themes)
-    verdicts = score_with_llm(context, adapters.llm, topic, shortlist, settings.llm_batch_size)
+    verdicts = score_with_llm(
+        context, adapters.llm, _scoring_topic(brief), shortlist, settings.llm_batch_size
+    )
     ranked = rank_sources(
-        combine_scores(shortlist, verdicts, anchor_texts=anchor_texts),
+        _combine_with_anchors(context, brief, shortlist, verdicts),
         settings.min_semantic_score,
         fallback_min_score=settings.fallback_min_semantic_score,
     )

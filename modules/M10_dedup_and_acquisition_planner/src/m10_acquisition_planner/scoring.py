@@ -26,6 +26,26 @@ class CosineScored(BaseModel, frozen=True, extra="forbid"):
     cosine_score: float = Field(description="Embedding relevance between 0 and 1")
 
 
+class ScoringTopic(BaseModel, frozen=True, extra="forbid"):
+    canonical_title: str = Field(description="Research topic title shown to the LLM")
+    core_themes: tuple[str, ...] = Field(description="Core themes shown to the LLM")
+    inclusion_criteria: tuple[str, ...] = Field(
+        default=(), description="Brief criteria a relevant source should meet"
+    )
+    exclusion_criteria: tuple[str, ...] = Field(
+        default=(), description="Brief criteria that make a source irrelevant"
+    )
+
+
+type TopicInput = ScoringTopic | tuple[str, tuple[str, ...]]
+
+
+def as_scoring_topic(topic: TopicInput) -> ScoringTopic:
+    if isinstance(topic, ScoringTopic):
+        return topic
+    return ScoringTopic(canonical_title=topic[0], core_themes=topic[1])
+
+
 class LlmVerdict(BaseModel, frozen=True, extra="forbid"):
     score: float = Field(description="Clamped LLM score between 0 and 1")
     rationale: str = Field(description="LLM rationale")
@@ -219,15 +239,22 @@ class LlmBatchScorer:
     def score(
         self,
         context: RuntimeContext,
-        topic: tuple[str, tuple[str, ...]],
+        topic: TopicInput,
         shortlist: Sequence[CosineScored],
         batch_size: int,
     ) -> tuple[LlmVerdict | None, ...] | None:
+        scoring_topic = as_scoring_topic(topic)
         verdicts: list[LlmVerdict | None] = []
         for start in range(0, len(shortlist), batch_size):
             context.cancel.raise_if_cancelled()
             batch = [item.source for item in shortlist[start : start + batch_size]]
-            request = build_score_request(topic[0], topic[1], batch)
+            request = build_score_request(
+                scoring_topic.canonical_title,
+                scoring_topic.core_themes,
+                batch,
+                inclusion_criteria=scoring_topic.inclusion_criteria,
+                exclusion_criteria=scoring_topic.exclusion_criteria,
+            )
             try:
                 verdicts.extend(self._score_batch(context, request, start, len(batch)))
             except (LlmUnavailable, LlmInvalidOutput) as error:
@@ -238,7 +265,7 @@ class LlmBatchScorer:
 def score_with_llm(
     context: RuntimeContext,
     llm: LlmGateway,
-    topic: tuple[str, tuple[str, ...]],
+    topic: TopicInput,
     shortlist: Sequence[CosineScored],
     batch_size: int,
 ) -> tuple[LlmVerdict | None, ...] | None:

@@ -17,6 +17,10 @@ SYSTEM_PROMPT: str = (
     "For every candidate return its number, a relevance score from 0 to 1 and one short "
     "sentence of rationale."
 )
+CRITERIA_GUIDANCE: str = (
+    "Favor candidates that meet the inclusion criteria and give a low score to any "
+    "candidate that meets an exclusion criterion."
+)
 
 
 def _neutralize(text: str) -> str:
@@ -32,17 +36,34 @@ def _candidate_block(number: int, source: MergedSource) -> str:
     )
 
 
+def _criteria_block(inclusion_criteria: Sequence[str], exclusion_criteria: Sequence[str]) -> str:
+    lines: list[str] = []
+    if inclusion_criteria:
+        lines.append(f"Inclusion criteria: {'; '.join(inclusion_criteria)}")
+    if exclusion_criteria:
+        lines.append(f"Exclusion criteria: {'; '.join(exclusion_criteria)}")
+    if not lines:
+        return ""
+    lines.append(CRITERIA_GUIDANCE)
+    return "\n".join(lines) + "\n"
+
+
 def build_score_request(
     canonical_title: str,
     core_themes: Sequence[str],
     batch: Sequence[MergedSource],
+    *,
+    inclusion_criteria: Sequence[str] = (),
+    exclusion_criteria: Sequence[str] = (),
 ) -> CompletionRequest:
     blocks = "\n\n".join(
         _candidate_block(number, source) for number, source in enumerate(batch, start=1)
     )
+    criteria = _criteria_block(inclusion_criteria, exclusion_criteria)
     user_prompt = (
         f"Research topic: {canonical_title}\n"
         f"Core themes: {'; '.join(core_themes)}\n"
+        f"{criteria}"
         f"Score each of the {len(batch)} candidates below.\n\n{blocks}"
     )
     return CompletionRequest(system_prompt=SYSTEM_PROMPT, user_prompt=user_prompt)
