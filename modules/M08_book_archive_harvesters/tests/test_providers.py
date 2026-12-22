@@ -179,3 +179,36 @@ def test_normalize_search_term_preserves_repeated_boolean_operators() -> None:
     assert (
         normalize_search_term("alpha AND alpha OR beta gamma delta") == "alpha AND beta gamma delta"
     )
+
+
+def test_normalize_search_term_preserves_boolean_not_exclusions() -> None:
+    first_term = "sociocracy governance AND NOT corporate finance handbook"
+    assert normalize_search_term(first_term) == "sociocracy governance AND NOT corporate"
+    assert (
+        normalize_search_term("sociocracy AND NOT holacracy AND consent decision")
+        == "sociocracy AND NOT holacracy"
+    )
+    assert (
+        normalize_search_term("sociocracy governance handbook AND NOT corporate finance")
+        == "sociocracy governance handbook"
+    )
+    assert (
+        normalize_search_term("sociocracy governance OR NOT corporate finance handbook")
+        == "sociocracy governance OR NOT corporate"
+    )
+    assert (
+        normalize_search_term("sociocracy AND NOT NOT corporate finance handbook")
+        == "sociocracy AND NOT corporate finance"
+    )
+    assert (
+        normalize_search_term("sociocracy AND OR corporate finance handbook")
+        == "sociocracy AND corporate finance handbook"
+    )
+    assert (
+        normalize_search_term("sociocracy OR OR corporate finance handbook")
+        == "sociocracy OR corporate finance handbook"
+    )
+    _, ol_params = open_library_request(first_term, "en", 5)
+    assert "AND NOT corporate" in ol_params["q"]
+    _, ia_params = archive_search_request(first_term, "en", 5)
+    assert "AND NOT corporate" in ia_params["q"]

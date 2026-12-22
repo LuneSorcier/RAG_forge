@@ -20,6 +20,8 @@ QUERY_BRACKETS_PATTERN: re.Pattern[str] = re.compile(r"[()\[\]{}]")
 QUERY_TOKEN_PATTERN: re.Pattern[str] = re.compile(r'[^\s"]*"[^"]*"|[^\s"]+')
 TRAILING_UNQUOTED_TOKEN_PATTERN: re.Pattern[str] = re.compile(r'[^\s"]+$')
 QUERY_EDGE_PUNCTUATION: str = ",;:?!'"
+BINARY_BOOLEAN_OPERATORS: frozenset[str] = frozenset({"AND", "OR"})
+UNARY_BOOLEAN_OPERATORS: frozenset[str] = frozenset({"NOT"})
 BOOLEAN_OPERATORS: frozenset[str] = frozenset({"AND", "OR", "NOT"})
 QUERY_FILLER_WORDS: frozenset[str] = frozenset(
     {
@@ -191,7 +193,10 @@ def _deduplicate_tokens(tokens: Sequence[str]) -> list[str]:
     unique: list[str] = []
     for token in tokens:
         if token in BOOLEAN_OPERATORS:
-            if unique and unique[-1] not in BOOLEAN_OPERATORS:
+            if unique and (
+                unique[-1] not in BOOLEAN_OPERATORS
+                or (token in UNARY_BOOLEAN_OPERATORS and unique[-1] in BINARY_BOOLEAN_OPERATORS)
+            ):
                 unique.append(token)
             continue
         folded = token.casefold()
