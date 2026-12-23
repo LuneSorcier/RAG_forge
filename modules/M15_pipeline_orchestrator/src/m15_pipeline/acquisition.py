@@ -9,6 +9,7 @@ from m11_staging_guard.api import limits_from_settings, open_staging_guard
 from m11_staging_guard.contracts import BuildFolderBusy, StagingDeleteFailed, StagingGuard
 from m14_knowledge_store.contracts import PackSourceOutcome, PackWriter
 from m15_pipeline.contracts import MODULE_ID, BuildSettings, BuildStatus, BuildSummary
+from m15_pipeline.diagnostics import BuildDiagnostics
 from m15_pipeline.events import EventEmitter
 from m15_pipeline.services import AcquisitionServices
 from m15_pipeline.source_runner import SourceRunner, SourceRunSetup
@@ -28,6 +29,7 @@ class AcquisitionJob:
     min_topic_similarity: float | None = None
     localized_topic_queries: Mapping[LanguageCode, str] = MappingProxyType({})
     retry_unavailable: bool = False
+    diagnostics: BuildDiagnostics | None = None
 
 
 def _included_items(plan: AcquisitionPlan) -> tuple[PlannedSourceItem, ...]:
@@ -112,7 +114,12 @@ def _end_of_build(context: RuntimeContext, job: AcquisitionJob, tally: RunTally)
 
 
 def run_acquisition(context: RuntimeContext, job: AcquisitionJob) -> BuildSummary:
-    tally = RunTally(planned=len(_included_items(job.plan)))
+    diagnostics = (
+        job.diagnostics
+        if job.diagnostics is not None
+        else BuildDiagnostics(ranking_mode=job.plan.ranking_mode)
+    )
+    tally = RunTally(planned=len(_included_items(job.plan)), diagnostics=diagnostics)
     services = job.services
     limits = limits_from_settings(context)
     slug = job.plan.topic_slug

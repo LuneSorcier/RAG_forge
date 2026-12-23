@@ -14,6 +14,7 @@ from m02_runtime.contracts import (
 
 MODULE_ID: str = "M15"
 PACK_EXISTS_MESSAGE: str = "This pack already exists. Use resume to continue it."
+DEFAULT_LANGS: tuple[LanguageCode, ...] = ("en", "pt", "es", "fr", "de", "nl")
 type LlmPreset = Literal["ollama_local", "openai", "gemini", "openrouter", "custom"]
 type PipelineStage = Literal[
     "plan", "harvest", "rank", "review", "download", "extract", "store", "finish"
@@ -44,6 +45,7 @@ class BuildSettings(BaseModel, frozen=True, extra="forbid"):
     min_topic_similarity: TopicSimilarity = Field(default=0.30, description="Topic min")
     fallback_min_topic_similarity: TopicSimilarity = Field(default=0.50, description="Fallback")
     topic_check_skip_languages: tuple[LanguageCode, ...] = Field(("yo",), description="Skip")
+    default_selected_languages: tuple[LanguageCode, ...] = Field(DEFAULT_LANGS, description="UI")
 
 
 class BuildCommand(BaseModel, frozen=True, extra="forbid"):
@@ -102,18 +104,10 @@ class ConfigureLlmCommand(BaseModel, frozen=True, extra="forbid"):
     api_key: SecretStr | None = Field(default=None, description="API key, stored as a secret")
 
 
-type PipelineCommand = Annotated[
-    BuildCommand
-    | ResumeCommand
-    | ConfirmPlanCommand
-    | QueryCommand
-    | InspectCommand
-    | ListPacksCommand
-    | DoctorCommand
-    | BuildDefaultsCommand
-    | ConfigureLlmCommand,
-    Field(discriminator="kind"),
-]
+type _ActionCmd = BuildCommand | ResumeCommand | ConfirmPlanCommand
+type _PackCmd = QueryCommand | InspectCommand | ListPacksCommand
+type _SysCmd = DoctorCommand | BuildDefaultsCommand | ConfigureLlmCommand
+type PipelineCommand = Annotated[_ActionCmd | _PackCmd | _SysCmd, Field(discriminator="kind")]
 
 
 class OperatorNotice(BaseModel, frozen=True, extra="forbid"):
@@ -162,6 +156,13 @@ class SourceView(BaseModel, frozen=True, extra="forbid"):
     chunk_count: int
 
 
+class ProviderDiagnostic(BaseModel, frozen=True, extra="forbid"):
+    provider_name: str = Field(description="Harvest provider name")
+    status: str = Field(description="Provider harvest outcome status")
+    candidate_count: int = Field(ge=0, strict=True, description="Candidates returned")
+    message: str | None = Field(default=None, description="Optional diagnostic detail")
+
+
 class BuildSummary(BaseModel, frozen=True, extra="forbid"):
     run_id: RunId
     job_id: str | None
@@ -177,6 +178,8 @@ class BuildSummary(BaseModel, frozen=True, extra="forbid"):
     sources_skipped_already_committed: int
     failure_message: str | None = None
     runtime_log_relpath: str
+    ranking_mode: str | None = None
+    provider_diagnostics: tuple[ProviderDiagnostic, ...] = ()
 
 
 class QueryHit(BaseModel, frozen=True, extra="forbid"):
@@ -220,6 +223,7 @@ class SetupResult(BaseModel, frozen=True, extra="forbid"):
 
 class BuildDefaults(BaseModel, frozen=True, extra="forbid"):
     search_languages: tuple[LanguageCode, ...]
+    default_selected_languages: tuple[LanguageCode, ...] = ()
     depth_profile: DepthProfileName
     execution_mode: ExecutionMode
 
@@ -279,17 +283,9 @@ class RunFinished(EventEnvelope, frozen=True, extra="forbid"):
     summary: BuildSummary
 
 
-type PipelineEvent = Annotated[
-    StageChanged
-    | SourceStarted
-    | SourceFinished
-    | ReviewReady
-    | HandoffRequested
-    | HandoffDeferred
-    | WarningRaised
-    | RunFinished,
-    Field(discriminator="kind"),
-]
+type _CoreEvent = StageChanged | SourceStarted | SourceFinished | ReviewReady
+type _FlowEvent = HandoffRequested | HandoffDeferred | WarningRaised | RunFinished
+type PipelineEvent = Annotated[_CoreEvent | _FlowEvent, Field(discriminator="kind")]
 type EventSink = Callable[[PipelineEvent], None]
 
 

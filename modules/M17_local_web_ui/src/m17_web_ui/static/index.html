@@ -70,6 +70,13 @@
 </label>
 <fieldset>
 <legend>Search Languages</legend>
+<div id="language-presets" class="preset-bar">
+<button type="button" data-lang-preset="core6">Core 6</button>
+<button type="button" data-lang-preset="western">Western/Academic</button>
+<button type="button" data-lang-preset="global12">Global 12</button>
+<button type="button" data-lang-preset="all">All 33</button>
+</div>
+<p id="language-warning" class="warning-note" role="status" hidden></p>
 <div id="build-languages"></div>
 </fieldset>
 <button id="build-start" type="submit">Build</button>
@@ -93,6 +100,12 @@
 <p><a id="handoff-link" target="_blank" rel="noopener noreferrer"></a></p>
 <button id="handoff-done" type="button">Done</button>
 <button id="handoff-skip" type="button">Skip</button>
+</div>
+<div id="build-health-banner" class="health-banner" role="region" aria-label="Build health diagnostics" hidden>
+<h3>Build Health</h3>
+<p id="health-ranking-mode"></p>
+<ul id="health-providers" class="provider-list"></ul>
+<ul id="health-warnings" class="warning-list"></ul>
 </div>
 <p id="build-result" role="status"></p>
 <h3>Saved packs</h3>

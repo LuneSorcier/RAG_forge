@@ -82,6 +82,12 @@ class EventEmitter:
             "rejected": summary.sources_rejected,
             "failed": summary.sources_failed,
             "failure_message": summary.failure_message,
+            "ranking_mode": summary.ranking_mode,
+            "provider_error_count": sum(
+                1
+                for diag in summary.provider_diagnostics
+                if diag.status in {"error", "timeout", "rate_limited"}
+            ),
         }
         self._send(self._build(RunFinished, summary=summary), payload)
 

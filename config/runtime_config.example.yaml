@@ -114,6 +114,13 @@ build:
   fallback_min_topic_similarity: 0.50
   topic_check_skip_languages:
     - "yo"
+  default_selected_languages:
+    - "en"
+    - "pt"
+    - "es"
+    - "fr"
+    - "de"
+    - "nl"
 web_ui:
   port: 8765
   port_attempts: 10

@@ -21,6 +21,7 @@ from m15_pipeline.contracts import (
     ResumeCommand,
 )
 from m15_pipeline.demo.kit import is_demo_slug, open_demo_kit
+from m15_pipeline.diagnostics import emit_ranking_warning
 from m15_pipeline.events import EventEmitter
 from m15_pipeline.extended import production_extended
 from m15_pipeline.handoff import operator_gate
@@ -110,6 +111,7 @@ def _run_pack(context: RuntimeContext, run: PackRun, emitter: EventEmitter) -> B
             if request.excluded_numbers is not None:
                 plan = _selected(plan, request.excluded_numbers)
                 writer.save_plan_text(plan_to_json(plan))
+            emit_ranking_warning(context, emitter, plan.ranking_mode)
             settings = context.section("build", BuildSettings)
             retry_deferred = run.mode == "review_plan"
             retry_unavailable = not isinstance(run.services.extended, NoExtendedAccess)

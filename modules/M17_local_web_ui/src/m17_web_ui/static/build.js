@@ -2,6 +2,7 @@ import { element, getJson, openEvents, postJson } from "/api.js";
 import {
   hideHandoff,
   resetProgress,
+  showBuildHealth,
   showHandoff,
   showPacks,
   showResult,
@@ -10,8 +11,17 @@ import {
   showSourceStarted,
   showStage,
   showStaging,
+  showWarning,
   unticked,
 } from "/build_views.js";
+
+const LANGUAGE_WARNING_THRESHOLD = 10;
+const FALLBACK_LANGUAGE_COUNT = 6;
+const LANGUAGE_PRESETS = {
+  core6: ["en", "pt", "es", "fr", "de", "nl"],
+  western: ["en", "de", "fr", "es", "pt", "it", "nl", "pl"],
+  global12: ["en", "zh", "ru", "de", "fr", "es", "pt", "hi", "ar", "ja", "ko", "nl"],
+};
 
 function byId(name) {
   return document.getElementById(name);
@@ -31,7 +41,9 @@ function describe(summary) {
     parts.push(summary.failure_message);
   }
   if (summary.sources_deferred_human > 0) {
-    parts.push(`${summary.sources_deferred_human} sources need a human sign-in. Resume in Review-Plan Mode to retry.`);
+    parts.push(
+      `${summary.sources_deferred_human} sources need a human sign-in. Resume in Review-Plan Mode to retry.`
+    );
   }
   return parts.join(" ");
 }
@@ -46,6 +58,7 @@ function follow(state, job) {
   };
   const finish = (event) => {
     hideHandoff();
+    showBuildHealth(event.summary);
     showResult(describe(event.summary));
     setRunning(state, false);
     showPacks((slug) => resumePack(state, slug));
@@ -57,7 +70,7 @@ function follow(state, job) {
     review_ready: track((event) => showReview(event, () => confirmPlan(state))),
     handoff_requested: track((event) => showHandoff(event.notice)),
     handoff_deferred: track((event) => showResult(`Sign-in deferred: ${event.title}`)),
-    warning_raised: track((event) => showResult(event.message)),
+    warning_raised: track((event) => showWarning(event.message)),
     run_finished: track(finish),
     error: () => {
       hideHandoff();
@@ -105,9 +118,58 @@ function resumePack(state, topicSlug) {
   });
 }
 
+function languageCheckboxes() {
+  return Array.from(byId("build-languages").querySelectorAll('input[type="checkbox"]'));
+}
+
 function chosenLanguages() {
   const boxes = byId("build-languages").querySelectorAll("input:checked");
   return Array.from(boxes).map((box) => box.value);
+}
+
+function updateLanguageWarning() {
+  const warning = byId("language-warning");
+  const count = chosenLanguages().length;
+  if (count > LANGUAGE_WARNING_THRESHOLD) {
+    warning.textContent =
+      `${count} languages selected. Selecting more than ${LANGUAGE_WARNING_THRESHOLD} languages slows harvesting and increases translation or off-topic noise.`;
+    warning.hidden = false;
+    return;
+  }
+  warning.textContent = "";
+  warning.hidden = true;
+}
+
+function resolveInitialLanguages(defaults) {
+  const available = Array.isArray(defaults.search_languages) ? defaults.search_languages : [];
+  const configured = Array.isArray(defaults.default_selected_languages)
+    ? defaults.default_selected_languages.filter((code) => available.includes(code))
+    : [];
+  if (configured.length > 0) {
+    return new Set(configured);
+  }
+  return new Set(available.slice(0, FALLBACK_LANGUAGE_COUNT));
+}
+
+function applyLanguagePreset(presetName) {
+  const boxes = languageCheckboxes();
+  if (presetName === "all") {
+    for (const box of boxes) {
+      box.checked = true;
+    }
+    updateLanguageWarning();
+    return;
+  }
+  const target = new Set(LANGUAGE_PRESETS[presetName] || []);
+  for (const box of boxes) {
+    box.checked = target.has(box.value);
+  }
+  if (chosenLanguages().length === 0) {
+    for (const box of boxes.slice(0, FALLBACK_LANGUAGE_COUNT)) {
+      box.checked = true;
+    }
+  }
+  updateLanguageWarning();
 }
 
 function submitBuild(state, submitEvent) {
@@ -131,6 +193,7 @@ async function loadDefaults(state) {
   const defaults = reply.data;
   byId("build-depth").value = defaults.depth_profile;
   byId("build-review").checked = defaults.execution_mode === "review_plan";
+  const initial = resolveInitialLanguages(defaults);
   const holder = byId("build-languages");
   holder.replaceChildren();
   for (const code of defaults.search_languages) {
@@ -138,10 +201,12 @@ async function loadDefaults(state) {
     const box = element("input");
     box.type = "checkbox";
     box.value = code;
-    box.checked = true;
+    box.checked = initial.has(code);
+    box.addEventListener("change", updateLanguageWarning);
     label.prepend(box);
     holder.append(label);
   }
+  updateLanguageWarning();
 }
 
 export function startBuildPage() {
@@ -150,6 +215,10 @@ export function startBuildPage() {
   byId("build-cancel").addEventListener("click", () => {
     postJson(`/api/builds/${encodeURIComponent(state.jobId)}/cancel`);
   });
+  byId("build-languages").addEventListener("change", updateLanguageWarning);
+  for (const button of byId("language-presets").querySelectorAll("button[data-lang-preset]")) {
+    button.addEventListener("click", () => applyLanguagePreset(button.dataset.langPreset));
+  }
   document.addEventListener("pageshown", (shown) => {
     if (shown.detail === "build" && !state.running) {
       if (!state.defaultsLoaded) {

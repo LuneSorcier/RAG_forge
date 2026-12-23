@@ -1,5 +1,8 @@
 import { element, getJson, postJson } from "/api.js";
 
+const DEGRADED_RANKING_MODES = new Set(["embedding_only", "hybrid_partial"]);
+const ALERT_PROVIDER_STATUSES = new Set(["error", "timeout", "rate_limited"]);
+
 function byId(name) {
   return document.getElementById(name);
 }
@@ -13,6 +16,12 @@ export function resetProgress() {
   byId("source-list").replaceChildren();
   byId("review-panel").hidden = true;
   byId("handoff-panel").hidden = true;
+  const banner = byId("build-health-banner");
+  banner.hidden = true;
+  banner.className = "health-banner";
+  byId("health-ranking-mode").replaceChildren();
+  byId("health-providers").replaceChildren();
+  byId("health-warnings").replaceChildren();
   byId("build-result").textContent = "";
 }
 
@@ -33,8 +42,63 @@ export function showSourceFinished(event) {
   const bar = byId("progress-bar");
   bar.value = Math.min(bar.value + 1, bar.max);
   const failed = event.outcome !== "committed";
-  const line = `Source ${event.number}: ${event.title} - ${event.outcome}`;
+  const reason = failed && event.reason_code ? ` (${event.reason_code})` : "";
+  const line = `Source ${event.number}: ${event.title} - ${event.outcome}${reason}`;
   byId("source-list").append(element("li", line, failed ? "failed" : ""));
+}
+
+export function showWarning(message) {
+  if (!message) {
+    return;
+  }
+  const banner = byId("build-health-banner");
+  byId("health-warnings").append(element("li", message, "health-warning-item"));
+  banner.hidden = false;
+  if (!banner.classList.contains("health-degraded")) {
+    banner.classList.add("health-warn");
+  }
+}
+
+export function showBuildHealth(summary) {
+  const banner = byId("build-health-banner");
+  const rankingNode = byId("health-ranking-mode");
+  const providerList = byId("health-providers");
+  const warningList = byId("health-warnings");
+  rankingNode.replaceChildren();
+  providerList.replaceChildren();
+  const rankingMode = summary && summary.ranking_mode ? summary.ranking_mode : null;
+  const diagnostics =
+    summary && Array.isArray(summary.provider_diagnostics) ? summary.provider_diagnostics : [];
+  const hasWarnings = warningList.children.length > 0;
+  if (!rankingMode && diagnostics.length === 0 && !hasWarnings) {
+    banner.hidden = true;
+    return;
+  }
+  const degraded = rankingMode !== null && DEGRADED_RANKING_MODES.has(rankingMode);
+  const providerAlert = diagnostics.some((item) => ALERT_PROVIDER_STATUSES.has(item.status));
+  banner.className = degraded
+    ? "health-banner health-degraded"
+    : providerAlert || hasWarnings
+      ? "health-banner health-warn"
+      : "health-banner health-ok";
+  if (rankingMode) {
+    rankingNode.className = degraded ? "ranking-degraded" : "ranking-ok";
+    rankingNode.append(element("span", `Ranking mode: ${rankingMode}`));
+    if (degraded) {
+      rankingNode.append(element("span", "DEGRADED", "status-pill status-degraded"));
+    }
+  }
+  for (const diag of diagnostics) {
+    const item = element("li", `${diag.provider_name}: ${diag.candidate_count}`, "provider-item");
+    if (diag.message) {
+      item.title = diag.message;
+    }
+    if (diag.status && diag.status !== "ok") {
+      item.append(element("span", diag.status, `status-pill status-${diag.status}`));
+    }
+    providerList.append(item);
+  }
+  banner.hidden = false;
 }
 
 export function showReview(event, onConfirm) {

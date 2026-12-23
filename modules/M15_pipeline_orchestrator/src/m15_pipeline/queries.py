@@ -78,8 +78,13 @@ def run_list_packs(context: RuntimeContext) -> ListPacksResult:
 def run_build_defaults(context: RuntimeContext) -> BuildDefaults:
     brief = context.section("brief", BriefSettings)
     build = context.section("build", BuildSettings)
+    allowed = frozenset(brief.search_languages)
+    selected = tuple(
+        code for code in dict.fromkeys(build.default_selected_languages) if code in allowed
+    )
     return BuildDefaults(
         search_languages=brief.search_languages,
+        default_selected_languages=selected,
         depth_profile=build.default_depth_profile,
         execution_mode=build.default_execution_mode,
     )
