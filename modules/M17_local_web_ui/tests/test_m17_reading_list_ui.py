@@ -51,8 +51,24 @@ def _view(*entries: dict[str, object]) -> dict[str, object]:
     return _reply(200, {"topic_slug": "sociocracy", "entries": list(entries)})
 
 
+def _finished(status: str) -> dict[str, object]:
+    summary = {
+        "status": status,
+        "topic_slug": "sociocracy",
+        "sources_committed": 0,
+        "sources_planned": 0,
+        "sources_deferred_human": 0,
+        "failure_message": None,
+        "ranking_mode": "hybrid",
+        "provider_diagnostics": [],
+    }
+    return {"kind": "run_finished", "staging_files_active": 0, "summary": summary}
+
+
 def _run_ui(
-    list_replies: list[dict[str, object]], import_reply: dict[str, object] | None = None
+    list_replies: list[dict[str, object]],
+    import_reply: dict[str, object] | None = None,
+    events: tuple[dict[str, object], ...] = (),
 ) -> dict[str, object]:
     node_bin = shutil.which("node")
     if node_bin is None:
@@ -71,7 +87,7 @@ def _run_ui(
         "viewsJs": _static_text("build_views.js"),
         "buildJs": _static_text("build.js"),
         "defaults": {"search_languages": ["en"], "depth_profile": "quick"},
-        "events": [],
+        "events": list(events),
         "replies": replies,
     }
     harness = Path(__file__).resolve().parent / "fixtures" / "node_dom_harness.txt"
@@ -150,6 +166,34 @@ def test_empty_and_unreadable_lists_say_so() -> None:
     broken = _snapshots(_run_ui([_reply(404, {"detail": "No knowledge pack named x"})]))[1]
     assert broken["hidden"] is False
     assert "No knowledge pack named x" in cast("str", broken["summary"])
+
+
+def test_a_malformed_link_is_left_out_and_the_list_still_renders() -> None:
+    entry = _entry("cataloged_full_text_needed")
+    entry["lookup_links"] = ["https://[::1", WORLDCAT_LINK]
+    opened = _snapshots(_run_ui([_view(entry, _entry("full_text_indexed"))]))[1]
+    assert opened["hidden"] is False
+    first, second = _entries(opened)
+    assert [link["href"] for link in cast("list[dict[str, object]]", first["links"])] == [
+        WORLDCAT_LINK
+    ]
+    assert second["badges"] == ["reading-badge reading-indexed"]
+
+
+@pytest.mark.parametrize("status", ["failed", "cancelled"])
+def test_a_build_that_made_no_pack_opens_no_error_panel(status: str) -> None:
+    missing = _reply(404, {"detail": "No knowledge pack named x"})
+    finished, clicked, *_ = _snapshots(_run_ui([missing], events=(_finished(status),)))
+    assert finished["hidden"] is True
+    assert clicked["hidden"] is False
+    assert "No knowledge pack named x" in cast("str", clicked["summary"])
+
+
+def test_a_finished_build_opens_its_reading_list() -> None:
+    view = _view(_entry("cataloged_full_text_needed"))
+    finished = _snapshots(_run_ui([view], events=(_finished("completed"),)))[0]
+    assert finished["hidden"] is False
+    assert len(_entries(finished)) == 1
 
 
 def test_page_has_a_labelled_reading_list_section_and_styles() -> None:

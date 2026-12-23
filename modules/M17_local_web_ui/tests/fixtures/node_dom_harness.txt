@@ -215,7 +215,8 @@ const buildMod = await import(buildUrl);
 const viewsMod = await import(viewsUrl);
 buildMod.startBuildPage();
 document.dispatchEvent(new CustomEvent("pageshown", { detail: "build" }));
-await new Promise((resolve) => setTimeout(resolve, 20));
+const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+await settle();
 
 const boxes = () => byId.get("build-languages").querySelectorAll('input[type="checkbox"]');
 const checked = () => boxes().filter((box) => box.checked).map((box) => box.value);
@@ -246,11 +247,12 @@ for (const targetCount of [10, 11]) {
 }
 if (input.events.length > 0) {
   byId.get("build-form").dispatchEvent({ type: "submit" });
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  await settle();
   const stream = sources[sources.length - 1];
   for (const evt of input.events) {
     stream.emit(evt.kind, evt);
   }
+  await settle();
 }
 const textOf = (node) =>
   node
@@ -293,7 +295,6 @@ const readingSnapshot = () => {
   };
 };
 const reading = [];
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 if (input.replies) {
   reading.push(readingSnapshot());
   const packButtons = byId.get("pack-list").querySelectorAll("button");

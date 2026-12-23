@@ -84,3 +84,14 @@ def test_unverifiable_identifiers_never_reach_a_link() -> None:
     )
     assert not any("isbn/" in link or "doi.org" in link for link in links)
     assert len(links) == 3
+
+
+@pytest.mark.parametrize(
+    "address", ["https://[::1", "https://", "https:///landing", "http://example.org:99999/a"]
+)
+def test_malformed_web_addresses_never_become_links(address: str) -> None:
+    good = "https://example.org/landing"
+    links = lookup_links(
+        WorkIdentity(title="Consent", source_kind="web_page", urls=(address, good))
+    )
+    assert links == (good,)

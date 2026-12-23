@@ -1,7 +1,7 @@
 import re
 from dataclasses import dataclass
 from types import MappingProxyType
-from urllib.parse import quote, quote_plus
+from urllib.parse import quote, quote_plus, urlsplit
 
 from m02_runtime.contracts import SourceKind
 
@@ -11,6 +11,7 @@ ISBN13_PATTERN: re.Pattern[str] = re.compile(r"97[89][0-9]{10}")
 DOI_PREFIX_PATTERN: re.Pattern[str] = re.compile(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)")
 DOI_PATTERN: re.Pattern[str] = re.compile(r"10\.[0-9]{4,9}/\S+")
 WEB_ADDRESS_PATTERN: re.Pattern[str] = re.compile(r"https?://[^\s<>\"]+")
+WEB_SCHEMES: frozenset[str] = frozenset({"http", "https"})
 DOI_SAFE_CHARACTERS: str = "/:;().-_"
 WORLDCAT_SEARCH: str = "https://search.worldcat.org/search?q="
 OPEN_LIBRARY_SEARCH: str = "https://openlibrary.org/search?q="
@@ -60,6 +61,16 @@ def valid_doi(raw: str | None) -> str | None:
     return cleaned if DOI_PATTERN.fullmatch(cleaned) else None
 
 
+def _is_web_address(url: str) -> bool:
+    if WEB_ADDRESS_PATTERN.fullmatch(url) is None:
+        return False
+    try:
+        parts = urlsplit(url)
+        return parts.scheme in WEB_SCHEMES and bool(parts.hostname) and parts.port != 0
+    except ValueError:
+        return False
+
+
 def _book_links(work: WorkIdentity) -> tuple[str, ...]:
     isbn = valid_isbn(work.isbn)
     if isbn is not None:
@@ -86,7 +97,7 @@ def lookup_links(work: WorkIdentity) -> tuple[str, ...]:
         links.append(f"https://doi.org/{quote(doi, safe=DOI_SAFE_CHARACTERS)}")
     if work.arxiv_id:
         links.append(f"https://arxiv.org/abs/{quote(work.arxiv_id, safe='/.')}")
-    links.extend(url for url in work.urls if WEB_ADDRESS_PATTERN.fullmatch(url))
+    links.extend(url for url in work.urls if _is_web_address(url))
     if not links:
         links.append(f"{FALLBACK_SEARCH[work.source_kind]}{_search_terms(work)}")
     return tuple(dict.fromkeys(links))

@@ -147,18 +147,31 @@ def test_bad_identifiers_are_refused(seeded_context: RuntimeContext, tmp_path: P
         assert summary.failure_message is not None
 
 
+def _link(link: Path, target: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    try:
+        link.symlink_to(target)
+    except OSError:
+        real_resolve = Path.resolve
+
+        def follow(path: Path, **options: bool) -> Path:
+            return real_resolve(target if path == link else path, **options)
+
+        monkeypatch.setattr(Path, "resolve", follow)
+
+
 def test_link_to_a_refused_type_is_judged_by_its_target(
-    seeded_context: RuntimeContext, tmp_path: Path
+    seeded_context: RuntimeContext, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     secret = tmp_path / "secret.env"
     secret.write_text("KEY=value", encoding="utf-8")
     link = tmp_path / "innocent.txt"
-    try:
-        link.symlink_to(secret)
-    except OSError:
-        pytest.skip("this computer does not allow symbolic links")
+    _link(link, secret, monkeypatch)
     command = ImportLocalSourceCommand(topic_slug=IMPORT_PACK_SLUG, file_path=link)
-    assert _import(seeded_context, command)[0].status == "failed"
+    summary, run = _import(seeded_context, command)
+    assert summary.status == "failed"
+    assert ".pdf, .epub, .md, .txt" in (summary.failure_message or "")
+    assert run.peak_staged_files == 0
+    assert "unsupported_format" in seeded_context.logger.log_file.read_text(encoding="utf-8")
 
 
 def test_import_waits_its_turn_behind_a_running_build(

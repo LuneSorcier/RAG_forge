@@ -16,6 +16,7 @@ MODULE_ID: str = "M17"
 AUTH_HEADER_NAME: str = "X-RAG-Forge-Token"
 AUTH_QUERY_NAME: str = "token"
 BUSY_MESSAGE: str = "A build is already running"
+IMPORT_BUSY_MESSAGE: str = "A file import is already running"
 ALLOWED_HOSTS: tuple[str, ...] = ("127.0.0.1", "localhost")
 LOOPBACK_HOST: str = "127.0.0.1"
 
@@ -114,8 +115,8 @@ class WebUiError(Exception):
         self.message = message
 
     @classmethod
-    def busy(cls) -> Self:
-        return cls(409, BUSY_MESSAGE)
+    def busy(cls, message: str = BUSY_MESSAGE) -> Self:
+        return cls(409, message)
 
     @classmethod
     def unsupported_file(cls) -> Self:
@@ -128,6 +129,10 @@ class WebUiError(Exception):
     @classmethod
     def import_failed(cls, message: str) -> Self:
         return cls(422, message)
+
+    @classmethod
+    def upload_not_removed(cls, folder: str) -> Self:
+        return cls(500, f"The file was imported, but its copy in {folder} could not be deleted")
 
     @classmethod
     def unknown_job(cls, job_id: str) -> Self:

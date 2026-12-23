@@ -6,6 +6,9 @@ import pytest
 
 from m02_runtime.api import RuntimeContext, open_runtime
 from m02_runtime.contracts import CanonicalSourceId, RuntimeOpenRequest
+from m04_embeddings.api import FakeEmbeddingEngine
+from m14_knowledge_store.api import open_pack_writer
+from m14_knowledge_store.contracts import PackOpenRequest
 from m15_pipeline.contracts import BuildSummary, ImportLocalSourceCommand
 from m15_pipeline.demo.pdf import build_text_pdf
 from m15_pipeline.selftest.import_lab import (
@@ -127,6 +130,34 @@ def test_isbn_finds_the_existing_entry(seeded_context: RuntimeContext, tmp_path:
     assert [(entry.canonical_id, entry.status) for entry in entries] == [
         (LISTED_BOOK_ID, "full_text_indexed")
     ]
+
+
+@pytest.mark.parametrize(
+    ("listed_title", "expected"),
+    [("Bad\nTitle\tWithControl", "Bad Title WithControl"), ("\n\t", LISTED_BOOK_ID)],
+)
+def test_control_characters_in_a_listed_work_do_not_stop_the_import(
+    seeded_context: RuntimeContext, tmp_path: Path, listed_title: str, expected: str
+) -> None:
+    listed = import_pack_reader(seeded_context).reading_list().entries[0]
+    messy = listed.model_copy(update={"title": listed_title, "authors": ("Ted\nRau", "\t")})
+    request = PackOpenRequest(
+        topic_slug=IMPORT_PACK_SLUG, canonical_title="Sociocracy", brief_hash="b"
+    )
+    with open_pack_writer(seeded_context, request, FakeEmbeddingEngine()) as writer:
+        writer.upsert_reading_list((messy,))
+    original = tmp_path / "copy.md"
+    _write_text(original)
+    command = ImportLocalSourceCommand(
+        topic_slug=IMPORT_PACK_SLUG,
+        file_path=original,
+        canonical_id=CanonicalSourceId(LISTED_BOOK_ID),
+    )
+    summary, _ = _import(seeded_context, command)
+    assert summary.status == "completed", summary.failure_message
+    entry = import_pack_reader(seeded_context).reading_list().entries[0]
+    assert (entry.title, entry.authors) == (expected, ("Ted Rau",))
+    assert entry.status == "full_text_indexed"
 
 
 def test_new_work_is_added_to_the_reading_list(

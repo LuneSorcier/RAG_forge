@@ -11,7 +11,7 @@ const READING_STATUSES = {
   },
 };
 const ATTACHABLE_TYPES = ".pdf,.epub,.md,.txt";
-const WEB_ADDRESS = /^https?:/i;
+const WEB_PROTOCOLS = new Set(["http:", "https:"]);
 
 function byId(name) {
   return document.getElementById(name);
@@ -172,10 +172,19 @@ export function showReadingListProblem(text) {
   byId("reading-list-panel").hidden = false;
 }
 
+function webHostname(address) {
+  try {
+    const parsed = new URL(address);
+    return WEB_PROTOCOLS.has(parsed.protocol) ? parsed.hostname : "";
+  } catch {
+    return "";
+  }
+}
+
 function lookupList(links) {
   const list = element("ul", undefined, "reading-links");
-  for (const address of links.filter((link) => WEB_ADDRESS.test(link))) {
-    const anchor = element("a", new URL(address).hostname.replace(/^www\./, ""));
+  for (const address of links.filter(webHostname)) {
+    const anchor = element("a", webHostname(address).replace(/^www\./, ""));
     anchor.href = address;
     anchor.target = "_blank";
     anchor.rel = "noopener noreferrer";

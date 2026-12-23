@@ -85,6 +85,10 @@ def _printable(text: str) -> str:
     return " ".join(spaced.split())
 
 
+def _printable_names(names: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(name for raw in names if (name := _printable(raw)))
+
+
 def _blank_entry(
     canonical_id: CanonicalSourceId, source: ProvenanceSourceEntry | None, file_stem: str
 ) -> ReadingListEntry:
@@ -105,11 +109,11 @@ def _blank_entry(
 def _merged_entry(
     listed: ReadingListEntry, command: ImportLocalSourceCommand, ids: RequestedIds
 ) -> ReadingListEntry:
-    authors = tuple(name for raw in command.authors if (name := _printable(raw)))
+    listed_title = _printable(listed.title) or listed.canonical_id
     identity = WorkIdentity(
-        title=_printable(command.title or "") or listed.title,
+        title=_printable(command.title or "") or listed_title,
         source_kind=command.source_kind or listed.source_kind,
-        authors=authors or listed.authors,
+        authors=_printable_names(command.authors) or _printable_names(listed.authors),
         isbn=ids.isbn or listed.isbn,
         doi=ids.doi or listed.doi,
         urls=listed.lookup_links,

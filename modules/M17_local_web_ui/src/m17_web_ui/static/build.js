@@ -66,7 +66,7 @@ function follow(state, job) {
     setRunning(state, false);
     refreshPacks(state);
     if (event.summary.topic_slug) {
-      openReadingList(state, event.summary.topic_slug);
+      openReadingList(state, event.summary.topic_slug, { ignoreMissing: true });
     }
   };
   openEvents(job.events_url, {
@@ -131,10 +131,15 @@ function refreshPacks(state) {
   );
 }
 
-async function openReadingList(state, topicSlug) {
+async function openReadingList(state, topicSlug, { ignoreMissing = false } = {}) {
+  const previousSlug = state.readingSlug;
   state.readingSlug = topicSlug;
   const reply = await getJson(`/api/packs/${encodeURIComponent(topicSlug)}/reading-list`);
   if (state.readingSlug !== topicSlug) {
+    return;
+  }
+  if (ignoreMissing && reply.status === 404) {
+    state.readingSlug = previousSlug;
     return;
   }
   if (!reply.ok) {

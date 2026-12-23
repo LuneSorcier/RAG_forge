@@ -35,7 +35,7 @@ def _safe_name(filename: str) -> str:
     return f"file-{name}" if PureWindowsPath(name).is_reserved() else name
 
 
-def _remove_folder(context: RuntimeContext, folder: Path) -> None:
+def _remove_folder(context: RuntimeContext, folder: Path, *, raise_on_failure: bool = True) -> None:
     for _ in range(REMOVE_ATTEMPTS):
         try:
             shutil.rmtree(folder)
@@ -47,13 +47,23 @@ def _remove_folder(context: RuntimeContext, folder: Path) -> None:
             context.logger.event(MODULE_ID, "INFO", "upload_removed", {"folder": folder.name})
             return
     context.logger.event(MODULE_ID, "ERROR", "upload_remove_failed", {"folder": folder.name})
+    if raise_on_failure:
+        shown = folder.relative_to(context.paths.runtime_dir.parent).as_posix()
+        raise WebUiError.upload_not_removed(shown)
+
+
+def _is_stale(folder: Path, oldest_allowed: float) -> bool:
+    try:
+        return folder.is_dir() and folder.stat().st_mtime < oldest_allowed
+    except FileNotFoundError:
+        return False
 
 
 def _remove_stale_uploads(context: RuntimeContext, uploads_dir: Path) -> None:
     oldest_allowed = context.clock.now_utc().timestamp() - STALE_UPLOAD_SECONDS
     for folder in uploads_dir.iterdir():
-        if folder.is_dir() and folder.stat().st_mtime < oldest_allowed:
-            _remove_folder(context, folder)
+        if _is_stale(folder, oldest_allowed):
+            _remove_folder(context, folder, raise_on_failure=False)
 
 
 @contextmanager
@@ -62,10 +72,12 @@ def _upload_folder(context: RuntimeContext) -> Iterator[Path]:
     uploads_dir.mkdir(parents=True, exist_ok=True)
     _remove_stale_uploads(context, uploads_dir)
     folder = Path(tempfile.mkdtemp(prefix="upload-", dir=uploads_dir))
+    succeeded = False
     try:
         yield folder
+        succeeded = True
     finally:
-        _remove_folder(context, folder)
+        _remove_folder(context, folder, raise_on_failure=succeeded)
 
 
 async def _save_body(request: Request, target: Path, max_bytes: int) -> int:
@@ -120,9 +132,8 @@ async def import_upload(
 ) -> BuildSummary:
     context = services.context
     safe_name = _safe_name(details.filename)
-    services.registry.refuse_when_busy()
     settings = context.section("web_ui", WebUiSettings)
-    with _upload_folder(context) as folder:
+    with services.registry.hold_import(), _upload_folder(context) as folder:
         target = folder / safe_name
         try:
             received = await _save_body(request, target, settings.max_upload_bytes)
