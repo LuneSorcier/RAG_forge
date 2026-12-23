@@ -1,35 +1,25 @@
-import hashlib
-import json
 import unicodedata
 from dataclasses import dataclass
 
 from m02_runtime.api import char_script, dominant_script
 from m02_runtime.contracts import (
-    DEPTH_BUDGETS,
     LANGUAGE_SCRIPT,
     UNSPACED_SCRIPTS,
-    DepthProfileName,
     LanguageCode,
     ScriptName,
 )
-from m05_query_planner.contracts import (
-    LocalizedQuerySet,
-    PlanningMode,
-    QuerySetDraft,
-    SemanticResearchBrief,
-)
+from m05_query_planner.contracts import LocalizedQuerySet, QuerySetDraft
 from m05_query_planner.languages import (
     ENGLISH_CODE,
     FALLBACK_STOPWORDS,
-    detect_prompt_language,
     expected_scripts_for,
 )
+from m05_query_planner.script_purity import script_purity_failure
 
 QUERIES_PER_CATEGORY: int = 3
 MIN_THEME_LETTERS: int = 3
 MIN_MULTIWORD_TOKENS: int = 2
 MAX_FALLBACK_THEMES: int = 5
-DEFAULT_SUBJECT_DOMAIN: str = "general"
 LATIN_SCRIPT: ScriptName = "latin"
 ENGLISH_ACADEMIC_SUFFIXES: tuple[str, ...] = ("", " survey", " review")
 ENGLISH_BOOK_SUFFIXES: tuple[str, ...] = ("", " handbook", " introduction")
@@ -41,21 +31,6 @@ COMBINING_MARK_CATEGORIES: frozenset[str] = frozenset({"Mn", "Mc"})
 class QuerySetValidation:
     query_set: LocalizedQuerySet | None
     failure_reason: str | None
-
-
-@dataclass(frozen=True)
-class BriefContent:
-    topic_slug: str
-    canonical_title: str
-    subject_domain: str
-    prompt_language: LanguageCode
-    core_themes: tuple[str, ...]
-    sub_questions: tuple[str, ...]
-    query_sets: tuple[LocalizedQuerySet, ...]
-    inclusion_criteria: tuple[str, ...]
-    exclusion_criteria: tuple[str, ...]
-    source_budget: int
-    reserve_budget: int
 
 
 def dedupe_clean_strings(items: tuple[str, ...]) -> tuple[str, ...]:
@@ -79,6 +54,12 @@ def _has_required_script(language: LanguageCode, queries: tuple[str, ...]) -> bo
     return any(char_script(char) in required_scripts for query in queries for char in query)
 
 
+def _script_failure(language: LanguageCode, queries: tuple[str, ...]) -> str | None:
+    if not _has_required_script(language, queries):
+        return "missing_native_script"
+    return script_purity_failure(language, queries)
+
+
 def validate_query_set(language: LanguageCode, draft: QuerySetDraft | None) -> QuerySetValidation:
     if draft is None:
         return QuerySetValidation(query_set=None, failure_reason="missing_query_set")
@@ -93,8 +74,9 @@ def validate_query_set(language: LanguageCode, draft: QuerySetDraft | None) -> Q
     kept_academic = academic[:QUERIES_PER_CATEGORY]
     kept_book = book[:QUERIES_PER_CATEGORY]
     kept_web = web[:QUERIES_PER_CATEGORY]
-    if not _has_required_script(language, kept_academic + kept_book + kept_web):
-        return QuerySetValidation(query_set=None, failure_reason="missing_native_script")
+    script_failure = _script_failure(language, kept_academic + kept_book + kept_web)
+    if script_failure is not None:
+        return QuerySetValidation(query_set=None, failure_reason=script_failure)
     return QuerySetValidation(
         query_set=LocalizedQuerySet(
             language=language,
@@ -212,63 +194,3 @@ def build_fallback_query_set(language: LanguageCode, prompt_text: str) -> Locali
         book_queries=(prompt_text,),
         web_queries=(prompt_text,),
     )
-
-
-def compute_brief_hash(content: BriefContent) -> str:
-    payload = {
-        "topic_slug": content.topic_slug,
-        "canonical_title": content.canonical_title,
-        "subject_domain": content.subject_domain,
-        "prompt_language": content.prompt_language,
-        "core_themes": list(content.core_themes),
-        "sub_questions": list(content.sub_questions),
-        "query_sets": [item.model_dump(mode="json") for item in content.query_sets],
-        "inclusion_criteria": list(content.inclusion_criteria),
-        "exclusion_criteria": list(content.exclusion_criteria),
-        "source_budget": content.source_budget,
-        "reserve_budget": content.reserve_budget,
-    }
-    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-
-
-def assemble_brief(content: BriefContent, planning_mode: PlanningMode) -> SemanticResearchBrief:
-    return SemanticResearchBrief(
-        topic_slug=content.topic_slug,
-        canonical_title=content.canonical_title,
-        subject_domain=content.subject_domain,
-        prompt_language=content.prompt_language,
-        core_themes=content.core_themes,
-        sub_questions=content.sub_questions,
-        query_sets=content.query_sets,
-        inclusion_criteria=content.inclusion_criteria,
-        exclusion_criteria=content.exclusion_criteria,
-        source_budget=content.source_budget,
-        reserve_budget=content.reserve_budget,
-        brief_hash=compute_brief_hash(content),
-        planning_mode=planning_mode,
-    )
-
-
-def build_fallback_brief(
-    trimmed_prompt: str,
-    topic_slug: str,
-    depth_profile: DepthProfileName,
-    default_language: LanguageCode,
-) -> SemanticResearchBrief:
-    prompt_language = detect_prompt_language(trimmed_prompt, default_language)
-    source_budget, reserve_budget = DEPTH_BUDGETS[depth_profile]
-    content = BriefContent(
-        topic_slug=topic_slug,
-        canonical_title=trimmed_prompt,
-        subject_domain=DEFAULT_SUBJECT_DOMAIN,
-        prompt_language=prompt_language,
-        core_themes=extract_fallback_themes(trimmed_prompt),
-        sub_questions=(),
-        query_sets=(build_fallback_query_set(prompt_language, trimmed_prompt),),
-        inclusion_criteria=(),
-        exclusion_criteria=(),
-        source_budget=source_budget,
-        reserve_budget=reserve_budget,
-    )
-    return assemble_brief(content, "deterministic_fallback")

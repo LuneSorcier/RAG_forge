@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from typing import Literal
 
-from m05_query_planner.contracts import SemanticResearchBrief
+from m05_query_planner.contracts import CanonicalWorkHint, SemanticResearchBrief
 from m06_harvest_core.contracts import HarvestQuery, LanguageQueries
 from m10_acquisition_planner.contracts import AcquisitionPlan, PlannedSourceItem
 from m11_staging_guard.contracts import (
@@ -40,6 +40,10 @@ class OutcomeNote:
     verdict_code: str | None = None
 
 
+def _canonical_work_queries(works: tuple[CanonicalWorkHint, ...]) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(" ".join((work.title, *work.authors[:1])) for work in works))
+
+
 def harvest_query(brief: SemanticResearchBrief, max_candidates: int) -> HarvestQuery:
     return HarvestQuery(
         topic_slug=brief.topic_slug,
@@ -53,6 +57,9 @@ def harvest_query(brief: SemanticResearchBrief, max_candidates: int) -> HarvestQ
             for query_set in brief.query_sets
         ),
         max_candidates_per_provider_language=max_candidates,
+        mandatory_anchors=brief.mandatory_anchors,
+        canonical_work_queries=_canonical_work_queries(brief.canonical_works),
+        domain_profile=brief.domain_profile,
     )
 
 

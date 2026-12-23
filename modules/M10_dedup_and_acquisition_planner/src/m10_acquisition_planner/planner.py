@@ -3,6 +3,7 @@ from collections import Counter
 from m02_runtime.api import RuntimeContext
 from m02_runtime.contracts import CanonicalSourceId, LanguageCode
 from m05_query_planner.contracts import SemanticResearchBrief
+from m10_acquisition_planner.anchors import extract_anchors
 from m10_acquisition_planner.contracts import (
     MODULE_ID,
     PLAN_VERSION,
@@ -16,10 +17,10 @@ from m10_acquisition_planner.contracts import (
 )
 from m10_acquisition_planner.enrichment import enrich_open_links
 from m10_acquisition_planner.merging import MergedSource, deduplicate
+from m10_acquisition_planner.prompts import ScoringTopic
 from m10_acquisition_planner.scoring import (
     CosineScored,
     LlmVerdict,
-    ScoringTopic,
     score_with_llm,
     shortlist_by_cosine,
 )
@@ -52,7 +53,8 @@ def _query_and_anchors(brief: SemanticResearchBrief) -> tuple[str, tuple[str, ..
     if brief.planning_mode == "deterministic_fallback":
         return brief.canonical_title, (brief.canonical_title,)
     parts = (brief.canonical_title, *brief.core_themes)
-    return "\n".join(parts), parts
+    has_usable_anchor = bool(extract_anchors(brief.mandatory_anchors).tokens)
+    return "\n".join(parts), brief.mandatory_anchors if has_usable_anchor else parts
 
 
 def _localized_query_map(
@@ -153,6 +155,7 @@ def _scoring_topic(brief: SemanticResearchBrief) -> ScoringTopic:
         core_themes=brief.core_themes,
         inclusion_criteria=brief.inclusion_criteria,
         exclusion_criteria=brief.exclusion_criteria,
+        disambiguation_exclusions=brief.disambiguation_exclusions,
     )
 
 

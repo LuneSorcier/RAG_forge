@@ -16,7 +16,7 @@ from m03_llm_gateway.contracts import (
 from m04_embeddings.contracts import EmbeddingEngine
 from m10_acquisition_planner.contracts import MODULE_ID, CandidateScore, ScoreBatch
 from m10_acquisition_planner.merging import MergedSource
-from m10_acquisition_planner.prompts import build_score_request
+from m10_acquisition_planner.prompts import ScoringTopic, build_topic_request
 
 MISSING_SCORE_RATIONALE: str = "The AI returned no score for this source"
 
@@ -24,17 +24,6 @@ MISSING_SCORE_RATIONALE: str = "The AI returned no score for this source"
 class CosineScored(BaseModel, frozen=True, extra="forbid"):
     source: MergedSource = Field(description="Deduplicated source")
     cosine_score: float = Field(description="Embedding relevance between 0 and 1")
-
-
-class ScoringTopic(BaseModel, frozen=True, extra="forbid"):
-    canonical_title: str = Field(description="Research topic title shown to the LLM")
-    core_themes: tuple[str, ...] = Field(description="Core themes shown to the LLM")
-    inclusion_criteria: tuple[str, ...] = Field(
-        default=(), description="Brief criteria a relevant source should meet"
-    )
-    exclusion_criteria: tuple[str, ...] = Field(
-        default=(), description="Brief criteria that make a source irrelevant"
-    )
 
 
 type TopicInput = ScoringTopic | tuple[str, tuple[str, ...]]
@@ -248,13 +237,7 @@ class LlmBatchScorer:
         for start in range(0, len(shortlist), batch_size):
             context.cancel.raise_if_cancelled()
             batch = [item.source for item in shortlist[start : start + batch_size]]
-            request = build_score_request(
-                scoring_topic.canonical_title,
-                scoring_topic.core_themes,
-                batch,
-                inclusion_criteria=scoring_topic.inclusion_criteria,
-                exclusion_criteria=scoring_topic.exclusion_criteria,
-            )
+            request = build_topic_request(scoring_topic, batch)
             try:
                 verdicts.extend(self._score_batch(context, request, start, len(batch)))
             except (LlmUnavailable, LlmInvalidOutput) as error:

@@ -8,12 +8,20 @@ from pydantic import BaseModel, Field, field_validator
 from m02_runtime.contracts import JsonValue, LanguageCode, SourceKind
 
 type FixtureKind = Literal["live", "record", "replay"]
+type HarvestDomainProfile = Literal[
+    "stem_biomed",
+    "stem_cs_physics",
+    "social_governance_business",
+    "humanities",
+    "general",
+]
 
 __all__ = (
     "DiscoveredCandidate",
     "FixtureKind",
     "FixtureMode",
     "HarvestBatch",
+    "HarvestDomainProfile",
     "HarvestProvider",
     "HarvestQuery",
     "HarvestSettings",
@@ -65,6 +73,15 @@ class HarvestQuery(BaseModel, frozen=True, extra="forbid"):
     max_candidates_per_provider_language: int = Field(
         ge=1,
         description="Maximum candidates returned by a provider for one language",
+    )
+    mandatory_anchors: tuple[str, ...] = Field(
+        default=(), description="Topic names of which a relevant source must mention at least one"
+    )
+    canonical_work_queries: tuple[str, ...] = Field(
+        default=(), description="Title and author lookups for seminal works on the topic"
+    )
+    domain_profile: HarvestDomainProfile = Field(
+        default="general", description="Topic domain used to skip unrelated providers"
     )
 
 

@@ -4,7 +4,7 @@ from pathlib import Path
 
 from m02_runtime.api import RuntimeContext, open_runtime
 from m02_runtime.contracts import RuntimeOpenRequest
-from m05_query_planner.planner import MODULE_ID
+from m05_query_planner.contracts import MODULE_ID
 from m05_query_planner.selftest.checks import (
     DROPPED_LANGUAGE_SENTENCE,
     EMPTY_PROMPT_SENTENCE,

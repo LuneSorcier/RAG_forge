@@ -125,7 +125,10 @@ def _make_plan(context: RuntimeContext, job: BuildJob) -> PlannedBuild:
         depth_profile=request.depth_profile,
         search_languages=request.search_languages,
     )
-    brief = _shaped_brief(plan_brief(context, prompt_input, planning.llm), request)
+    planned_brief = plan_brief(
+        context, prompt_input, planning.llm, interlanguage_resolver=planning.interlanguage_resolver
+    )
+    brief = _shaped_brief(planned_brief, request)
     warn_if_fallback_skipped_languages(
         context, request.depth_profile, request.search_languages, brief, emitter
     )
