@@ -3,6 +3,16 @@ import { element, getJson, postJson } from "/api.js";
 const DEGRADED_RANKING_MODES = new Set(["embedding_only", "hybrid_partial"]);
 const ALERT_PROVIDER_STATUSES = new Set(["error", "timeout", "rate_limited"]);
 
+const READING_STATUSES = {
+  full_text_indexed: { label: "Full-text indexed", className: "reading-indexed" },
+  cataloged_full_text_needed: {
+    label: "Cataloged — Full-text needed",
+    className: "reading-needed",
+  },
+};
+const ATTACHABLE_TYPES = ".pdf,.epub,.md,.txt";
+const WEB_ADDRESS = /^https?:/i;
+
 function byId(name) {
   return document.getElementById(name);
 }
@@ -16,6 +26,7 @@ export function resetProgress() {
   byId("source-list").replaceChildren();
   byId("review-panel").hidden = true;
   byId("handoff-panel").hidden = true;
+  hideReadingList();
   const banner = byId("build-health-banner");
   banner.hidden = true;
   banner.className = "health-banner";
@@ -149,7 +160,92 @@ export function showResult(text) {
   byId("build-result").textContent = text;
 }
 
-export async function showPacks(onResume) {
+export function hideReadingList() {
+  byId("reading-list-panel").hidden = true;
+  byId("reading-list-summary").textContent = "";
+  byId("reading-list-entries").replaceChildren();
+}
+
+export function showReadingListProblem(text) {
+  byId("reading-list-entries").replaceChildren();
+  byId("reading-list-summary").textContent = text;
+  byId("reading-list-panel").hidden = false;
+}
+
+function lookupList(links) {
+  const list = element("ul", undefined, "reading-links");
+  for (const address of links.filter((link) => WEB_ADDRESS.test(link))) {
+    const anchor = element("a", new URL(address).hostname.replace(/^www\./, ""));
+    anchor.href = address;
+    anchor.target = "_blank";
+    anchor.rel = "noopener noreferrer";
+    const row = element("li");
+    row.append(anchor);
+    list.append(row);
+  }
+  return list;
+}
+
+function attachControl(entry, onAttach) {
+  const holder = element("div", undefined, "reading-attach");
+  const label = element("label", `File for ${entry.title}`);
+  const picker = element("input");
+  picker.type = "file";
+  picker.accept = ATTACHABLE_TYPES;
+  label.append(picker);
+  const button = element("button", "Attach Local PDF/EPUB");
+  button.type = "button";
+  const status = element("p", "", "reading-attach-status");
+  button.onclick = async () => {
+    const chosen = picker.files && picker.files[0];
+    if (!chosen) {
+      status.textContent = "Choose a file first";
+      return;
+    }
+    button.disabled = true;
+    status.textContent = "Reading and indexing the file...";
+    const problem = await onAttach(entry, chosen).catch(() => "The file could not be sent");
+    button.disabled = false;
+    status.textContent = problem;
+  };
+  holder.append(label, button, status);
+  return holder;
+}
+
+function readingRow(entry, onAttach) {
+  const row = element("li", undefined, "reading-entry");
+  const status = READING_STATUSES[entry.status];
+  const heading = element("p", undefined, "reading-title");
+  heading.append(
+    element("strong", entry.title),
+    element("span", status.label, `reading-badge ${status.className}`)
+  );
+  const facts = [entry.authors.join(", "), entry.publication_year, entry.isbn && `ISBN ${entry.isbn}`];
+  row.append(heading, element("p", facts.filter(Boolean).join(" · "), "reading-facts"));
+  if (entry.rationale) {
+    row.append(element("p", entry.rationale, "reading-rationale"));
+  }
+  row.append(lookupList(entry.lookup_links));
+  if (entry.status !== "full_text_indexed") {
+    row.append(attachControl(entry, onAttach));
+  }
+  return row;
+}
+
+export function showReadingList(view, onAttach) {
+  const entries = view.entries;
+  const indexed = entries.filter((entry) => entry.status === "full_text_indexed").length;
+  byId("reading-list-summary").textContent =
+    entries.length === 0
+      ? `${view.topic_slug}: No canonical sources cataloged yet. Resume this pack to catalog them.`
+      : `${view.topic_slug}: ${indexed} of ${entries.length} canonical sources have their full text indexed.`;
+  byId("reading-list-entries").replaceChildren(
+    ...entries.map((entry) => readingRow(entry, onAttach))
+  );
+  byId("reading-list-panel").hidden = false;
+}
+
+export async function showPacks(onResume, onReadingList) {
   const reply = await getJson("/api/packs");
   const list = byId("pack-list");
   list.replaceChildren();
@@ -159,7 +255,10 @@ export async function showPacks(onResume) {
     const button = element("button", "Resume");
     button.type = "button";
     button.onclick = () => onResume(pack.topic_slug);
-    item.append(button);
+    const readingButton = element("button", "Reading list");
+    readingButton.type = "button";
+    readingButton.onclick = () => onReadingList(pack.topic_slug);
+    item.append(button, readingButton);
     list.append(item);
   }
 }

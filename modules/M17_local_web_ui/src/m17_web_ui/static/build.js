@@ -1,10 +1,12 @@
-import { element, getJson, openEvents, postJson } from "/api.js";
+import { element, getJson, openEvents, postFile, postJson } from "/api.js";
 import {
   hideHandoff,
   resetProgress,
   showBuildHealth,
   showHandoff,
   showPacks,
+  showReadingList,
+  showReadingListProblem,
   showResult,
   showReview,
   showSourceFinished,
@@ -50,6 +52,7 @@ function describe(summary) {
 
 function follow(state, job) {
   state.jobId = job.job_id;
+  state.readingSlug = null;
   resetProgress();
   setRunning(state, true);
   const track = (handler) => (event) => {
@@ -61,7 +64,10 @@ function follow(state, job) {
     showBuildHealth(event.summary);
     showResult(describe(event.summary));
     setRunning(state, false);
-    showPacks((slug) => resumePack(state, slug));
+    refreshPacks(state);
+    if (event.summary.topic_slug) {
+      openReadingList(state, event.summary.topic_slug);
+    }
   };
   openEvents(job.events_url, {
     stage_changed: track(showStage),
@@ -116,6 +122,42 @@ function resumePack(state, topicSlug) {
     execution_mode: byId("build-review").checked ? "review_plan" : null,
     contact_email: contactEmail(),
   });
+}
+
+function refreshPacks(state) {
+  return showPacks(
+    (slug) => resumePack(state, slug),
+    (slug) => openReadingList(state, slug)
+  );
+}
+
+async function openReadingList(state, topicSlug) {
+  state.readingSlug = topicSlug;
+  const reply = await getJson(`/api/packs/${encodeURIComponent(topicSlug)}/reading-list`);
+  if (state.readingSlug !== topicSlug) {
+    return;
+  }
+  if (!reply.ok) {
+    showReadingListProblem(errorText(reply.data.detail));
+    return;
+  }
+  showReadingList(reply.data, (entry, file) => attachFile(state, topicSlug, entry, file));
+}
+
+async function attachFile(state, topicSlug, entry, file) {
+  const query = new URLSearchParams({ filename: file.name, canonical_id: entry.canonical_id });
+  const reply = await postFile(
+    `/api/packs/${encodeURIComponent(topicSlug)}/import?${query}`,
+    file
+  );
+  if (!reply.ok) {
+    return errorText(reply.data.detail);
+  }
+  refreshPacks(state);
+  if (state.readingSlug === topicSlug) {
+    await openReadingList(state, topicSlug);
+  }
+  return "";
 }
 
 function languageCheckboxes() {
@@ -210,7 +252,7 @@ async function loadDefaults(state) {
 }
 
 export function startBuildPage() {
-  const state = { jobId: null, running: false, defaultsLoaded: false };
+  const state = { jobId: null, running: false, defaultsLoaded: false, readingSlug: null };
   byId("build-form").addEventListener("submit", (submitEvent) => submitBuild(state, submitEvent));
   byId("build-cancel").addEventListener("click", () => {
     postJson(`/api/builds/${encodeURIComponent(state.jobId)}/cancel`);
@@ -224,7 +266,7 @@ export function startBuildPage() {
       if (!state.defaultsLoaded) {
         loadDefaults(state);
       }
-      showPacks((slug) => resumePack(state, slug));
+      refreshPacks(state);
     }
   });
 }

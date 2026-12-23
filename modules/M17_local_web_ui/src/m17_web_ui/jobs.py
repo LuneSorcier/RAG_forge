@@ -136,6 +136,11 @@ class JobRegistry:
             job = self._register(topic_slug)
         return self._spawn(job, command)
 
+    def refuse_when_busy(self) -> None:
+        with self._lock:
+            if any(existing.is_active() for existing in self._jobs.values()):
+                raise WebUiError.busy()
+
     def _register(self, topic_slug: str) -> BuildJob:
         if any(existing.is_active() for existing in self._jobs.values()):
             raise WebUiError.busy()

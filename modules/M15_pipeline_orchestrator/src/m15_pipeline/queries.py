@@ -15,12 +15,14 @@ from m15_pipeline.contracts import (
     MODULE_ID,
     BuildDefaults,
     BuildSettings,
+    GetReadingListCommand,
     InspectCommand,
     InspectResult,
     ListPacksResult,
     PackNotFoundError,
     QueryCommand,
     QueryResult,
+    ReadingListView,
 )
 from m15_pipeline.conversions import pack_view, query_result, source_view
 
@@ -67,6 +69,23 @@ def run_inspect(context: RuntimeContext, command: InspectCommand) -> InspectResu
     sources = tuple(source_view(source) for source in reader.list_sources())
     context.logger.event(MODULE_ID, "INFO", "pack_inspected", {"topic_slug": command.topic_slug})
     return InspectResult(summary=pack_view(reader.summary()), sources=sources)
+
+
+def run_reading_list(context: RuntimeContext, command: GetReadingListCommand) -> ReadingListView:
+    reader = _reader(context, command.topic_slug)
+    listed = reader.reading_list()
+    context.logger.event(
+        MODULE_ID,
+        "INFO",
+        "reading_list_read",
+        {"topic_slug": command.topic_slug, "entries": len(listed.entries)},
+    )
+    return ReadingListView(
+        topic_slug=listed.topic_slug,
+        entries=listed.entries,
+        summary=pack_view(reader.summary()),
+        sources=tuple(source_view(source) for source in reader.list_sources()),
+    )
 
 
 def run_list_packs(context: RuntimeContext) -> ListPacksResult:

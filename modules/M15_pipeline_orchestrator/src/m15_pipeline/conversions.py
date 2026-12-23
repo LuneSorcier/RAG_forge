@@ -107,7 +107,7 @@ def extraction_request(item: PlannedSourceItem, artifact: StagedArtifact) -> Ext
     )
 
 
-def _chunk_inputs(outcome: ExtractionOutcome) -> tuple[ChunkInput, ...]:
+def chunk_inputs(outcome: ExtractionOutcome) -> tuple[ChunkInput, ...]:
     return tuple(
         ChunkInput(
             chunk_index=chunk.chunk_index,
@@ -120,7 +120,7 @@ def _chunk_inputs(outcome: ExtractionOutcome) -> tuple[ChunkInput, ...]:
     )
 
 
-def _committed_verdict(outcome: ExtractionOutcome) -> CommittedVerdict:
+def committed_verdict(outcome: ExtractionOutcome) -> CommittedVerdict:
     verdict_code = outcome.verdict.verdict_code
     if verdict_code == "VALID_OCR_TEXT":
         return "VALID_OCR_TEXT"
@@ -147,11 +147,11 @@ def commit_record(
         resolved_url=artifact.resolved_url,
         sha256_hex=artifact.sha256_hex,
         byte_size=artifact.byte_size,
-        verdict_code=_committed_verdict(outcome),
+        verdict_code=committed_verdict(outcome),
         language=item.language,
         linked_documents=outcome.linked_documents,
         full_markdown=outcome.full_markdown or "",
-        chunks=_chunk_inputs(outcome),
+        chunks=chunk_inputs(outcome),
     )
 
 

@@ -44,6 +44,7 @@ from m15_pipeline.diagnostics import (
 from m15_pipeline.events import EventEmitter
 from m15_pipeline.extended import production_extended
 from m15_pipeline.handoff import operator_gate
+from m15_pipeline.reading_list import catalog_plan, hints_from_brief
 from m15_pipeline.services import (
     AcquisitionServices,
     PlanningServices,
@@ -146,21 +147,27 @@ def _make_plan(context: RuntimeContext, job: BuildJob) -> PlannedBuild:
     ranking_mode = resolve_summary_ranking_mode(batch, plan)
     emit_ranking_warning(context, emitter, ranking_mode)
     diagnostics = BuildDiagnostics(ranking_mode=ranking_mode, provider_diagnostics=provider_diags)
-    return PlannedBuild(brief=brief, plan=plan, diagnostics=diagnostics)
+    hints = hints_from_brief(brief.canonical_works, batch.candidates)
+    return PlannedBuild(brief=brief, plan=plan, diagnostics=diagnostics, hints=hints)
 
 
-def _store_and_run(context: RuntimeContext, job: BuildJob, planned: PlannedBuild) -> BuildSummary:
-    request, emitter = job.request, job.emitter
-    brief, plan = planned.brief, planned.plan
-    pack_request = PackOpenRequest(
+def _pack_request(request: BuildRequest, brief: SemanticResearchBrief) -> PackOpenRequest:
+    return PackOpenRequest(
         topic_slug=request.topic_slug,
         canonical_title=brief.canonical_title,
         brief_hash=brief.brief_hash,
         execution_mode=request.execution_mode,
     )
+
+
+def _store_and_run(context: RuntimeContext, job: BuildJob, planned: PlannedBuild) -> BuildSummary:
+    request, emitter = job.request, job.emitter
+    brief, plan = planned.brief, planned.plan
+    pack_request = _pack_request(request, brief)
     try:
         with open_pack_writer(context, pack_request, job.acquisition.engine) as writer:
             writer.save_plan_text(plan_to_json(plan))
+            catalog_plan(context, writer, plan, planned.hints)
             if request.execution_mode == "review_plan":
                 context.cancel.raise_if_cancelled()
                 emitter.stage("review")

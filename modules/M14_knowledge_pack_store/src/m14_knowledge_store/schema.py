@@ -66,6 +66,46 @@ SELECT_ONE_CHUNK_SQL: str = (
     "SELECT rowid, chunk_id, canonical_id, chunk_index, heading_path, "
     "page_start, page_end, token_count, text FROM chunks WHERE rowid = ?"
 )
+BIBLIOGRAPHY_COLUMNS: tuple[str, ...] = (
+    "canonical_id",
+    "title",
+    "authors",
+    "publication_year",
+    "source_kind",
+    "isbn",
+    "doi",
+    "rationale",
+    "status",
+    "lookup_links",
+)
+CREATE_BIBLIOGRAPHY_SQL: str = (
+    "CREATE TABLE IF NOT EXISTS canonical_bibliography(entry_order INTEGER PRIMARY KEY, "
+    "canonical_id TEXT NOT NULL UNIQUE, title TEXT NOT NULL, authors TEXT NOT NULL, "
+    "publication_year INTEGER, source_kind TEXT NOT NULL, isbn TEXT, doi TEXT, "
+    "rationale TEXT NOT NULL, status TEXT NOT NULL, lookup_links TEXT NOT NULL)"
+)
+UPSERT_BIBLIOGRAPHY_SQL: str = (
+    "INSERT INTO canonical_bibliography(canonical_id, title, authors, publication_year, "
+    "source_kind, isbn, doi, rationale, status, lookup_links) "
+    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(canonical_id) DO UPDATE SET "
+    "title = excluded.title, authors = excluded.authors, "
+    "publication_year = excluded.publication_year, source_kind = excluded.source_kind, "
+    "isbn = excluded.isbn, doi = excluded.doi, rationale = excluded.rationale, "
+    "status = excluded.status, lookup_links = excluded.lookup_links"
+)
+SELECT_BIBLIOGRAPHY_SQL: str = (
+    "SELECT canonical_id, title, authors, publication_year, source_kind, isbn, doi, "
+    "rationale, status, lookup_links FROM canonical_bibliography ORDER BY entry_order"
+)
+MARK_INDEXED_SQL: str = (
+    "UPDATE canonical_bibliography SET status = 'full_text_indexed' WHERE canonical_id = ? "
+    "AND canonical_id IN (SELECT canonical_id FROM sources WHERE outcome = 'committed')"
+)
+MARK_NEEDED_SQL: str = (
+    "UPDATE canonical_bibliography SET status = 'cataloged_full_text_needed' "
+    "WHERE canonical_id = ? "
+    "AND canonical_id IN (SELECT canonical_id FROM sources WHERE outcome <> 'committed')"
+)
 FTS_TOKENIZER: str = "unicode61 remove_diacritics 2 categories 'L* N* Co Mn Mc'"
 
 
@@ -84,6 +124,7 @@ def _table_statements(dimensions: int) -> tuple[str, ...]:
         "CREATE TABLE IF NOT EXISTS plan(id INTEGER PRIMARY KEY CHECK (id = 1), "
         "text TEXT NOT NULL)",
         "CREATE TABLE IF NOT EXISTS source_markdown(canonical_id TEXT PRIMARY KEY, text TEXT)",
+        CREATE_BIBLIOGRAPHY_SQL,
     )
 
 
@@ -105,11 +146,23 @@ def create_schema(connection: sqlite3.Connection, dimensions: int, meta: Mapping
         write_meta(connection, meta)
 
 
-def has_schema(connection: sqlite3.Connection) -> bool:
+def ensure_bibliography(connection: sqlite3.Connection) -> None:
+    connection.execute(CREATE_BIBLIOGRAPHY_SQL)
+
+
+def _has_table(connection: sqlite3.Connection, table_name: str) -> bool:
     row = connection.execute(
-        "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'pack_meta'"
+        "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?", (table_name,)
     ).fetchone()
     return bool(row[0])
+
+
+def has_bibliography(connection: sqlite3.Connection) -> bool:
+    return _has_table(connection, "canonical_bibliography")
+
+
+def has_schema(connection: sqlite3.Connection) -> bool:
+    return _has_table(connection, "pack_meta")
 
 
 def read_meta(connection: sqlite3.Connection) -> dict[str, str]:
@@ -131,6 +184,22 @@ def delete_meta(connection: sqlite3.Connection, key: str) -> None:
 
 def upsert_source(connection: sqlite3.Connection, values: Mapping[str, object]) -> None:
     connection.execute(INSERT_SOURCE_SQL, [values.get(name) for name in SOURCE_COLUMNS])
+    sync_bibliography_status(connection, str(values["canonical_id"]))
+
+
+def sync_bibliography_status(connection: sqlite3.Connection, canonical_id: str) -> None:
+    connection.execute(MARK_INDEXED_SQL, (canonical_id,))
+    connection.execute(MARK_NEEDED_SQL, (canonical_id,))
+
+
+def upsert_bibliography_row(connection: sqlite3.Connection, values: Mapping[str, object]) -> None:
+    connection.execute(UPSERT_BIBLIOGRAPHY_SQL, [values[name] for name in BIBLIOGRAPHY_COLUMNS])
+    sync_bibliography_status(connection, str(values["canonical_id"]))
+
+
+def bibliography_rows(connection: sqlite3.Connection) -> list[dict[str, object]]:
+    cursor = connection.execute(SELECT_BIBLIOGRAPHY_SQL)
+    return [dict(zip(BIBLIOGRAPHY_COLUMNS, row, strict=True)) for row in cursor]
 
 
 def delete_source_content(connection: sqlite3.Connection, canonical_id: str) -> None:

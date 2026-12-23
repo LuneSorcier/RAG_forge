@@ -7,6 +7,7 @@ from m06_harvest_core.contracts import HarvestBatch, ProviderStatus
 from m10_acquisition_planner.contracts import AcquisitionPlan, RankingMode
 from m15_pipeline.contracts import MODULE_ID, ProviderDiagnostic
 from m15_pipeline.events import EventEmitter
+from m15_pipeline.reading_list import CanonicalHints
 
 DEGRADED_RANKING_MODES: frozenset[str] = frozenset({"embedding_only", "hybrid_partial"})
 ALERT_PROVIDER_STATUSES: frozenset[str] = frozenset({"error", "timeout", "rate_limited"})
@@ -28,6 +29,7 @@ class PlannedBuild:
     brief: SemanticResearchBrief
     plan: AcquisitionPlan
     diagnostics: BuildDiagnostics
+    hints: CanonicalHints
 
 
 def _to_diagnostic(context: RuntimeContext, status: ProviderStatus) -> ProviderDiagnostic:

@@ -161,7 +161,16 @@ globalThis.document = {
 };
 
 const sources = [];
+const requests = [];
+const scripted = new Map(Object.entries(input.replies || {}));
 globalThis.fetch = async (path, opts) => {
+  const method = (opts && opts.method) || "GET";
+  requests.push({ method, path, bodyName: (opts && opts.body && opts.body.name) || null });
+  const queue = scripted.get(`${method} ${path.split("?")[0]}`);
+  if (queue && queue.length > 0) {
+    const reply = queue.length > 1 ? queue.shift() : queue[0];
+    return { ok: reply.status < 400, status: reply.status, json: async () => reply.data };
+  }
   if (opts && opts.method === "POST") {
     return {
       ok: true,
@@ -265,6 +274,44 @@ const health = banner
         .map((pill) => pill.textContent),
     }
   : null;
+const readingSnapshot = () => {
+  const list = byId.get("reading-list-entries");
+  return {
+    hidden: byId.get("reading-list-panel").hidden,
+    summary: textOf(byId.get("reading-list-summary")),
+    entries: list.children.map((row) => ({
+      text: textOf(row),
+      badges: row.querySelectorAll(".reading-badge").map((node) => node.className),
+      links: row.querySelectorAll("a").map((node) => ({
+        href: node.href,
+        rel: node.rel,
+        target: node.target,
+      })),
+      uploads: row.querySelectorAll("input").map((node) => node.accept),
+      buttons: row.querySelectorAll("button").map((node) => node.textContent),
+    })),
+  };
+};
+const reading = [];
+const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+if (input.replies) {
+  reading.push(readingSnapshot());
+  const packButtons = byId.get("pack-list").querySelectorAll("button");
+  packButtons.find((node) => node.textContent === "Reading list")?.click();
+  await settle();
+  reading.push(readingSnapshot());
+  const list = byId.get("reading-list-entries");
+  const attach = list.querySelectorAll("button")[0];
+  attach?.click();
+  await settle();
+  reading.push(readingSnapshot());
+  if (attach) {
+    list.querySelectorAll("input")[0].files = [{ name: "My Copy.pdf", size: 3 }];
+    attach.click();
+    await settle();
+    reading.push(readingSnapshot());
+  }
+}
 if (input.resetAfter) {
   viewsMod.resetProgress();
 }
@@ -275,6 +322,8 @@ process.stdout.write(
     manual,
     rows,
     health,
+    reading,
+    requests,
     afterResetHidden: banner?.hidden ?? null,
   })
 );

@@ -7,6 +7,7 @@ from typing import Literal, override
 from m02_runtime.api import RuntimeContext
 from m02_runtime.contracts import CanonicalSourceId
 from m04_embeddings.contracts import EmbeddingEngine
+from m14_knowledge_store.bibliography import read_entries
 from m14_knowledge_store.connection import open_read_connection
 from m14_knowledge_store.contracts import (
     MODULE_ID,
@@ -15,6 +16,7 @@ from m14_knowledge_store.contracts import (
     PackReader,
     PackSummary,
     ProvenanceManifest,
+    ReadingListView,
     RetrievalSettings,
     SourceSummary,
 )
@@ -136,6 +138,13 @@ class SqlitePackReader(PackReader):
     def get_manifest(self) -> ProvenanceManifest:
         with read_session(self._database_file) as (connection, _):
             return build_manifest(connection)
+
+    @override
+    def reading_list(self) -> ReadingListView:
+        with read_session(self._database_file) as (connection, _):
+            return ReadingListView(
+                topic_slug=read_meta(connection)["topic_slug"], entries=read_entries(connection)
+            )
 
     @override
     def summary(self) -> PackSummary:

@@ -25,6 +25,7 @@ from m15_pipeline.diagnostics import emit_ranking_warning
 from m15_pipeline.events import EventEmitter
 from m15_pipeline.extended import production_extended
 from m15_pipeline.handoff import operator_gate
+from m15_pipeline.reading_list import CanonicalHints, catalog_plan
 from m15_pipeline.services import AcquisitionServices, production_acquisition, production_engine
 from m15_pipeline.summary import RunTally, build_summary, finish_run
 
@@ -111,6 +112,7 @@ def _run_pack(context: RuntimeContext, run: PackRun, emitter: EventEmitter) -> B
             if request.excluded_numbers is not None:
                 plan = _selected(plan, request.excluded_numbers)
                 writer.save_plan_text(plan_to_json(plan))
+            catalog_plan(context, writer, plan, CanonicalHints())
             emit_ranking_warning(context, emitter, plan.ranking_mode)
             settings = context.section("build", BuildSettings)
             retry_deferred = run.mode == "review_plan"
