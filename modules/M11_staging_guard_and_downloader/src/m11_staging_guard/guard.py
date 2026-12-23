@@ -14,6 +14,7 @@ from m11_staging_guard.contracts import (
     DownloadLimits,
     ExtendedAccessPort,
     ExtendedFetchResult,
+    LocalFileSpec,
     StagedArtifact,
     StagingGuard,
     StagingOutcome,
@@ -22,6 +23,7 @@ from m11_staging_guard.contracts import (
 )
 from m11_staging_guard.destination import CachedAddressResolver
 from m11_staging_guard.downloader import download_with_retries
+from m11_staging_guard.local_stage import stage_local_file
 from m11_staging_guard.stream import DownloadAttemptResult, DownloadContext, DownloadRequest
 from m11_staging_guard.wayback import try_wayback_rescue
 
@@ -162,18 +164,7 @@ class ManagedStagingGuard(StagingGuard):
     ) -> StagingOutcome:
         if not open_failures:
             return StagingOutcome(status="unavailable", failure_reason=fallback_detail)
-        chosen = _select_open_failure(open_failures)
-        self._download_ctx.runtime.logger.event(
-            MODULE_ID,
-            "WARNING",
-            "artifact_staging_failed",
-            {
-                "canonical_id": str(target.canonical_id),
-                "status": chosen.status,
-                "reason": chosen.failure_reason,
-            },
-        )
-        return StagingOutcome(status=chosen.status, failure_reason=chosen.failure_reason)
+        return self._failed_outcome(target, _select_open_failure(open_failures))
 
     def _try_extended(
         self,
@@ -190,11 +181,40 @@ class ManagedStagingGuard(StagingGuard):
             "extended_access_checked",
             {"canonical_id": str(target.canonical_id), "status": ext_result.status},
         )
+        if ext_result.status == "local_file" and ext_result.local_file is not None:
+            return self._stage_local_file(target, ext_result.local_file, prior_attempts)
         if ext_result.status == "resolved_url" and ext_result.resolved_url:
             return self._download_extended(target, ext_result, prior_attempts)
         if ext_result.status == "handoff_deferred":
             return StagingOutcome(status="deferred_human", failure_reason=ext_result.detail)
         return self._open_failure_outcome(target, open_failures, ext_result.detail)
+
+    def _failed_outcome(
+        self,
+        target: AcquisitionTarget,
+        attempt: DownloadAttemptResult,
+    ) -> StagingOutcome:
+        payload = {
+            "canonical_id": str(target.canonical_id),
+            "status": attempt.status,
+            "reason": attempt.failure_reason,
+        }
+        self._download_ctx.runtime.logger.event(
+            MODULE_ID, "WARNING", "artifact_staging_failed", payload
+        )
+        return StagingOutcome(status=attempt.status, failure_reason=attempt.failure_reason)
+
+    def _stage_local_file(
+        self,
+        target: AcquisitionTarget,
+        local_file: LocalFileSpec,
+        prior_attempts: int,
+    ) -> StagingOutcome:
+        attempt = stage_local_file(local_file, self._download_ctx)
+        if attempt.status == "staged":
+            request = DownloadRequest(url=local_file.source_uri, channel="extended_access")
+            return self._stage_artifact(target, request, attempt, prior_attempts + 1)
+        return self._failed_outcome(target, attempt)
 
     def _download_extended(
         self,
@@ -202,7 +222,6 @@ class ManagedStagingGuard(StagingGuard):
         ext_result: ExtendedFetchResult,
         prior_attempts: int,
     ) -> StagingOutcome:
-        runtime = self._download_ctx.runtime
         resolved_url = ext_result.resolved_url or ""
         request = DownloadRequest(
             url=resolved_url,
@@ -211,16 +230,11 @@ class ManagedStagingGuard(StagingGuard):
             request_headers=ext_result.request_headers,
         )
         attempt = download_with_retries(request, self._download_ctx)
-        total_attempts = prior_attempts + attempt.attempts_used
         if attempt.status == "staged":
-            return self._stage_artifact(target, request, attempt, total_attempts)
-        payload = {
-            "canonical_id": str(target.canonical_id),
-            "status": attempt.status,
-            "reason": attempt.failure_reason,
-        }
-        runtime.logger.event(MODULE_ID, "WARNING", "artifact_staging_failed", payload)
-        return StagingOutcome(status=attempt.status, failure_reason=attempt.failure_reason)
+            return self._stage_artifact(
+                target, request, attempt, prior_attempts + attempt.attempts_used
+            )
+        return self._failed_outcome(target, attempt)
 
 
 def limits_from_settings(context: RuntimeContext) -> DownloadLimits:
@@ -246,12 +260,7 @@ def open_staging_guard(
     try:
         build_lock.acquire(timeout=0)
     except Timeout:
-        context.logger.event(
-            MODULE_ID,
-            "WARNING",
-            "build_lock_busy",
-            {"lock_path": str(lock_path)},
-        )
+        context.logger.event(MODULE_ID, "WARNING", "build_lock_busy", {"lock_path": str(lock_path)})
         raise BuildFolderBusy from None
     try:
         sweep_staging_dir(context.paths.staging_dir, settings.delete_retry_seconds, context)

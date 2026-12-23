@@ -23,7 +23,7 @@ from m15_pipeline.contracts import (
 from m15_pipeline.demo.kit import is_demo_slug, open_demo_kit
 from m15_pipeline.diagnostics import emit_ranking_warning
 from m15_pipeline.events import EventEmitter
-from m15_pipeline.extended import production_extended
+from m15_pipeline.extended import close_extended, production_extended
 from m15_pipeline.handoff import operator_gate
 from m15_pipeline.reading_list import CanonicalHints, catalog_plan
 from m15_pipeline.services import AcquisitionServices, production_acquisition, production_engine
@@ -152,11 +152,14 @@ def _continue_pack(
         extended = production_extended(context, emitter, prompt, mode)
     except (EmbeddingModelUnavailable, Cancelled) as error:
         return _stopped(context, emitter, slug, error)
-    services = production_acquisition(
-        context, engine, extended, contact_email=request.contact_email
-    )
-    run = PackRun(request, stored, mode, services, lambda plan: plan)
-    return _run_pack(context, run, emitter)
+    try:
+        services = production_acquisition(
+            context, engine, extended, contact_email=request.contact_email
+        )
+        run = PackRun(request, stored, mode, services, lambda plan: plan)
+        return _run_pack(context, run, emitter)
+    finally:
+        close_extended(extended)
 
 
 def run_resume(

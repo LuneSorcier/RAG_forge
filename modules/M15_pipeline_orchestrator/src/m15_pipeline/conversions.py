@@ -78,6 +78,8 @@ def acquisition_target(
         canonical_id=item.canonical_id,
         source_kind=item.source_kind,
         title=item.title,
+        authors=item.authors,
+        publication_year=item.publication_year,
         doi=item.doi,
         isbn=item.isbn,
         links=chosen,

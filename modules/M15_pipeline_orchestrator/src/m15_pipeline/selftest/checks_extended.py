@@ -18,7 +18,7 @@ from m15_pipeline.contracts import (
 from m15_pipeline.demo.content import DEMO_THEMES, DEMO_TITLE
 from m15_pipeline.doctor import run_doctor
 from m15_pipeline.events import EventEmitter
-from m15_pipeline.extended import production_extended
+from m15_pipeline.extended import close_extended, production_extended
 from m15_pipeline.selftest.lab import ScriptedPrompt, SelfTestCheck, verdict
 from m15_pipeline.selftest.portal import (
     PortalLab,
@@ -45,9 +45,12 @@ def _stage_one(
 ) -> StagingOutcome:
     emitter = EventEmitter(scenario, events.append)
     port = production_extended(scenario, emitter, ScriptedPrompt(), "full_auto")
-    guard_scope = open_staging_guard(lab.context, portal_limits(), lab.policy(), port)
-    with guard_scope as guard, guard.acquire(portal_target()) as outcome:
-        return outcome
+    try:
+        guard_scope = open_staging_guard(lab.context, portal_limits(), lab.policy(), port)
+        with guard_scope as guard, guard.acquire(portal_target()) as outcome:
+            return outcome
+    finally:
+        close_extended(port)
 
 
 def check_extended_download(context: RuntimeContext) -> SelfTestCheck:
@@ -131,6 +134,7 @@ def _build_with_down_endpoint(
             )
             return run_acquisition(scenario, job).status
     finally:
+        close_extended(extended)
         delete_pack(scenario, UNREACHABLE_SLUG)
 
 

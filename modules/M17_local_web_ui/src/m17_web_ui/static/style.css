@@ -2,6 +2,9 @@
   color-scheme: light dark;
   font-family: system-ui, sans-serif;
 }
+[hidden] {
+  display: none !important;
+}
 body {
   margin: 0;
 }
@@ -44,6 +47,7 @@ label.inline {
 }
 input[type="text"],
 input[type="email"],
+input[type="tel"],
 input[type="password"],
 select {
   padding: 0.4rem;
@@ -54,6 +58,10 @@ button {
   font-size: 1rem;
   cursor: pointer;
   width: fit-content;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 fieldset div {
   display: flex;
@@ -230,4 +238,80 @@ li.failed {
   flex-wrap: wrap;
   align-items: end;
   gap: 0.5rem 0.75rem;
+}
+.tg-card {
+  border: 1px solid #8884;
+  border-radius: 6px;
+  padding: 1rem 1.25rem;
+  margin-bottom: 1rem;
+}
+.tg-card h3 {
+  margin: 0 0 0.75rem 0;
+  font-size: 1.05rem;
+}
+.tg-grid {
+  display: grid;
+  gap: 0.75rem;
+}
+.tg-target-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: flex-start;
+}
+.tg-grow {
+  flex: 1 1 16rem;
+}
+.tg-extra-targets {
+  display: grid;
+  gap: 0.5rem;
+}
+.tg-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+.tg-verify-box {
+  margin-top: 0.75rem;
+  display: grid;
+  gap: 0.6rem;
+}
+.field-error {
+  color: #b00020;
+  font-size: 0.9rem;
+  min-height: 1.1rem;
+}
+.tg-muted {
+  opacity: 0.78;
+  font-size: 0.9rem;
+  margin: 0.25rem 0;
+}
+.tg-mono {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.9rem;
+  margin: 0.25rem 0;
+}
+.tg-badge {
+  display: inline-block;
+  padding: 0.25rem 0.65rem;
+  border-radius: 4px;
+  border: 1px solid #8886;
+  font-weight: 600;
+  margin: 0.25rem 0;
+}
+.tg-badge-ok {
+  border-color: #2e7d32;
+}
+.tg-badge-warn {
+  border-color: #b00020;
+}
+.tg-test-panel {
+  margin-top: 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid #8884;
+  border-radius: 4px;
+}
+.tg-test-panel p {
+  margin: 0.2rem 0;
 }

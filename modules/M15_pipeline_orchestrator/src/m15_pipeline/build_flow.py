@@ -42,7 +42,7 @@ from m15_pipeline.diagnostics import (
     warn_if_fallback_skipped_languages,
 )
 from m15_pipeline.events import EventEmitter
-from m15_pipeline.extended import production_extended
+from m15_pipeline.extended import close_extended, production_extended
 from m15_pipeline.handoff import operator_gate
 from m15_pipeline.reading_list import catalog_plan, hints_from_brief
 from m15_pipeline.services import (
@@ -228,15 +228,18 @@ def _production_build(
         extended = production_extended(context, emitter, prompt, request.execution_mode)
     except Cancelled:
         return _ended(context, emitter, request.topic_slug, "cancelled")
-    job = BuildJob(
-        request=request,
-        planning=production_planning(context, engine, contact_email=request.contact_email),
-        acquisition=production_acquisition(
-            context, engine, extended, contact_email=request.contact_email
-        ),
-        emitter=emitter,
-    )
-    return _plan_and_acquire(context, job)
+    try:
+        job = BuildJob(
+            request=request,
+            planning=production_planning(context, engine, contact_email=request.contact_email),
+            acquisition=production_acquisition(
+                context, engine, extended, contact_email=request.contact_email
+            ),
+            emitter=emitter,
+        )
+        return _plan_and_acquire(context, job)
+    finally:
+        close_extended(extended)
 
 
 def _demo_build(

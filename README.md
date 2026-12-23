@@ -10,7 +10,8 @@
 4. [How to Use RAG_forge Step by Step](#4-how-to-use-rag_forge-step-by-step)
 5. [Fallback Domains](#5-fallback-domains)
 6. [Quick Troubleshooting](#6-quick-troubleshooting)
-7. [Information still needed](#information-still-needed)
+7. [Telegram Fallback Source (Windows)](#7-telegram-fallback-source-windows)
+8. [Information still needed](#information-still-needed)
 
 ---
 
@@ -164,7 +165,7 @@ Keep this window open. You will use it again.
 
    `127.0.0.1` means "this computer". The number after it is usually `8765`. The part after `token=` is a long secret code, like a one-time password. It changes every time you start the app. Do not share it.
 6. Your **browser** opens by itself. A browser is the program you use to visit websites, such as Edge or Chrome.
-   - You should see: a page titled **RAG Forge**, with three tabs near the top: **Setup**, **Build** and **Search**.
+   - You should see: a page titled **RAG Forge**, with four tabs near the top: **Setup**, **Sources**, **Build** and **Search**.
    - A **tab** here is a clickable word near the top of the page. Clicking it switches what the page shows.
 7. Look at the browser's **address bar**. That is the long box at the very top of the browser that shows the web address. The long secret code has disappeared. This is normal. The page remembers it.
 
@@ -208,7 +209,7 @@ The Setup page does not show your earlier choice when you come back to it. Your 
 1. Open the RAG_forge folder. The steps are in [3.1](#31-find-the-rag_forge-folder).
 2. Double-click `run.bat`.
 3. Wait for the browser to open. This is much faster than the first time.
-   - You should see: the **RAG Forge** page with the **Setup**, **Build** and **Search** tabs.
+   - You should see: the **RAG Forge** page with the **Setup**, **Sources**, **Build** and **Search** tabs.
 
 Start the app only once. If two black windows are open, close both. Then start again with one double-click on `run.bat`.
 
@@ -309,6 +310,9 @@ Search only looks inside the pack you chose. It never goes back to the internet.
 ---
 
 ## 5. Fallback Domains
+
+> [!TIP]
+> Prefer a Windows Telegram bot or group fallback instead of browser-driven fallback websites? See [Section 7: Telegram Fallback Source (Windows)](#7-telegram-fallback-source-windows). You can set it up from the **Sources** tab without installing the hidden Chromium browser.
 
 ### 5.1 What fallback domains do
 
@@ -624,6 +628,55 @@ Still stuck?
 1. Copy the last 20 lines from the black window. Point the mouse at the start of the first of those lines. Hold the left mouse button and drag to the end of the last line. Let go, then right-click to copy. 📝
 2. Find the newest file in the `app-runtime-logs` folder ([5.10](#510-check-that-the-fallback-domains-worked)).
 3. Send both to the person helping you. For example, paste the lines into an email and attach the file.
+
+---
+
+## 7. Telegram Fallback Source (Windows)
+
+### 7.1 What it is
+
+RAG_forge includes an optional Windows-only **Telegram fallback source** (`telegram_docs`) that queries your configured 1-on-1 Telegram bots (and optional group chats) over MTProto using your own Telegram user account via Telethon. When normal open download links fail for a discovered source, the pipeline falls back to Telegram using the source's DOI, ISBN-13, or title (+ first author), validates the returned PDF/EPUB/DJVU/MOBI file, and hands a local copy to staging without requiring Playwright or Chromium.
+
+### 7.2 Per-PC encrypted storage (never in `config/secrets.env` or git)
+
+- Configure credentials (`api_id`, `api_hash`, E.164 phone number), primary/backup bot or group handles, and session sign-in from the **Sources** tab (`/settings/sources/telegram`) in the local Web UI.
+- `api_hash` and the Telethon session string are encrypted at rest with **Windows DPAPI** (`CryptProtectData`) inside `var\settings\telegram.json`, with file permissions restricted to your current Windows user via `icacls`.
+- Telegram credentials, phone numbers, handles, and session strings are **never** stored in `config\secrets.env` and **never** committed to git (`var/` is gitignored). Each Windows PC signs in separately.
+- Saving from the **Sources** tab atomically writes `config\extended_sources_config.yaml` (enabling `telegram_docs` and switching legacy browser fallback entries to `enabled: false` without deleting them) and ensures `config\selectors.local.yaml` contains an empty `telegram_docs: {}` block.
+
+### 7.3 Single-session caveat, limits, and cache
+
+- **Single-session lock:** `var\telegram.lock` allows only one active Telegram MTProto session per workspace at a time. Do not run a Web UI login/test, a pipeline build using Telegram, and a CLI `rag-forge-tg` command simultaneously; overlapping Web UI actions return `HTTP 409`, overlapping CLI commands exit `1`, and overlapping pipeline builds skip Telegram best-effort rather than competing for the same Telegram session.
+- **Best-effort & rate ceiling:** `telegram_docs` runs with `best_effort: true` (misses, captchas, or unconfigured/signed-out sessions never crash a build). Queries are paced to at least **8 seconds** between requests to the same target and capped at **40 queries per build run**, with bounded `FloodWait` handling and automatic skip of targets that stop replying twice in a row.
+- **7-day local cache:** Downloaded documents are saved under `var\incoming\` and indexed in `var\telegram_cache.db` for **7 days** (reusing verified local files with zero repeat bot requests). Staging copies files into `.staging\` so cleanup never deletes cached files in `var\incoming\`.
+
+### 7.4 Headless CLI (`rag-forge-tg`)
+
+Every operation available on `/settings/sources/telegram` is also available from a terminal using the exact same encrypted store, lock, cache, and config:
+
+```powershell
+uv run rag-forge-tg login
+uv run rag-forge-tg whoami
+uv run rag-forge-tg test
+uv run rag-forge-tg send "10.1038/nature12373"
+```
+
+- `login`: prompts for missing credentials (`api_hash` and optional 2FA password via hidden `getpass` input), saves DPAPI-encrypted `var\settings\telegram.json`, and syncs `config\extended_sources_config.yaml`.
+- `whoami`: validates the saved session live against Telegram and prints only the masked phone, `sha256:` session fingerprint, and configured targets.
+- `test`: probes the primary handle and prints exact status, latency in ms, and display name.
+- `send "<query>"`: auto-detects DOI, ISBN, or title, checks `var\telegram_cache.db` first, downloads into `var\incoming\`, and prints the verified path, byte size, and SHA-256.
+
+### 7.5 Opt-in live Telegram test
+
+All default `pytest` and `rag-forge-gate` runs stay strictly offline and skip live Telegram tests. After signing in on your Windows PC, you can run the opt-in live smoke test manually:
+
+```powershell
+$env:RAG_FORGE_LIVE_TELEGRAM='1'
+uv run pytest -m live_telegram
+Remove-Item Env:RAG_FORGE_LIVE_TELEGRAM
+```
+
+For architectural rationale (DPAPI storage, M11 local-file staging seam, and Playwright coexistence/rollback), see [ADR-0006](docs/adr/0006-windows-telegram-mtproto-fallback-dpapi-and-local-staging.md).
 
 ---
 

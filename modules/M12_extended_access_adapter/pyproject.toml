@@ -2,10 +2,19 @@
 name = "m12-extended-access"
 version = "0.1.0"
 requires-python = "==3.12.*"
-dependencies = ["m02-runtime", "m11-staging-guard", "playwright", "pydantic"]
+dependencies = [
+  "filelock",
+  "m02-runtime",
+  "m11-staging-guard",
+  "playwright",
+  "pydantic",
+  "ruamel.yaml",
+  "telethon",
+]
 
 [project.scripts]
 rag-forge-m12 = "m12_extended_access.api:main"
+rag-forge-tg = "m12_extended_access.telegram_cli:main"
 
 [tool.uv.sources]
 m02-runtime = { workspace = true }
