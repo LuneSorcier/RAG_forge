@@ -1,3 +1,4 @@
+import dataclasses
 import http.client
 import json
 from pathlib import Path
@@ -6,7 +7,7 @@ from urllib.parse import urlsplit
 import pytest
 from pydantic import BaseModel, SecretStr
 
-from m02_runtime.api import open_runtime, write_secret, write_section
+from m02_runtime.api import FakeClock, open_runtime, write_secret, write_section
 from m02_runtime.contracts import RuntimeOpenRequest
 from m03_llm_gateway.api import build_gateway
 from m03_llm_gateway.contracts import CompletionRequest, LlmSettings, LlmUnavailable
@@ -114,8 +115,9 @@ def test_api_status_error_logs_redacted_error_detail_capped_at_200_chars(tmp_pat
     assert TEST_SECRET_VALUE not in combined
 
 
-def test_transient_429_and_503_retry_up_to_two_times_and_succeed(tmp_path: Path) -> None:
+def test_transient_429_and_503_retry_and_succeed(tmp_path: Path) -> None:
     root = _prepare_root(tmp_path)
+    clock = FakeClock()
     replies = (
         ScriptedCompletion(status_code=429),
         ScriptedCompletion(status_code=503),
@@ -123,8 +125,9 @@ def test_transient_429_and_503_retry_up_to_two_times_and_succeed(tmp_path: Path)
     )
     with (
         LocalOpenAiServer(replies) as server,
-        open_runtime(RuntimeOpenRequest(repo_root=root, process_kind="selftest")) as context,
+        open_runtime(RuntimeOpenRequest(repo_root=root, process_kind="selftest")) as raw_ctx,
     ):
+        context = dataclasses.replace(raw_ctx, clock=clock)
         write_section(
             context,
             "llm",
@@ -141,18 +144,15 @@ def test_transient_429_and_503_retry_up_to_two_times_and_succeed(tmp_path: Path)
     assert [_payload_dict(rec)["status_code"] for rec in retries] == [429, 503]
 
 
-def test_transient_429_exhausts_after_two_retries(tmp_path: Path) -> None:
+def test_transient_429_exhausts_after_five_retries(tmp_path: Path) -> None:
     root = _prepare_root(tmp_path)
-    replies = (
-        ScriptedCompletion(status_code=429),
-        ScriptedCompletion(status_code=429),
-        ScriptedCompletion(status_code=429),
-        ScriptedCompletion(status_code=429),
-    )
+    clock = FakeClock()
+    replies = tuple(ScriptedCompletion(status_code=429) for _ in range(7))
     with (
         LocalOpenAiServer(replies) as server,
-        open_runtime(RuntimeOpenRequest(repo_root=root, process_kind="selftest")) as context,
+        open_runtime(RuntimeOpenRequest(repo_root=root, process_kind="selftest")) as raw_ctx,
     ):
+        context = dataclasses.replace(raw_ctx, clock=clock)
         write_section(
             context,
             "llm",
@@ -163,7 +163,7 @@ def test_transient_429_exhausts_after_two_retries(tmp_path: Path) -> None:
                 CompletionRequest(system_prompt="Sys.", user_prompt="Usr."),
                 TopicCheck,
             )
-    assert len(server.recorded_requests) == 3
+    assert len(server.recorded_requests) == 6
     unavailable = [rec for rec in _read_log_records(root) if rec.get("event") == "llm_unavailable"]
     assert len(unavailable) == 1
     assert _payload_dict(unavailable[0])["status_code"] == 429

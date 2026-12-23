@@ -14,8 +14,13 @@ def test_providers_order_and_identity(tmp_path: Path) -> None:
     request = RuntimeOpenRequest(repo_root=tmp_path, process_kind="selftest")
     with open_runtime(request) as context:
         providers = book_archive_providers(context)
-    assert [item.name for item in providers] == ["open_library", "internet_archive"]
-    assert [item.priority_rank for item in providers] == [8, 9]
+    assert [item.name for item in providers] == [
+        "open_library",
+        "internet_archive",
+        "google_books",
+        "doab_oapen",
+    ]
+    assert [item.priority_rank for item in providers] == [8, 9, 10, 11]
     assert all(item.source_kinds == ("book",) for item in providers)
     assert all(item.supported_languages is None for item in providers)
 

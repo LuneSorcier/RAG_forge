@@ -29,7 +29,7 @@ __all__ = (
 
 type DownloadChannel = Literal["open_link", "open_access_locator"]
 type SourceRole = Literal["primary", "reserve"]
-type RankingMode = Literal["embedding_plus_llm", "embedding_only"]
+type RankingMode = Literal["embedding_plus_llm", "hybrid_partial", "embedding_only"]
 
 MODULE_ID: str = "M10"
 PLAN_VERSION: int = 1
@@ -49,7 +49,7 @@ class RankingSettings(BaseModel, frozen=True, extra="forbid"):
         default=3, ge=1, description="Shortlist size as a multiple of the source budget"
     )
     llm_batch_size: int = Field(
-        default=10, ge=1, description="Number of shortlisted candidates scored per LLM call"
+        default=20, ge=1, description="Number of shortlisted candidates scored per LLM call"
     )
     min_semantic_score: float = Field(
         default=0.35,
@@ -72,6 +72,13 @@ class RankingSettings(BaseModel, frozen=True, extra="forbid"):
         allow_inf_nan=False,
         description="Largest share of primary slots one language may hold",
     )
+    min_book_share: float = Field(
+        default=0.15,
+        ge=0.0,
+        le=1.0,
+        allow_inf_nan=False,
+        description="Minimum share of primary slots reserved for qualifying books",
+    )
 
     @field_validator(
         "shortlist_factor",
@@ -79,6 +86,7 @@ class RankingSettings(BaseModel, frozen=True, extra="forbid"):
         "min_semantic_score",
         "fallback_min_semantic_score",
         "max_language_share",
+        "min_book_share",
         mode="before",
     )
     @classmethod
@@ -155,8 +163,13 @@ class AcquisitionPlan(BaseModel, frozen=True, extra="forbid"):
 
     @model_validator(mode="after")
     def _check_ranking_mode(self) -> "AcquisitionPlan":
-        expect_llm = self.ranking_mode == "embedding_plus_llm"
-        if any((item.llm_score is not None) != expect_llm for item in self.items):
+        if self.ranking_mode == "embedding_plus_llm":
+            valid = all(item.llm_score is not None for item in self.items)
+        elif self.ranking_mode == "embedding_only":
+            valid = all(item.llm_score is None for item in self.items)
+        else:
+            valid = any(item.llm_score is not None for item in self.items)
+        if not valid:
             message = "llm_score presence must match ranking_mode"
             raise ValueError(message)
         return self

@@ -3,17 +3,20 @@ from typing import Annotated, Literal, Self
 from pydantic import BaseModel, Field, SecretStr, field_validator
 
 from m02_runtime.contracts import (
+    CanonicalSourceId,
     DepthProfileName,
     EphemeralContactEmail,
     ExecutionMode,
     LanguageCode,
+    SourceKind,
 )
-from m15_pipeline.contracts import LlmPreset
+from m15_pipeline.contracts import IMPORT_SUFFIXES, LlmPreset
 
 MODULE_ID: str = "M17"
 AUTH_HEADER_NAME: str = "X-RAG-Forge-Token"
 AUTH_QUERY_NAME: str = "token"
 BUSY_MESSAGE: str = "A build is already running"
+IMPORT_BUSY_MESSAGE: str = "A file import is already running"
 ALLOWED_HOSTS: tuple[str, ...] = ("127.0.0.1", "localhost")
 LOOPBACK_HOST: str = "127.0.0.1"
 
@@ -27,6 +30,7 @@ class WebUiSettings(BaseModel, frozen=True, extra="forbid"):
     port: int = Field(default=8765, ge=0, le=65535, description="First port to try")
     port_attempts: int = Field(default=10, ge=1, le=1000, description="Extra ports to try")
     auto_open_browser: bool = Field(default=True, description="Open the page after start")
+    max_upload_bytes: int = Field(default=268435456, ge=1, description="Largest attached file")
 
 
 class WebStartBuildPayload(BaseModel, frozen=True, extra="forbid"):
@@ -80,6 +84,18 @@ class WebSearchPayload(BaseModel, frozen=True, extra="forbid"):
     top_k: PositiveNumber | None = Field(default=None, description="Number of results wanted")
 
 
+class WebImportDetails(BaseModel, frozen=True, extra="forbid"):
+    filename: str = Field(min_length=1, max_length=255, description="Name of the chosen file")
+    canonical_id: CanonicalSourceId | None = Field(
+        default=None, min_length=1, description="Reading-list entry the file belongs to"
+    )
+    title: str | None = Field(default=None, description="Title, when the work is not listed yet")
+    authors: tuple[str, ...] = Field(default=(), description="Authors of the work")
+    isbn: str | None = Field(default=None, description="ISBN-10 or ISBN-13")
+    doi: str | None = Field(default=None, description="DOI of the work")
+    source_kind: SourceKind | None = Field(default=None, description="Kind of the work")
+
+
 class WebBuildJobResponse(BaseModel, frozen=True, extra="forbid"):
     job_id: str = Field(description="Identifier of the build job")
     topic_slug: str = Field(description="Pack the job builds")
@@ -99,8 +115,24 @@ class WebUiError(Exception):
         self.message = message
 
     @classmethod
-    def busy(cls) -> Self:
-        return cls(409, BUSY_MESSAGE)
+    def busy(cls, message: str = BUSY_MESSAGE) -> Self:
+        return cls(409, message)
+
+    @classmethod
+    def unsupported_file(cls) -> Self:
+        return cls(415, f"Choose one of these file types: {', '.join(IMPORT_SUFFIXES)}")
+
+    @classmethod
+    def upload_too_large(cls, max_bytes: int) -> Self:
+        return cls(413, f"The file is larger than {max_bytes} bytes")
+
+    @classmethod
+    def import_failed(cls, message: str) -> Self:
+        return cls(422, message)
+
+    @classmethod
+    def upload_not_removed(cls, folder: str) -> Self:
+        return cls(500, f"The file was imported, but its copy in {folder} could not be deleted")
 
     @classmethod
     def unknown_job(cls, job_id: str) -> Self:

@@ -1,4 +1,5 @@
 import re
+from collections.abc import Sequence
 from typing import override
 from urllib.parse import quote
 
@@ -13,15 +14,21 @@ from m06_harvest_core.contracts import (
 from m08_books_archives.languages import open_library_language_clause, resolve_record_languages
 from m08_books_archives.parsing import (
     clean_plain_text,
-    collect_round_robin,
     extract_year,
     mapping_value,
+    normalize_search_term,
     preferred_isbn,
+    query_normalization_log_payload,
     require_json_list,
     require_json_object,
     search_log_payload,
     string_list,
     string_value,
+)
+from m08_books_archives.term_isolation import (
+    CANONICAL_LANGUAGE_LABEL,
+    TermIsolation,
+    book_language_terms,
 )
 
 MODULE_ID: str = "M08"
@@ -30,7 +37,8 @@ OPEN_LIBRARY_BASE_URL: str = "https://openlibrary.org"
 OPEN_LIBRARY_PROVIDER_NAME: str = "open_library"
 OPEN_LIBRARY_PRIORITY_RANK: int = 8
 OPEN_LIBRARY_FIELDS: str = (
-    "key,title,subtitle,author_name,first_publish_year,isbn,language,ebook_access,first_sentence"
+    "key,title,subtitle,author_name,first_publish_year,isbn,language,"
+    "ebook_access,first_sentence,ia,edition_count,ratings_average"
 )
 ARCHIVE_DOWNLOAD_URL: str = "https://archive.org/download"
 ARCHIVE_DETAILS_URL: str = "https://archive.org/details"
@@ -40,11 +48,34 @@ MAX_OPEN_LIBRARY_IA_IDS: int = 3
 
 
 def open_library_request(
-    term: str, language: LanguageCode, limit: int
+    term: str, language: LanguageCode | None, limit: int
 ) -> tuple[str, dict[str, str]]:
-    query_text = f"({term.strip()}) {open_library_language_clause(language)}"
+    cleaned = normalize_search_term(term)
+    query_text = (
+        f"({cleaned}) {open_library_language_clause(language)}"
+        if language is not None
+        else f"({cleaned})"
+    )
     params = {"q": query_text, "fields": OPEN_LIBRARY_FIELDS, "limit": str(limit)}
     return (OPEN_LIBRARY_SEARCH_URL, params)
+
+
+def _edition_count(raw_document: JsonValue) -> int:
+    document = mapping_value(raw_document)
+    if document is None:
+        return 0
+    raw_count = document.get("edition_count")
+    if isinstance(raw_count, bool) or not isinstance(raw_count, int):
+        return 0
+    return max(raw_count, 0)
+
+
+def _edition_sort_key(raw_document: JsonValue) -> int:
+    return -_edition_count(raw_document)
+
+
+def rank_open_library_documents(documents: Sequence[JsonValue]) -> tuple[JsonValue, ...]:
+    return tuple(sorted(documents, key=_edition_sort_key))
 
 
 def _open_library_title(document: dict[str, JsonValue]) -> str:
@@ -95,7 +126,7 @@ def _open_library_download_urls(document: dict[str, JsonValue]) -> tuple[str, ..
 
 
 def parse_open_library_document(
-    raw_document: JsonValue, query_language: LanguageCode
+    raw_document: JsonValue, query_language: LanguageCode | None
 ) -> DiscoveredCandidate | None:
     document = mapping_value(raw_document)
     if document is None:
@@ -154,28 +185,40 @@ class OpenLibraryProvider(HarvestProvider):
     def search(
         self, query: HarvestQuery, http: PoliteHttpClient
     ) -> tuple[DiscoveredCandidate, ...]:
-        results: list[DiscoveredCandidate] = []
         limit = query.max_candidates_per_provider_language
-        for lang_group in query.language_queries:
-            buckets = [
-                self._search_term(term, lang_group.language, limit, http)
-                for term in lang_group.book_queries
-                if term.strip()
-            ]
-            results.extend(collect_round_robin(buckets, limit))
+        results = TermIsolation(MODULE_ID, OPEN_LIBRARY_PROVIDER_NAME, self._logger).harvest(
+            book_language_terms(query),
+            limit,
+            lambda term, language: self._search_term(term, language, limit, http),
+        )
         self._logger.event(
             MODULE_ID,
             "INFO",
             "provider_search_completed",
             search_log_payload(OPEN_LIBRARY_PROVIDER_NAME, results),
         )
-        return tuple(results)
+        return results
 
     def _search_term(
-        self, term: str, language: LanguageCode, limit: int, http: PoliteHttpClient
+        self, term: str, language: LanguageCode | None, limit: int, http: PoliteHttpClient
     ) -> tuple[DiscoveredCandidate, ...]:
-        url, params = open_library_request(term, language, limit)
+        raw_collapsed = " ".join(term.split())
+        normalized = normalize_search_term(term)
+        if normalized != raw_collapsed:
+            self._logger.event(
+                MODULE_ID,
+                "INFO",
+                "query_term_normalized",
+                query_normalization_log_payload(
+                    OPEN_LIBRARY_PROVIDER_NAME,
+                    language or CANONICAL_LANGUAGE_LABEL,
+                    len(raw_collapsed),
+                    len(normalized),
+                ),
+            )
+        url, params = open_library_request(normalized, language, limit)
         payload = require_json_object(http.get_json(url, params), OPEN_LIBRARY_PROVIDER_NAME)
         documents = require_json_list(payload.get("docs"), OPEN_LIBRARY_PROVIDER_NAME, "docs")
-        parsed = [parse_open_library_document(item, language) for item in documents]
+        ranked = rank_open_library_documents(documents)
+        parsed = [parse_open_library_document(item, language) for item in ranked]
         return tuple(item for item in parsed if item is not None)

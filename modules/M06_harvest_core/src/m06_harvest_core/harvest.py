@@ -1,4 +1,5 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from types import MappingProxyType
 
 from m02_runtime.api import RuntimeContext, redact_contact_email
 from m02_runtime.contracts import normalize_contact_email
@@ -6,6 +7,7 @@ from m06_harvest_core.contracts import (
     DiscoveredCandidate,
     FixtureMode,
     HarvestBatch,
+    HarvestDomainProfile,
     HarvestProvider,
     HarvestQuery,
     HarvestSettings,
@@ -17,6 +19,12 @@ from m06_harvest_core.polite_client import MODULE_ID, ClientParts, PoliteClient,
 from m06_harvest_core.wire import HttpxWire
 
 HARVEST_SECTION: str = "harvest"
+PROVIDER_DOMAINS: Mapping[str, frozenset[HarvestDomainProfile]] = MappingProxyType(
+    {
+        "pubmed": frozenset({"stem_biomed", "general"}),
+        "stack_exchange": frozenset({"stem_cs_physics", "general"}),
+    }
+)
 
 
 def resolve_contact_email(context: RuntimeContext, *, contact_email: str | None = None) -> str:
@@ -77,6 +85,26 @@ def _log_status(context: RuntimeContext, status: ProviderStatus) -> None:
     )
 
 
+def _domain_skip(
+    context: RuntimeContext, provider: HarvestProvider, profile: HarvestDomainProfile
+) -> ProviderStatus | None:
+    domains = PROVIDER_DOMAINS.get(provider.name)
+    if domains is None or profile in domains:
+        return None
+    context.logger.event(
+        MODULE_ID,
+        "INFO",
+        "provider_skipped_domain",
+        {"provider": provider.name, "domain_profile": profile},
+    )
+    return ProviderStatus(
+        provider_name=provider.name,
+        status="ok",
+        candidate_count=0,
+        message=f"Skipped: this provider does not cover the topic domain {profile}",
+    )
+
+
 def run_harvest(
     context: RuntimeContext,
     query: HarvestQuery,
@@ -94,6 +122,10 @@ def run_harvest(
     candidates: list[DiscoveredCandidate] = []
     for provider in providers:
         context.cancel.raise_if_cancelled()
+        skipped = _domain_skip(context, provider, query.domain_profile)
+        if skipped is not None:
+            statuses.append(skipped)
+            continue
         status, found = run_provider_isolated(provider, _query_for(provider, query), http)
         _log_status(context, status)
         statuses.append(status)

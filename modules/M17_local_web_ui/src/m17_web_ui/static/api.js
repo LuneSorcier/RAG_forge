@@ -11,12 +11,12 @@ export function loadToken() {
   return sessionStorage.getItem(TOKEN_KEY) || "";
 }
 
-async function send(method, path, body) {
+async function send(method, path, body, contentType) {
   const headers = { [TOKEN_HEADER]: loadToken() };
   const options = { method, headers };
   if (body !== undefined) {
-    headers["Content-Type"] = "application/json";
-    options.body = JSON.stringify(body);
+    headers["Content-Type"] = contentType;
+    options.body = body;
   }
   const response = await fetch(path, options);
   const data = await response.json().catch(() => ({}));
@@ -28,7 +28,11 @@ export function getJson(path) {
 }
 
 export function postJson(path, body) {
-  return send("POST", path, body === undefined ? {} : body);
+  return send("POST", path, JSON.stringify(body === undefined ? {} : body), "application/json");
+}
+
+export function postFile(path, file) {
+  return send("POST", path, file, "application/octet-stream");
 }
 
 export function openEvents(eventsUrl, handlers) {

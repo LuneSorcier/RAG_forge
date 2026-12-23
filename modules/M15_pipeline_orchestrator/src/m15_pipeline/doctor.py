@@ -8,7 +8,7 @@ from m03_llm_gateway.api import build_gateway
 from m04_embeddings.api import build_engine, fetch_model
 from m04_embeddings.contracts import EmbeddingModelUnavailable
 from m05_query_planner.contracts import BriefSettings
-from m12_extended_access.api import install_browser, is_configured
+from m12_extended_access.api import install_browser, is_configured, only_non_browser_sources
 from m13_content_extractor.api import check_ocr_runtime, fetch_ocr_models, ocr_model_status
 from m14_knowledge_store.api import check_sqlite_capabilities
 from m15_pipeline.contracts import (
@@ -106,7 +106,9 @@ def _browser_check(context: RuntimeContext) -> DoctorCheck:
 
 def _extended_state(context: RuntimeContext) -> ExtendedState:
     try:
-        return "configured" if is_configured(context) else "unconfigured"
+        if not is_configured(context):
+            return "unconfigured"
+        return "unconfigured" if only_non_browser_sources(context) else "configured"
     except ConfigInvalid as error:
         context.logger.event(MODULE_ID, "WARNING", "extended_config_invalid", {"error": str(error)})
         return "invalid"

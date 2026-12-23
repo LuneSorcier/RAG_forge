@@ -1,6 +1,9 @@
+from collections import Counter
+
 from m02_runtime.api import RuntimeContext
 from m02_runtime.contracts import CanonicalSourceId, LanguageCode
 from m05_query_planner.contracts import SemanticResearchBrief
+from m10_acquisition_planner.anchors import extract_anchors
 from m10_acquisition_planner.contracts import (
     MODULE_ID,
     PLAN_VERSION,
@@ -10,11 +13,19 @@ from m10_acquisition_planner.contracts import (
     PlannerAdapters,
     RankingMode,
     RankingSettings,
+    SourceRole,
 )
 from m10_acquisition_planner.enrichment import enrich_open_links
 from m10_acquisition_planner.merging import MergedSource, deduplicate
-from m10_acquisition_planner.scoring import CosineScored, score_with_llm, shortlist_by_cosine
+from m10_acquisition_planner.prompts import ScoringTopic
+from m10_acquisition_planner.scoring import (
+    CosineScored,
+    LlmVerdict,
+    score_with_llm,
+    shortlist_by_cosine,
+)
 from m10_acquisition_planner.selection import (
+    RankedSource,
     choose_slots,
     combine_scores,
     rank_sources,
@@ -33,6 +44,9 @@ def _log_plan(context: RuntimeContext, plan: AcquisitionPlan, candidate_count: i
             "unique_sources": candidate_count - plan.deduplicated_removed_count,
             "ranking_mode": plan.ranking_mode,
             "primary": sum(1 for item in plan.items if item.role == "primary"),
+            "primary_books": sum(
+                1 for item in plan.items if item.role == "primary" and item.source_kind == "book"
+            ),
             "reserve": sum(1 for item in plan.items if item.role == "reserve"),
         },
     )
@@ -42,7 +56,8 @@ def _query_and_anchors(brief: SemanticResearchBrief) -> tuple[str, tuple[str, ..
     if brief.planning_mode == "deterministic_fallback":
         return brief.canonical_title, (brief.canonical_title,)
     parts = (brief.canonical_title, *brief.core_themes)
-    return "\n".join(parts), parts
+    has_usable_anchor = bool(extract_anchors(brief.mandatory_anchors).tokens)
+    return "\n".join(parts), brief.mandatory_anchors if has_usable_anchor else parts
 
 
 def _localized_query_map(
@@ -67,20 +82,83 @@ def _localized_query_map(
     return localized
 
 
-def _enrich_shortlist(
+def _enrich_slots(
     context: RuntimeContext,
-    shortlist: tuple[CosineScored, ...],
+    slots: tuple[tuple[RankedSource, SourceRole], ...],
     adapters: PlannerAdapters,
-) -> tuple[CosineScored, ...]:
+) -> tuple[tuple[RankedSource, SourceRole], ...]:
     enriched = enrich_open_links(
         context,
-        tuple(item.source for item in shortlist),
+        tuple(item.scored.source for item, _ in slots),
         adapters.locator,
         adapters.http,
     )
     return tuple(
-        item.model_copy(update={"source": source})
-        for item, source in zip(shortlist, enriched, strict=True)
+        (
+            item.model_copy(update={"scored": item.scored.model_copy(update={"source": source})}),
+            role,
+        )
+        for (item, role), source in zip(slots, enriched, strict=True)
+    )
+
+
+def _resolve_ranking_mode(
+    verdicts: tuple[LlmVerdict | None, ...] | None,
+    items: tuple[PlannedSourceItem, ...],
+) -> RankingMode:
+    if verdicts is None:
+        return "embedding_only"
+    if not any(verdict is None for verdict in verdicts):
+        return "embedding_plus_llm"
+    if any(item.llm_score is not None for item in items):
+        return "hybrid_partial"
+    return "embedding_only"
+
+
+def _log_lexical_penalties(context: RuntimeContext, combined: tuple[RankedSource, ...]) -> None:
+    penalized = [item for item in combined if item.lexical_anchor_penalized]
+    if not penalized:
+        return
+    by_language = Counter(item.scored.source.language or "unknown" for item in penalized)
+    context.logger.event(
+        MODULE_ID,
+        "INFO",
+        "lexical_anchor_penalty_applied",
+        {
+            "penalized_count": len(penalized),
+            "unscored_count": sum(1 for item in combined if item.llm_score is None),
+            "penalized_by_language": ",".join(
+                f"{language}:{count}" for language, count in sorted(by_language.items())
+            ),
+        },
+    )
+
+
+def _combine_with_anchors(
+    context: RuntimeContext,
+    brief: SemanticResearchBrief,
+    shortlist: tuple[CosineScored, ...],
+    verdicts: tuple[LlmVerdict | None, ...] | None,
+) -> tuple[RankedSource, ...]:
+    _, anchor_texts = _query_and_anchors(brief)
+    combined = combine_scores(
+        shortlist,
+        verdicts,
+        anchor_texts=anchor_texts,
+        localized_anchor_texts=_localized_query_map(brief, include_prompt_language=True),
+        prompt_language=brief.prompt_language,
+    )
+    _log_lexical_penalties(context, combined)
+    return combined
+
+
+def _scoring_topic(brief: SemanticResearchBrief) -> ScoringTopic:
+    return ScoringTopic(
+        canonical_title=brief.canonical_title,
+        core_themes=brief.core_themes,
+        inclusion_criteria=brief.inclusion_criteria,
+        exclusion_criteria=brief.exclusion_criteria,
+        disambiguation_exclusions=brief.disambiguation_exclusions,
     )
 
 
@@ -91,7 +169,7 @@ def _rank_items(
     adapters: PlannerAdapters,
 ) -> tuple[RankingMode, tuple[PlannedSourceItem, ...]]:
     settings = context.section("ranking", RankingSettings)
-    query_text, anchor_texts = _query_and_anchors(brief)
+    query_text, _ = _query_and_anchors(brief)
     shortlist = shortlist_by_cosine(
         adapters.engine,
         query_text,
@@ -100,27 +178,28 @@ def _rank_items(
         localized_queries=_localized_query_map(brief),
     )
     context.cancel.raise_if_cancelled()
-    shortlist = _enrich_shortlist(context, shortlist, adapters)
-    context.cancel.raise_if_cancelled()
-    topic = (brief.canonical_title, brief.core_themes)
-    verdicts = score_with_llm(context, adapters.llm, topic, shortlist, settings.llm_batch_size)
-    ranking_mode: RankingMode = "embedding_only" if verdicts is None else "embedding_plus_llm"
-    min_score = (
-        settings.fallback_min_semantic_score
-        if ranking_mode == "embedding_only"
-        else settings.min_semantic_score
+    verdicts = score_with_llm(
+        context, adapters.llm, _scoring_topic(brief), shortlist, settings.llm_batch_size
     )
     ranked = rank_sources(
-        combine_scores(shortlist, verdicts, anchor_texts=anchor_texts),
-        min_score,
+        _combine_with_anchors(context, brief, shortlist, verdicts),
+        settings.min_semantic_score,
+        fallback_min_score=settings.fallback_min_semantic_score,
     )
     slots = choose_slots(
-        ranked, brief.source_budget, brief.reserve_budget, settings.max_language_share
+        ranked,
+        brief.source_budget,
+        brief.reserve_budget,
+        settings.max_language_share,
+        min_book_share=settings.min_book_share,
     )
+    context.cancel.raise_if_cancelled()
+    enriched_slots = _enrich_slots(context, slots, adapters)
     items = tuple(
-        to_planned_item(rank, item, role) for rank, (item, role) in enumerate(slots, start=1)
+        to_planned_item(rank, item, role)
+        for rank, (item, role) in enumerate(enriched_slots, start=1)
     )
-    return ranking_mode, items
+    return _resolve_ranking_mode(verdicts, items), items
 
 
 def build_plan(

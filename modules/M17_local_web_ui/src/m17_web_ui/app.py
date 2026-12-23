@@ -10,11 +10,13 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from m02_runtime.api import RuntimeContext
+from m15_pipeline.api import TelegramSettingsManagerProtocol, create_telegram_settings_manager
 from m17_web_ui.contracts import ALLOWED_HOSTS, MODULE_ID, WebUiError
 from m17_web_ui.handoffs import HandoffBroker
 from m17_web_ui.jobs import JobRegistry
 from m17_web_ui.routes import build_router
 from m17_web_ui.services import WebServices
+from m17_web_ui.telegram_routes import build_telegram_router
 
 SECURITY_HEADERS: MappingProxyType[str, str] = MappingProxyType(
     {
@@ -69,9 +71,14 @@ def _install_request_log(app: FastAPI, context: RuntimeContext) -> None:
         return response
 
 
-def assemble_app(context: RuntimeContext, token: str) -> FastAPI:
+def assemble_app(
+    context: RuntimeContext,
+    token: str,
+    telegram_manager: TelegramSettingsManagerProtocol | None = None,
+) -> FastAPI:
     registry = JobRegistry(context, HandoffBroker())
     services = WebServices(context, registry, registry.broker, token)
+    manager = telegram_manager or create_telegram_settings_manager(context)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -86,10 +93,19 @@ def assemble_app(context: RuntimeContext, token: str) -> FastAPI:
     app.add_exception_handler(RequestValidationError, _invalid_response)
     _install_request_log(app, context)
     app.include_router(build_router(services))
+    app.include_router(build_telegram_router(services, manager))
     app.state.auth_token = token
+    app.state.telegram_manager = manager
 
     @app.get("/", description="Serve the local RAG Forge web interface.")
     def index() -> FileResponse:
+        return FileResponse(static_dir() / "index.html")
+
+    @app.get(
+        "/settings/sources/telegram",
+        description="Serve the local RAG Forge Telegram sources settings view.",
+    )
+    def telegram_settings_page() -> FileResponse:
         return FileResponse(static_dir() / "index.html")
 
     app.mount("/", StaticFiles(directory=static_dir(), html=True), name="static")

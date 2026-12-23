@@ -15,12 +15,14 @@ from m15_pipeline.contracts import (
     MODULE_ID,
     BuildDefaults,
     BuildSettings,
+    GetReadingListCommand,
     InspectCommand,
     InspectResult,
     ListPacksResult,
     PackNotFoundError,
     QueryCommand,
     QueryResult,
+    ReadingListView,
 )
 from m15_pipeline.conversions import pack_view, query_result, source_view
 
@@ -69,6 +71,23 @@ def run_inspect(context: RuntimeContext, command: InspectCommand) -> InspectResu
     return InspectResult(summary=pack_view(reader.summary()), sources=sources)
 
 
+def run_reading_list(context: RuntimeContext, command: GetReadingListCommand) -> ReadingListView:
+    reader = _reader(context, command.topic_slug)
+    listed = reader.reading_list()
+    context.logger.event(
+        MODULE_ID,
+        "INFO",
+        "reading_list_read",
+        {"topic_slug": command.topic_slug, "entries": len(listed.entries)},
+    )
+    return ReadingListView(
+        topic_slug=listed.topic_slug,
+        entries=listed.entries,
+        summary=pack_view(reader.summary()),
+        sources=tuple(source_view(source) for source in reader.list_sources()),
+    )
+
+
 def run_list_packs(context: RuntimeContext) -> ListPacksResult:
     packs = tuple(pack_view(summary) for summary in list_packs(context))
     context.logger.event(MODULE_ID, "INFO", "packs_listed", {"count": len(packs)})
@@ -78,8 +97,13 @@ def run_list_packs(context: RuntimeContext) -> ListPacksResult:
 def run_build_defaults(context: RuntimeContext) -> BuildDefaults:
     brief = context.section("brief", BriefSettings)
     build = context.section("build", BuildSettings)
+    allowed = frozenset(brief.search_languages)
+    selected = tuple(
+        code for code in dict.fromkeys(build.default_selected_languages) if code in allowed
+    )
     return BuildDefaults(
         search_languages=brief.search_languages,
+        default_selected_languages=selected,
         depth_profile=build.default_depth_profile,
         execution_mode=build.default_execution_mode,
     )

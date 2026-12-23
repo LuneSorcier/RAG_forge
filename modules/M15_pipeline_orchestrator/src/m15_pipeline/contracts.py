@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from pathlib import Path
 from typing import Annotated, Literal, Protocol
 
 from pydantic import BaseModel, Field, SecretStr
@@ -10,30 +11,26 @@ from m02_runtime.contracts import (
     ExecutionMode,
     LanguageCode,
     RunId,
+    SourceKind,
 )
+from m14_knowledge_store.contracts import PackSourceOutcome, PackSummary, SourceSummary
+from m14_knowledge_store.contracts import ReadingListView as PackReadingList
 
 MODULE_ID: str = "M15"
 PACK_EXISTS_MESSAGE: str = "This pack already exists. Use resume to continue it."
+IMPORT_SUFFIXES: tuple[str, ...] = (".pdf", ".epub", ".md", ".txt")
+DEFAULT_LANGS: tuple[LanguageCode, ...] = ("en", "pt", "es", "fr", "de", "nl")
 type LlmPreset = Literal["ollama_local", "openai", "gemini", "openrouter", "custom"]
 type PipelineStage = Literal[
     "plan", "harvest", "rank", "review", "download", "extract", "store", "finish"
 ]
-type SourceOutcome = Literal[
-    "committed", "rejected", "skipped_unavailable", "deferred_human", "failed"
-]
+type SourceOutcome = PackSourceOutcome
 type BuildStatus = Literal[
     "completed", "paused_for_review", "partial_with_errors", "cancelled", "failed"
 ]
-type DoctorCheckName = Literal[
-    "python_runtime",
-    "sqlite_fulltext",
-    "sqlite_vector",
-    "embedding_model",
-    "ocr_models",
-    "ai_service",
-    "staging_empty",
-    "browser",
-]
+type _StorageCheck = Literal["python_runtime", "sqlite_fulltext", "sqlite_vector", "staging_empty"]
+type _ServiceCheck = Literal["embedding_model", "ocr_models", "ai_service", "browser"]
+type DoctorCheckName = _StorageCheck | _ServiceCheck
 type PositiveCount = Annotated[int, Field(ge=1, strict=True)]
 type TopicSimilarity = Annotated[float, Field(ge=0.0, le=1.0, allow_inf_nan=False, strict=True)]
 
@@ -44,6 +41,7 @@ class BuildSettings(BaseModel, frozen=True, extra="forbid"):
     min_topic_similarity: TopicSimilarity = Field(default=0.30, description="Topic min")
     fallback_min_topic_similarity: TopicSimilarity = Field(default=0.50, description="Fallback")
     topic_check_skip_languages: tuple[LanguageCode, ...] = Field(("yo",), description="Skip")
+    default_selected_languages: tuple[LanguageCode, ...] = Field(DEFAULT_LANGS, description="UI")
 
 
 class BuildCommand(BaseModel, frozen=True, extra="forbid"):
@@ -81,6 +79,23 @@ class InspectCommand(BaseModel, frozen=True, extra="forbid"):
     topic_slug: str = Field(description="Pack to describe")
 
 
+class GetReadingListCommand(BaseModel, frozen=True, extra="forbid"):
+    kind: Literal["reading_list"] = "reading_list"
+    topic_slug: str = Field(description="Pack whose canonical works to list")
+
+
+class ImportLocalSourceCommand(BaseModel, frozen=True, extra="forbid"):
+    kind: Literal["import_local_source"] = "import_local_source"
+    topic_slug: str = Field(description="Pack that receives the file")
+    file_path: Path = Field(description="Local .pdf, .epub, .md or .txt file, left untouched")
+    canonical_id: CanonicalSourceId | None = Field(default=None, min_length=1, description="Work")
+    title: str | None = Field(default=None, description="None keeps the listed title")
+    authors: tuple[str, ...] = Field(default=(), description="Empty keeps the listed authors")
+    isbn: str | None = Field(default=None, description="ISBN-10 or ISBN-13")
+    doi: str | None = Field(default=None, description="DOI, with or without its resolver address")
+    source_kind: SourceKind | None = Field(default=None, description="None keeps the listed kind")
+
+
 class ListPacksCommand(BaseModel, frozen=True, extra="forbid"):
     kind: Literal["list_packs"] = "list_packs"
 
@@ -102,18 +117,10 @@ class ConfigureLlmCommand(BaseModel, frozen=True, extra="forbid"):
     api_key: SecretStr | None = Field(default=None, description="API key, stored as a secret")
 
 
-type PipelineCommand = Annotated[
-    BuildCommand
-    | ResumeCommand
-    | ConfirmPlanCommand
-    | QueryCommand
-    | InspectCommand
-    | ListPacksCommand
-    | DoctorCommand
-    | BuildDefaultsCommand
-    | ConfigureLlmCommand,
-    Field(discriminator="kind"),
-]
+type _ActionCmd = BuildCommand | ResumeCommand | ConfirmPlanCommand | ImportLocalSourceCommand
+type _PackCmd = QueryCommand | InspectCommand | ListPacksCommand | GetReadingListCommand
+type _SysCmd = DoctorCommand | BuildDefaultsCommand | ConfigureLlmCommand
+type PipelineCommand = Annotated[_ActionCmd | _PackCmd | _SysCmd, Field(discriminator="kind")]
 
 
 class OperatorNotice(BaseModel, frozen=True, extra="forbid"):
@@ -145,21 +152,17 @@ class ReviewPlanView(BaseModel, frozen=True, extra="forbid"):
     items: tuple[ReviewItem, ...]
 
 
-class PackSummaryView(BaseModel, frozen=True, extra="forbid"):
-    topic_slug: str
-    canonical_title: str
-    source_count: int
-    chunk_count: int
-    embedding_model: str
-    execution_mode: ExecutionMode
-    sealed: bool
+class PackSummaryView(PackSummary, frozen=True, extra="forbid"): ...
 
 
-class SourceView(BaseModel, frozen=True, extra="forbid"):
-    canonical_id: CanonicalSourceId
-    title: str
-    outcome: SourceOutcome
-    chunk_count: int
+class SourceView(SourceSummary, frozen=True, extra="forbid"): ...
+
+
+class ProviderDiagnostic(BaseModel, frozen=True, extra="forbid"):
+    provider_name: str = Field(description="Harvest provider name")
+    status: str = Field(description="Provider harvest outcome status")
+    candidate_count: int = Field(ge=0, strict=True, description="Candidates returned")
+    message: str | None = Field(default=None, description="Optional diagnostic detail")
 
 
 class BuildSummary(BaseModel, frozen=True, extra="forbid"):
@@ -177,6 +180,8 @@ class BuildSummary(BaseModel, frozen=True, extra="forbid"):
     sources_skipped_already_committed: int
     failure_message: str | None = None
     runtime_log_relpath: str
+    ranking_mode: str | None = None
+    provider_diagnostics: tuple[ProviderDiagnostic, ...] = ()
 
 
 class QueryHit(BaseModel, frozen=True, extra="forbid"):
@@ -197,6 +202,9 @@ class QueryResult(BaseModel, frozen=True, extra="forbid"):
 class InspectResult(BaseModel, frozen=True, extra="forbid"):
     summary: PackSummaryView
     sources: tuple[SourceView, ...]
+
+
+class ReadingListView(PackReadingList, InspectResult, frozen=True, extra="forbid"): ...
 
 
 class ListPacksResult(BaseModel, frozen=True, extra="forbid"):
@@ -220,6 +228,7 @@ class SetupResult(BaseModel, frozen=True, extra="forbid"):
 
 class BuildDefaults(BaseModel, frozen=True, extra="forbid"):
     search_languages: tuple[LanguageCode, ...]
+    default_selected_languages: tuple[LanguageCode, ...] = ()
     depth_profile: DepthProfileName
     execution_mode: ExecutionMode
 
@@ -279,17 +288,9 @@ class RunFinished(EventEnvelope, frozen=True, extra="forbid"):
     summary: BuildSummary
 
 
-type PipelineEvent = Annotated[
-    StageChanged
-    | SourceStarted
-    | SourceFinished
-    | ReviewReady
-    | HandoffRequested
-    | HandoffDeferred
-    | WarningRaised
-    | RunFinished,
-    Field(discriminator="kind"),
-]
+type _CoreEvent = StageChanged | SourceStarted | SourceFinished | ReviewReady
+type _FlowEvent = HandoffRequested | HandoffDeferred | WarningRaised | RunFinished
+type PipelineEvent = Annotated[_CoreEvent | _FlowEvent, Field(discriminator="kind")]
 type EventSink = Callable[[PipelineEvent], None]
 
 

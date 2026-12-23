@@ -1,12 +1,17 @@
 from pathlib import Path
 
 from m02_runtime.api import RuntimeContext
-from m15_pipeline.contracts import BuildStatus, BuildSummary
+from m15_pipeline.contracts import BuildStatus, BuildSummary, ProviderDiagnostic
+from m15_pipeline.diagnostics import BuildDiagnostics
 from m15_pipeline.events import EventEmitter, SourceReport
 
 
 class RunTally:
-    def __init__(self, planned: int = 0) -> None:
+    def __init__(
+        self,
+        planned: int = 0,
+        diagnostics: BuildDiagnostics | None = None,
+    ) -> None:
         self.planned = planned
         self.committed = 0
         self.rejected = 0
@@ -16,6 +21,10 @@ class RunTally:
         self.prior_failed = False
         self.skipped_already_committed = 0
         self.deferred_titles: list[str] = []
+        self.ranking_mode: str | None = None if diagnostics is None else diagnostics.ranking_mode
+        self.provider_diagnostics: tuple[ProviderDiagnostic, ...] = (
+            () if diagnostics is None else diagnostics.provider_diagnostics
+        )
 
     def add(self, report: SourceReport) -> None:
         if report.outcome == "committed":
@@ -61,6 +70,8 @@ def build_summary(
         sources_skipped_already_committed=tally.skipped_already_committed,
         failure_message=failure_message,
         runtime_log_relpath=_relative(context.logger.log_file, paths.repo_root),
+        ranking_mode=tally.ranking_mode,
+        provider_diagnostics=tally.provider_diagnostics,
     )
 
 

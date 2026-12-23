@@ -8,6 +8,8 @@ from m15_pipeline.contracts import (
     ConfirmPlanCommand,
     DoctorCommand,
     EventSink,
+    GetReadingListCommand,
+    ImportLocalSourceCommand,
     InspectCommand,
     ListPacksCommand,
     OperatorPrompt,
@@ -18,14 +20,22 @@ from m15_pipeline.contracts import (
 )
 from m15_pipeline.doctor import run_doctor
 from m15_pipeline.events import EventEmitter
+from m15_pipeline.import_flow import run_import
 from m15_pipeline.llm_setup import configure_llm
-from m15_pipeline.queries import run_build_defaults, run_inspect, run_list_packs, run_query
+from m15_pipeline.queries import (
+    run_build_defaults,
+    run_inspect,
+    run_list_packs,
+    run_query,
+    run_reading_list,
+)
 from m15_pipeline.resume_flow import run_confirm, run_resume
 
 type InfoCommand = (
     QueryCommand
     | InspectCommand
     | ListPacksCommand
+    | GetReadingListCommand
     | DoctorCommand
     | BuildDefaultsCommand
     | ConfigureLlmCommand
@@ -41,6 +51,8 @@ def _run_info_command(context: RuntimeContext, command: InfoCommand) -> Pipeline
             result = run_inspect(context, command)
         case ListPacksCommand():
             result = run_list_packs(context)
+        case GetReadingListCommand():
+            result = run_reading_list(context, command)
         case DoctorCommand():
             result = run_doctor(context, command)
         case BuildDefaultsCommand():
@@ -63,6 +75,8 @@ def dispatch_command(
             result = run_resume(context, command, emitter, prompt)
         case ConfirmPlanCommand():
             result = run_confirm(context, command, emitter, prompt)
+        case ImportLocalSourceCommand():
+            result = run_import(context, command, emitter)
         case _:
             result = _run_info_command(context, command)
     context.logger.event(MODULE_ID, "INFO", "command_finished", {"kind": command.kind})

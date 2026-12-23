@@ -10,6 +10,7 @@ from m11_staging_guard.contracts import (
     DestinationPolicy,
     DownloadLimits,
     ExtendedFetchResult,
+    LocalFileSpec,
     NoExtendedAccess,
     SessionCookie,
     StagedArtifact,
@@ -126,3 +127,85 @@ def test_errors_and_outcome_models_match_messages() -> None:
     outcome = StagingOutcome(status="staged", artifact=artifact)
     assert outcome.status == "staged"
     assert outcome.artifact == artifact
+
+
+def test_local_file_spec_and_extended_result_contract() -> None:
+    spec = LocalFileSpec(
+        path=Path("C:/incoming/paper.pdf"),
+        ext="PDF",
+        size_bytes=128,
+        sha256="A" * 64,
+        source_uri="tg://docs_bot/42",
+    )
+    assert spec.ext == ".pdf"
+    assert spec.sha256 == "a" * 64
+    ok_result = ExtendedFetchResult(
+        status="local_file",
+        local_file=spec,
+        detail="cached telegram file",
+    )
+    assert ok_result.local_file == spec
+
+    with pytest.raises(ValidationError):
+        ExtendedFetchResult(status="local_file", detail="missing local_file")
+    with pytest.raises(ValidationError):
+        ExtendedFetchResult(status="unavailable", local_file=spec, detail="unexpected local_file")
+
+
+def test_local_file_spec_rejects_invalid_fields() -> None:
+    with pytest.raises(ValidationError):
+        LocalFileSpec(
+            path=Path("C:/incoming/paper.pdf"),
+            ext="../pdf",
+            size_bytes=10,
+            sha256="a" * 64,
+            source_uri="tg://docs_bot/1",
+        )
+    with pytest.raises(ValidationError):
+        LocalFileSpec.model_validate(
+            {
+                "path": Path("C:/incoming/paper.pdf"),
+                "ext": ".pdf",
+                "size_bytes": True,
+                "sha256": "a" * 64,
+                "source_uri": "tg://docs_bot/1",
+            }
+        )
+    with pytest.raises(ValidationError):
+        LocalFileSpec(
+            path=Path("C:/incoming/paper.pdf"),
+            ext=".pdf",
+            size_bytes=10,
+            sha256="z" * 64,
+            source_uri="tg://docs_bot/1",
+        )
+
+
+def test_acquisition_target_metadata_defaults_and_validation() -> None:
+    defaulted = AcquisitionTarget(
+        canonical_id=CanonicalSourceId("doi:10.1000/default"),
+        source_kind="academic_paper",
+        title="Default Target",
+    )
+    assert defaulted.authors == ()
+    assert defaulted.publication_year is None
+
+    populated = AcquisitionTarget(
+        canonical_id=CanonicalSourceId("doi:10.1000/meta"),
+        source_kind="book",
+        title="Meta Book",
+        authors=("Ada Lovelace", "Grace Hopper"),
+        publication_year=2024,
+    )
+    assert populated.authors == ("Ada Lovelace", "Grace Hopper")
+    assert populated.publication_year == 2024
+
+    with pytest.raises(ValidationError):
+        AcquisitionTarget.model_validate(
+            {
+                "canonical_id": CanonicalSourceId("doi:10.1000/bad-year"),
+                "source_kind": "book",
+                "title": "Bad Year",
+                "publication_year": True,
+            }
+        )

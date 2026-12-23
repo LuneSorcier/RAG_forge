@@ -2,8 +2,10 @@ from contextlib import ExitStack
 
 from m02_runtime.api import RuntimeContext
 from m12_extended_access.config_loading import (
+    TELEGRAM_ADAPTER_NAME,
     active_sources,
     endpoint_order,
+    has_browser_sources,
     load_mirror_urls,
     load_selector_mapping,
     load_sources_config,
@@ -18,6 +20,9 @@ from m12_extended_access.contracts import (
 )
 from m12_extended_access.driver import BrowserLauncher, BrowserPage, BrowserStepError
 from m12_extended_access.engine import open_checked
+from m12_extended_access.telegram.cache_lookup import settings_ready
+from m12_extended_access.telegram.models import TelegramSourceError
+from m12_extended_access.telegram.store import load_settings
 
 
 class _LazyPage:
@@ -90,6 +95,46 @@ def _invalid(name: str, entry: ExtendedSourceEntry, warning: str) -> EndpointHea
     )
 
 
+def _probe_telegram_source(
+    context: RuntimeContext,
+    name: str,
+    entry: ExtendedSourceEntry,
+) -> EndpointHealthReport:
+    try:
+        settings = load_settings(context.paths.repo_root, context=context)
+    except TelegramSourceError as error:
+        warning = f"{ENDPOINT_WARNING}: {error}"
+        context.logger.event(
+            MODULE_ID, "WARNING", "endpoint_unhealthy", {"source": name, "reason": str(error)}
+        )
+        return EndpointHealthReport(
+            source_name=name,
+            configured_url=entry.base_url,
+            status="degraded_unavailable",
+            warning_message=warning,
+        )
+    if not settings_ready(settings):
+        warning = "Telegram fallback is enabled in config but not signed in"
+        context.logger.event(
+            MODULE_ID, "WARNING", "telegram_unconfigured", {"source": name, "warning": warning}
+        )
+        return EndpointHealthReport(
+            source_name=name,
+            configured_url=entry.base_url,
+            status="skipped_unconfigured",
+            warning_message=warning,
+        )
+    context.logger.event(
+        MODULE_ID, "INFO", "endpoint_healthy", {"source": name, "url": entry.base_url}
+    )
+    return EndpointHealthReport(
+        source_name=name,
+        configured_url=entry.base_url,
+        active_url=entry.base_url,
+        status="healthy",
+    )
+
+
 def check_source_endpoints(
     context: RuntimeContext, launcher: BrowserLauncher
 ) -> tuple[EndpointHealthReport, ...]:
@@ -99,8 +144,9 @@ def check_source_endpoints(
         context.logger.event(MODULE_ID, "INFO", "extended_access_unconfigured", {})
         names = tuple(config.sources) if config is not None else ()
         return tuple(_skipped(name) for name in names)
-    merged = load_selector_mapping(context)
-    mirrors = load_mirror_urls(context, config)
+    needs_browser = has_browser_sources(config)
+    merged = load_selector_mapping(context) if needs_browser else {}
+    mirrors = load_mirror_urls(context, config) if needs_browser else ()
     reports: list[EndpointHealthReport] = []
     with ExitStack() as stack:
         page = _LazyPage(launcher, stack)
@@ -108,6 +154,9 @@ def check_source_endpoints(
             context.cancel.raise_if_cancelled()
             if name not in active:
                 reports.append(_skipped(name))
+                continue
+            if entry.adapter == TELEGRAM_ADAPTER_NAME:
+                reports.append(_probe_telegram_source(context, name, entry))
                 continue
             lookup = lookup_adapter(merged, entry.adapter)
             if lookup.warning_message is not None:

@@ -17,6 +17,7 @@ from m12_extended_access.contracts import (
 PLACEHOLDER_MARK: str = "<"
 DOWNLOAD_LINK_KEY: str = "download_link"
 ADAPTERS_KEY: str = "adapters"
+TELEGRAM_ADAPTER_NAME: str = "telegram_docs"
 
 
 @dataclass(frozen=True)
@@ -40,6 +41,19 @@ def active_sources(config: ExtendedSourcesConfig | None) -> dict[str, ExtendedSo
     if config is None or not config.enabled:
         return {}
     return {name: entry for name, entry in config.sources.items() if source_is_configured(entry)}
+
+
+def has_browser_sources(config: ExtendedSourcesConfig | None) -> bool:
+    return any(entry.adapter != TELEGRAM_ADAPTER_NAME for entry in active_sources(config).values())
+
+
+def requires_browser_sources(context: RuntimeContext) -> bool:
+    return has_browser_sources(load_sources_config(context))
+
+
+def only_non_browser_sources(context: RuntimeContext) -> bool:
+    active = active_sources(load_sources_config(context))
+    return bool(active) and all(entry.adapter == TELEGRAM_ADAPTER_NAME for entry in active.values())
 
 
 def extended_access_configured(context: RuntimeContext) -> bool:
@@ -93,8 +107,9 @@ def load_mirror_urls(context: RuntimeContext, config: ExtendedSourcesConfig) -> 
 
 
 def endpoint_order(entry: ExtendedSourceEntry, mirrors: tuple[str, ...]) -> tuple[str, ...]:
+    extra = () if entry.adapter == TELEGRAM_ADAPTER_NAME else mirrors
     ordered: list[str] = []
-    for address in (entry.base_url, *entry.fallback_urls, *mirrors):
+    for address in (entry.base_url, *entry.fallback_urls, *extra):
         cleaned = address.strip()
         if cleaned and PLACEHOLDER_MARK not in cleaned and cleaned not in ordered:
             ordered.append(cleaned)

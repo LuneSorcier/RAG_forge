@@ -81,6 +81,12 @@ class LlmSettings(BaseModel, frozen=True, extra="forbid"):
         ge=1,
         description="Total structured-output attempts including the first try",
     )
+    min_request_interval_seconds: float = Field(
+        default=0.0,
+        ge=0.0,
+        allow_inf_nan=False,
+        description="Minimum seconds between consecutive LLM requests; 0 disables pacing",
+    )
 
     @field_validator("base_url")
     @classmethod
@@ -120,7 +126,12 @@ class LlmSettings(BaseModel, frozen=True, extra="forbid"):
             raise LlmSettingsError.control_characters("api_key_secret")
         return value.strip()
 
-    @field_validator("timeout_seconds", "max_attempts", mode="before")
+    @field_validator(
+        "timeout_seconds",
+        "max_attempts",
+        "min_request_interval_seconds",
+        mode="before",
+    )
     @classmethod
     def _reject_bool_ints(cls, value: object) -> object:
         if isinstance(value, bool):

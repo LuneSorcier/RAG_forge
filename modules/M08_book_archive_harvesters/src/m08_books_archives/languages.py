@@ -121,11 +121,11 @@ def record_language(raw_value: str) -> LanguageCode | None:
 
 
 def resolve_record_languages(
-    raw_values: tuple[str, ...], query_language: LanguageCode
+    raw_values: tuple[str, ...], query_language: LanguageCode | None
 ) -> tuple[LanguageCode | None, bool]:
     resolved = [record_language(item) for item in raw_values]
     known = [item for item in resolved if item is not None]
-    if query_language in known:
+    if query_language is not None and query_language in known:
         return (query_language, True)
     if known:
         return (known[0], True)

@@ -13,6 +13,7 @@ class ScriptedCompletion:
     content_type: str = "application/json"
     raw_body: bytes | None = None
     error_message: str | None = None
+    extra_headers: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)

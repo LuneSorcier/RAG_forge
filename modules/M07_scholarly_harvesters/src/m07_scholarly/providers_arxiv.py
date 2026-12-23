@@ -8,6 +8,7 @@ from m06_harvest_core.contracts import (
     HarvestQuery,
     PoliteHttpClient,
 )
+from m07_scholarly.arxiv_query import arxiv_search_query
 from m07_scholarly.parsing import (
     clean_plain_text,
     collect_round_robin,
@@ -128,7 +129,7 @@ class ArxivProvider(HarvestProvider):
                     term, lang_group.language, query.max_candidates_per_provider_language, http
                 )
                 for term in lang_group.academic_queries
-                if term.strip()
+                if arxiv_search_query(term)
             ]
             results.extend(collect_round_robin(buckets, query.max_candidates_per_provider_language))
         self._logger.event(
@@ -147,7 +148,7 @@ class ArxivProvider(HarvestProvider):
         http: PoliteHttpClient,
     ) -> tuple[DiscoveredCandidate, ...]:
         params = {
-            "search_query": f"all:{term.strip()}",
+            "search_query": arxiv_search_query(term),
             "start": "0",
             "max_results": str(limit),
         }

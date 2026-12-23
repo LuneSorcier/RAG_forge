@@ -34,9 +34,9 @@ def test_llm_prompt_fences_untrusted_text(tmp_path: Path) -> None:
     with open_runtime(RuntimeOpenRequest(repo_root=tmp_path, process_kind="selftest")) as context:
         run_planner(context, main_recordings(), llm)
     prompts = llm.recorded_prompts
-    assert len(prompts) == 3
+    assert len(prompts) == 2
     assert "data" in prompts[0].system_prompt
-    assert prompts[0].user_prompt.count("<untrusted_source_text>") == 10
+    assert prompts[0].user_prompt.count("<untrusted_source_text>") == 20
 
 
 def test_embedding_only_when_llm_unreachable(tmp_path: Path) -> None:

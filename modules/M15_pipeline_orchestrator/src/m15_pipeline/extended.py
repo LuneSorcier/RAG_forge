@@ -4,7 +4,12 @@ from m02_runtime.api import RuntimeContext
 from m02_runtime.contracts import ConfigInvalid, ExecutionMode
 from m11_staging_guard.api import NoExtendedAccess
 from m11_staging_guard.contracts import ExtendedAccessPort
-from m12_extended_access.api import build_extended_access, check_endpoints, is_configured
+from m12_extended_access.api import (
+    build_extended_access,
+    check_endpoints,
+    close_extended_access,
+    is_configured,
+)
 from m12_extended_access.contracts import (
     ENDPOINT_WARNING,
     HandoffDecision,
@@ -32,6 +37,10 @@ class OperatorBridge(OperatorHandoff):
             )
         )
         return HandoffDecision(action=decision.action)
+
+
+def close_extended(port: ExtendedAccessPort) -> None:
+    close_extended_access(port)
 
 
 def production_extended(

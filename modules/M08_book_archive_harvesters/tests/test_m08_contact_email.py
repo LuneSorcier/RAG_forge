@@ -23,7 +23,7 @@ def test_book_archive_providers_accept_ephemeral_email_without_persisting(
 ) -> None:
     email = "ephemeral+m08@example.org"
     providers = book_archive_providers(m08_context, contact_email=email)
-    assert len(providers) == 2
+    assert len(providers) == 4
     assert not m08_context.paths.runtime_config_file.exists()
     log_text = m08_context.logger.log_file.read_text(encoding="utf-8")
     assert email not in log_text

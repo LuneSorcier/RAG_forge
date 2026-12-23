@@ -4,13 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RAG Forge</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <header>
 <h1>RAG Forge</h1>
-<nav>
+<nav aria-label="Primary navigation">
 <a href="#setup" data-page="setup">Setup</a>
+<a href="#sources-telegram" data-page="sources-telegram">Sources</a>
 <a href="#build" data-page="build">Build</a>
 <a href="#search" data-page="search">Search</a>
 </nav>
@@ -41,6 +43,103 @@
 <p id="setup-status" role="status"></p>
 </form>
 </section>
+<section id="page-sources-telegram" data-page="sources-telegram" hidden>
+<h2>Sources: Telegram Fallback</h2>
+<div class="tg-card" id="tg-section-credentials">
+<h3>1. Credentials</h3>
+<form id="tg-credentials-form" class="tg-grid" novalidate>
+<label for="tg-api-id">API ID (5–10 digits)
+<input id="tg-api-id" type="text" inputmode="numeric" autocomplete="off" placeholder="123456">
+<span id="tg-api-id-error" class="field-error" role="alert"></span>
+</label>
+<label for="tg-api-hash">API Hash (32 hex characters)
+<input id="tg-api-hash" type="password" autocomplete="off" placeholder="32-character hex hash">
+<span id="tg-api-hash-error" class="field-error" role="alert"></span>
+</label>
+<label for="tg-phone">Phone (E.164 format)
+<input id="tg-phone" type="tel" autocomplete="off" placeholder="+15551234567">
+<span id="tg-phone-error" class="field-error" role="alert"></span>
+</label>
+<div class="tg-target-row">
+<label for="tg-primary-handle" class="tg-grow">Primary bot or group handle
+<input id="tg-primary-handle" type="text" autocomplete="off" placeholder="my_docs_bot or -1001234567890">
+<span id="tg-primary-handle-error" class="field-error" role="alert"></span>
+</label>
+<label for="tg-primary-kind">Kind
+<select id="tg-primary-kind">
+<option value="bot">Bot (1-on-1)</option>
+<option value="group">Group chat</option>
+</select>
+</label>
+</div>
+<div id="tg-extra-targets" class="tg-extra-targets"></div>
+<button id="tg-add-target" type="button" class="secondary">Add additional handle</button>
+</form>
+</div>
+<div class="tg-card" id="tg-section-login">
+<h3>2. Login</h3>
+<form id="tg-login-form" novalidate>
+<div class="tg-actions">
+<button id="tg-send-code" type="button" disabled>Send login code</button>
+<span id="tg-countdown" class="tg-muted" role="timer"></span>
+</div>
+<span id="tg-send-error" class="field-error" role="alert"></span>
+<div id="tg-verify-box" class="tg-verify-box" hidden>
+<label id="tg-code-label" for="tg-code-input">Login code
+<input id="tg-code-input" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="12345">
+</label>
+<label id="tg-password-label" for="tg-password-input" hidden>Two-step verification password
+<input id="tg-password-input" type="password" autocomplete="current-password">
+</label>
+<div class="tg-actions">
+<button id="tg-verify-btn" type="button">Verify</button>
+<span id="tg-attempts" class="tg-muted" role="status"></span>
+</div>
+<span id="tg-verify-error" class="field-error" role="alert"></span>
+</div>
+</form>
+</div>
+<div class="tg-card" id="tg-section-state">
+<h3>3. Connection state</h3>
+<p id="tg-connection-status" class="tg-badge" role="status">Not configured</p>
+<p id="tg-logged-in-at" class="tg-muted" hidden></p>
+<p id="tg-fingerprint" class="tg-mono" hidden></p>
+<button id="tg-sign-out" type="button" class="secondary" hidden>Sign out</button>
+</div>
+<div class="tg-card" id="tg-section-test">
+<h3>4. Test connection</h3>
+<div class="tg-actions">
+<button id="tg-test-btn" type="button">Test connection</button>
+<span id="tg-test-cooldown" class="tg-muted" role="status"></span>
+</div>
+<div id="tg-test-panel" class="tg-test-panel" role="status" hidden>
+<p id="tg-test-status"></p>
+<p id="tg-test-meta" class="tg-muted"></p>
+</div>
+</div>
+<div class="tg-card" id="tg-section-identifiers">
+<h3>5. Identifiers</h3>
+<fieldset>
+<legend>Enabled search identifiers</legend>
+<div>
+<label class="inline"><input id="tg-id-doi" type="checkbox" value="doi" checked> DOI</label>
+<label class="inline"><input id="tg-id-isbn" type="checkbox" value="isbn" checked> ISBN</label>
+<label class="inline"><input id="tg-id-title" type="checkbox" value="title" checked> Title</label>
+</div>
+</fieldset>
+<span id="tg-identifiers-error" class="field-error" role="alert"></span>
+</div>
+<div class="tg-card" id="tg-section-save">
+<h3>6. Save</h3>
+<label class="inline">
+<input id="tg-enabled" type="checkbox"> Enable Telegram fallback
+</label>
+<div class="tg-actions">
+<button id="tg-save-btn" type="button" disabled>Save settings</button>
+<span id="tg-save-status" role="status"></span>
+</div>
+</div>
+</section>
 <section id="page-build" data-page="build" hidden>
 <h2>Build a Knowledge Pack</h2>
 <form id="build-form">
@@ -70,6 +169,13 @@
 </label>
 <fieldset>
 <legend>Search Languages</legend>
+<div id="language-presets" class="preset-bar">
+<button type="button" data-lang-preset="core6">Core 6</button>
+<button type="button" data-lang-preset="western">Western/Academic</button>
+<button type="button" data-lang-preset="global12">Global 12</button>
+<button type="button" data-lang-preset="all">All 33</button>
+</div>
+<p id="language-warning" class="warning-note" role="status" hidden></p>
 <div id="build-languages"></div>
 </fieldset>
 <button id="build-start" type="submit">Build</button>
@@ -94,9 +200,20 @@
 <button id="handoff-done" type="button">Done</button>
 <button id="handoff-skip" type="button">Skip</button>
 </div>
+<div id="build-health-banner" class="health-banner" role="region" aria-label="Build health diagnostics" hidden>
+<h3>Build Health</h3>
+<p id="health-ranking-mode"></p>
+<ul id="health-providers" class="provider-list"></ul>
+<ul id="health-warnings" class="warning-list"></ul>
+</div>
 <p id="build-result" role="status"></p>
 <h3>Saved packs</h3>
 <ul id="pack-list"></ul>
+<section id="reading-list-panel" class="reading-list" aria-labelledby="reading-list-heading" hidden>
+<h3 id="reading-list-heading">Canonical Reading List</h3>
+<p id="reading-list-summary" role="status"></p>
+<ol id="reading-list-entries"></ol>
+</section>
 </section>
 <section id="page-search" data-page="search" hidden>
 <h2>Search</h2>

@@ -98,7 +98,7 @@ def test_every_api_route_has_a_description(web_context: RuntimeContext) -> None:
     registry = JobRegistry(web_context, HandoffBroker())
     router = build_router(WebServices(web_context, registry, registry.broker, TEST_TOKEN))
     api_routes = [route for route in router.routes if isinstance(route, APIRoute)]
-    assert len(api_routes) == 10
+    assert len(api_routes) == 12
     assert all(route.description for route in api_routes)
 
 

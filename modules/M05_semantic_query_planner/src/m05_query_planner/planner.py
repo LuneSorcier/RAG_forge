@@ -3,137 +3,35 @@ from dataclasses import dataclass
 from m02_runtime.api import RuntimeContext, slugify
 from m02_runtime.contracts import DEPTH_BUDGETS, DepthProfileName, LanguageCode
 from m03_llm_gateway.contracts import LlmGateway, LlmInvalidOutput, LlmUnavailable
-from m05_query_planner.contracts import (
-    BriefDraft,
-    BriefSettings,
-    EmptyPrompt,
-    LocalizedQuerySet,
-    QueryRepair,
-    QuerySetDraft,
-    ResearchPromptInput,
-    SemanticResearchBrief,
-)
-from m05_query_planner.languages import (
-    always_kept_languages,
-    dedupe_language_codes,
-    detect_prompt_language,
-    resolve_language_code,
-    resolve_prompt_language,
-    select_search_languages,
-)
-from m05_query_planner.prompts import build_brief_request, build_repair_request
-from m05_query_planner.queries import (
+from m05_query_planner.brief_assembly import (
     DEFAULT_SUBJECT_DOMAIN,
     BriefContent,
     assemble_brief,
     build_fallback_brief,
-    build_fallback_query_set,
-    dedupe_clean_strings,
-    validate_query_set,
+    clean_anchors,
+    clean_canonical_works,
 )
-
-MODULE_ID: str = "M05"
-
-
-def _index_draft_sets(drafts: tuple[QuerySetDraft, ...]) -> dict[LanguageCode, QuerySetDraft]:
-    indexed: dict[LanguageCode, QuerySetDraft] = {}
-    for draft in drafts:
-        code = resolve_language_code(draft.language)
-        if code is None:
-            continue
-        if code not in indexed:
-            indexed[code] = draft
-            continue
-        if (
-            validate_query_set(code, indexed[code]).query_set is None
-            and validate_query_set(code, draft).query_set is not None
-        ):
-            indexed[code] = draft
-    return indexed
-
-
-def _validate_chosen_sets(
-    chosen_languages: tuple[LanguageCode, ...],
-    draft_map: dict[LanguageCode, QuerySetDraft],
-) -> tuple[dict[LanguageCode, LocalizedQuerySet], dict[LanguageCode, str]]:
-    valid_sets: dict[LanguageCode, LocalizedQuerySet] = {}
-    failure_reasons: dict[LanguageCode, str] = {}
-    for lang in chosen_languages:
-        validation = validate_query_set(lang, draft_map.get(lang))
-        if validation.query_set is not None:
-            valid_sets[lang] = validation.query_set
-        elif validation.failure_reason is not None:
-            failure_reasons[lang] = validation.failure_reason
-    return (valid_sets, failure_reasons)
-
-
-def _attempt_repair(
-    context: RuntimeContext,
-    llm: LlmGateway,
-    request: tuple[str, str],
-    failed_languages: tuple[tuple[LanguageCode, str], ...],
-) -> dict[LanguageCode, QuerySetDraft]:
-    trimmed_prompt, canonical_title = request
-    context.cancel.raise_if_cancelled()
-    context.logger.event(
-        MODULE_ID,
-        "INFO",
-        "query_repair_requested",
-        {
-            "languages": ",".join(lang for lang, _ in failed_languages),
-            "count": len(failed_languages),
-        },
-    )
-    try:
-        result = llm.complete(
-            build_repair_request(trimmed_prompt, canonical_title, failed_languages),
-            QueryRepair,
-        )
-    except (LlmUnavailable, LlmInvalidOutput) as err:
-        context.logger.event(
-            MODULE_ID,
-            "WARNING",
-            "query_repair_failed",
-            {"reason": type(err).__name__},
-        )
-        return {}
-    return _index_draft_sets(result.value.query_sets)
-
-
-def _finalize_query_sets(
-    context: RuntimeContext,
-    chosen_languages: tuple[LanguageCode, ...],
-    prompt_language: LanguageCode,
-    trimmed_prompt: str,
-    validation_state: tuple[
-        dict[LanguageCode, LocalizedQuerySet],
-        dict[LanguageCode, str],
-        dict[LanguageCode, QuerySetDraft],
-    ],
-) -> tuple[LocalizedQuerySet, ...]:
-    valid_sets, failure_reasons, repaired_map = validation_state
-    for lang, reason in failure_reasons.items():
-        repaired = validate_query_set(lang, repaired_map.get(lang))
-        if repaired.query_set is not None:
-            valid_sets[lang] = repaired.query_set
-            context.logger.event(MODULE_ID, "INFO", "language_repaired", {"language": lang})
-            continue
-        final_reason = repaired.failure_reason or reason
-        context.logger.event(
-            MODULE_ID,
-            "WARNING",
-            "language_dropped",
-            {"language": lang, "reason": final_reason, "prompt_language": prompt_language},
-        )
-        if lang == prompt_language:
-            valid_sets[lang] = build_fallback_query_set(prompt_language, trimmed_prompt)
-            context.logger.event(
-                MODULE_ID,
-                "INFO",
-                "prompt_language_fallback_filled",
-                {"language": lang},
-            )
-    return tuple(valid_sets[lang] for lang in chosen_languages if lang in valid_sets)
+from m05_query_planner.contracts import (
+    MODULE_ID,
+    BriefDraft,
+    BriefSettings,
+    EmptyPrompt,
+    InterlanguageResolver,
+    LocalizedQuerySet,
+    ResearchPromptInput,
+    SemanticResearchBrief,
+)
+from m05_query_planner.interlanguage import anchor_query_sets, resolve_native_labels
+from m05_query_planner.languages import (
+    always_kept_languages,
+    dedupe_language_codes,
+    detect_prompt_language,
+    resolve_prompt_language,
+    select_search_languages,
+)
+from m05_query_planner.prompts import build_brief_request
+from m05_query_planner.queries import dedupe_clean_strings
+from m05_query_planner.query_sets import QuerySetPlan, settle_query_sets
 
 
 def _log_brief_planned(context: RuntimeContext, brief: SemanticResearchBrief) -> None:
@@ -149,8 +47,20 @@ def _log_brief_planned(context: RuntimeContext, brief: SemanticResearchBrief) ->
             "source_budget": brief.source_budget,
             "reserve_budget": brief.reserve_budget,
             "brief_hash": brief.brief_hash,
+            "domain_profile": brief.domain_profile,
+            "mandatory_anchor_count": len(brief.mandatory_anchors),
+            "canonical_work_count": len(brief.canonical_works),
         },
     )
+
+
+@dataclass(frozen=True)
+class _SettledDraft:
+    draft: BriefDraft
+    canonical_title: str
+    prompt_language: LanguageCode
+    query_sets: tuple[LocalizedQuerySet, ...]
+    mandatory_anchors: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -199,27 +109,27 @@ def _request_brief_draft(
         return None
 
 
-def _build_llm_brief(
-    draft: BriefDraft,
-    inputs: _PlanInputs,
-    prompt_language: LanguageCode,
-    query_sets: tuple[LocalizedQuerySet, ...],
-) -> SemanticResearchBrief:
+def _build_llm_brief(settled: _SettledDraft, inputs: _PlanInputs) -> SemanticResearchBrief:
+    draft = settled.draft
     source_budget, reserve_budget = DEPTH_BUDGETS[inputs.depth_profile]
-    canonical_title = draft.canonical_title.strip() or inputs.trimmed_prompt
     return assemble_brief(
         BriefContent(
             topic_slug=inputs.topic_slug,
-            canonical_title=canonical_title,
+            canonical_title=settled.canonical_title,
             subject_domain=draft.subject_domain.strip() or DEFAULT_SUBJECT_DOMAIN,
-            prompt_language=prompt_language,
+            prompt_language=settled.prompt_language,
             core_themes=dedupe_clean_strings(draft.core_themes),
             sub_questions=dedupe_clean_strings(draft.sub_questions),
-            query_sets=query_sets,
+            query_sets=settled.query_sets,
             inclusion_criteria=dedupe_clean_strings(draft.inclusion_criteria),
             exclusion_criteria=dedupe_clean_strings(draft.exclusion_criteria),
             source_budget=source_budget,
             reserve_budget=reserve_budget,
+            mandatory_anchors=settled.mandatory_anchors,
+            canonical_works=clean_canonical_works(draft.canonical_works),
+            key_entities_and_hubs=dedupe_clean_strings(draft.key_entities_and_hubs),
+            disambiguation_exclusions=dedupe_clean_strings(draft.disambiguation_exclusions),
+            domain_profile=draft.domain_profile,
         ),
         "llm",
     )
@@ -230,6 +140,7 @@ def _plan_from_draft(
     llm: LlmGateway,
     draft: BriefDraft,
     inputs: _PlanInputs,
+    resolver: InterlanguageResolver | None,
 ) -> SemanticResearchBrief:
     prompt_language = resolve_prompt_language(
         draft.prompt_language, inputs.trimmed_prompt, inputs.default_language
@@ -238,30 +149,35 @@ def _plan_from_draft(
         prompt_language, inputs.setting_order, draft.language_order, inputs.keep_count
     )
     canonical_title = draft.canonical_title.strip() or inputs.trimmed_prompt
-    valid_sets, failure_reasons = _validate_chosen_sets(
-        chosen_languages, _index_draft_sets(draft.query_sets)
-    )
-    repaired_map = (
-        _attempt_repair(
-            context, llm, (inputs.trimmed_prompt, canonical_title), tuple(failure_reasons.items())
-        )
-        if failure_reasons
-        else {}
-    )
-    query_sets = _finalize_query_sets(
+    anchors = clean_anchors(draft.mandatory_anchors)
+    labels = resolve_native_labels(context, resolver, anchors, chosen_languages)
+    query_sets = settle_query_sets(
         context,
-        chosen_languages,
-        prompt_language,
-        inputs.trimmed_prompt,
-        (valid_sets, failure_reasons, repaired_map),
+        llm,
+        draft.query_sets,
+        QuerySetPlan(
+            trimmed_prompt=inputs.trimmed_prompt,
+            canonical_title=canonical_title,
+            prompt_language=prompt_language,
+            chosen_languages=chosen_languages,
+            native_labels=labels,
+        ),
     )
-    return _build_llm_brief(draft, inputs, prompt_language, query_sets)
+    settled = _SettledDraft(
+        draft=draft,
+        canonical_title=canonical_title,
+        prompt_language=prompt_language,
+        query_sets=anchor_query_sets(query_sets, labels),
+        mandatory_anchors=dedupe_clean_strings((*anchors, labels.get(prompt_language, ""))),
+    )
+    return _build_llm_brief(settled, inputs)
 
 
 def plan_brief(
     context: RuntimeContext,
     request: ResearchPromptInput,
     llm: LlmGateway,
+    interlanguage_resolver: InterlanguageResolver | None = None,
 ) -> SemanticResearchBrief:
     trimmed_prompt = request.prompt_text.strip()
     if not trimmed_prompt:
@@ -287,6 +203,6 @@ def plan_brief(
             inputs.trimmed_prompt, inputs.topic_slug, inputs.depth_profile, inputs.default_language
         )
     else:
-        brief = _plan_from_draft(context, llm, draft, inputs)
+        brief = _plan_from_draft(context, llm, draft, inputs, interlanguage_resolver)
     _log_brief_planned(context, brief)
     return brief

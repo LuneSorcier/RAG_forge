@@ -170,7 +170,9 @@ def test_arxiv_english_only_and_atom_parsing(tmp_path: Path) -> None:
 
     assert provider.supported_languages == frozenset({"en"})
     assert len(http.calls) == 1
-    assert http.calls[0].params["search_query"] == "all:retrieval augmented generation"
+    assert http.calls[0].params["search_query"] == (
+        "all:retrieval AND all:augmented AND all:generation"
+    )
     candidate = batch.candidates[0]
     assert candidate.provider_name == "arxiv"
     assert candidate.provider_priority_rank == 5

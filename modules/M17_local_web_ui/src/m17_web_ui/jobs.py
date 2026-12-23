@@ -1,5 +1,7 @@
 import queue
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from types import MappingProxyType
 
@@ -17,7 +19,13 @@ from m15_pipeline.contracts import (
     RunFinished,
     WarningRaised,
 )
-from m17_web_ui.contracts import MODULE_ID, JobStatus, WebBuildJobResponse, WebUiError
+from m17_web_ui.contracts import (
+    IMPORT_BUSY_MESSAGE,
+    MODULE_ID,
+    JobStatus,
+    WebBuildJobResponse,
+    WebUiError,
+)
 from m17_web_ui.handoffs import HandoffBroker, WebOperatorPrompt
 
 type WebJobCommand = BuildCommand | ResumeCommand | ConfirmPlanCommand
@@ -130,15 +138,32 @@ class JobRegistry:
         self.broker = broker
         self._lock = threading.Lock()
         self._jobs: dict[str, BuildJob] = {}
+        self._importing: bool = False
 
     def start(self, command: WebJobCommand, topic_slug: str) -> BuildJob:
         with self._lock:
             job = self._register(topic_slug)
         return self._spawn(job, command)
 
-    def _register(self, topic_slug: str) -> BuildJob:
+    @contextmanager
+    def hold_import(self) -> Iterator[None]:
+        with self._lock:
+            self._refuse_when_busy()
+            self._importing = True
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._importing = False
+
+    def _refuse_when_busy(self) -> None:
+        if self._importing:
+            raise WebUiError.busy(IMPORT_BUSY_MESSAGE)
         if any(existing.is_active() for existing in self._jobs.values()):
             raise WebUiError.busy()
+
+    def _register(self, topic_slug: str) -> BuildJob:
+        self._refuse_when_busy()
         job = BuildJob(self._context.for_job("build"), topic_slug)
         self._jobs[job.job_id] = job
         return job

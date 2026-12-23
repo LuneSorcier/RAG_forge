@@ -25,6 +25,7 @@ constraint-dependencies = [
   "selectolax==1.0.2",
   "sqlite-vec==0.1.9",
   "sse-starlette==3.7.1",
+  "telethon==1.46.0",
   "tokenizers==0.23.3",
   "tomlkit==0.15.3",
   "trafilatura==2.4.0",
@@ -58,6 +59,7 @@ select = [
 "modules/*/src/*/selftest/**" = ["S105", "S106", "S603", "PLR2004"]
 "modules/M01_quality_gate_and_workspace_guard/src/m01_quality_gate/runner.py" = ["S603"]
 "modules/M12_extended_access_adapter/src/m12_extended_access/browser_install.py" = ["S603"]
+"modules/M12_extended_access_adapter/src/m12_extended_access/telegram/dpapi.py" = ["S603"]
 "modules/M06_harvest_core/src/m06_harvest_core/isolation.py" = ["BLE001"]
 "modules/M15_pipeline_orchestrator/src/m15_pipeline/source_runner.py" = ["BLE001"]
 "modules/M17_local_web_ui/src/m17_web_ui/jobs.py" = ["BLE001"]
@@ -94,3 +96,6 @@ warn_required_dynamic_aliases = true
 
 [tool.pytest.ini_options]
 addopts = "--import-mode=importlib"
+markers = [
+  "live_telegram: opt-in live Telegram MTProto tests (requires RAG_FORGE_LIVE_TELEGRAM=1)",
+]

@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from typing import Literal
 
-from m05_query_planner.contracts import SemanticResearchBrief
+from m05_query_planner.contracts import CanonicalWorkHint, SemanticResearchBrief
 from m06_harvest_core.contracts import HarvestQuery, LanguageQueries
 from m10_acquisition_planner.contracts import AcquisitionPlan, PlannedSourceItem
 from m11_staging_guard.contracts import (
@@ -40,6 +40,10 @@ class OutcomeNote:
     verdict_code: str | None = None
 
 
+def _canonical_work_queries(works: tuple[CanonicalWorkHint, ...]) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(" ".join((work.title, *work.authors[:1])) for work in works))
+
+
 def harvest_query(brief: SemanticResearchBrief, max_candidates: int) -> HarvestQuery:
     return HarvestQuery(
         topic_slug=brief.topic_slug,
@@ -53,6 +57,9 @@ def harvest_query(brief: SemanticResearchBrief, max_candidates: int) -> HarvestQ
             for query_set in brief.query_sets
         ),
         max_candidates_per_provider_language=max_candidates,
+        mandatory_anchors=brief.mandatory_anchors,
+        canonical_work_queries=_canonical_work_queries(brief.canonical_works),
+        domain_profile=brief.domain_profile,
     )
 
 
@@ -71,6 +78,8 @@ def acquisition_target(
         canonical_id=item.canonical_id,
         source_kind=item.source_kind,
         title=item.title,
+        authors=item.authors,
+        publication_year=item.publication_year,
         doi=item.doi,
         isbn=item.isbn,
         links=chosen,
@@ -100,7 +109,7 @@ def extraction_request(item: PlannedSourceItem, artifact: StagedArtifact) -> Ext
     )
 
 
-def _chunk_inputs(outcome: ExtractionOutcome) -> tuple[ChunkInput, ...]:
+def chunk_inputs(outcome: ExtractionOutcome) -> tuple[ChunkInput, ...]:
     return tuple(
         ChunkInput(
             chunk_index=chunk.chunk_index,
@@ -113,7 +122,7 @@ def _chunk_inputs(outcome: ExtractionOutcome) -> tuple[ChunkInput, ...]:
     )
 
 
-def _committed_verdict(outcome: ExtractionOutcome) -> CommittedVerdict:
+def committed_verdict(outcome: ExtractionOutcome) -> CommittedVerdict:
     verdict_code = outcome.verdict.verdict_code
     if verdict_code == "VALID_OCR_TEXT":
         return "VALID_OCR_TEXT"
@@ -140,11 +149,11 @@ def commit_record(
         resolved_url=artifact.resolved_url,
         sha256_hex=artifact.sha256_hex,
         byte_size=artifact.byte_size,
-        verdict_code=_committed_verdict(outcome),
+        verdict_code=committed_verdict(outcome),
         language=item.language,
         linked_documents=outcome.linked_documents,
         full_markdown=outcome.full_markdown or "",
-        chunks=_chunk_inputs(outcome),
+        chunks=chunk_inputs(outcome),
     )
 
 

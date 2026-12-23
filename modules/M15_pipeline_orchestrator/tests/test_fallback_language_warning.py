@@ -164,7 +164,9 @@ def test_deterministic_fallback_uses_canonical_title_and_emits_language_warning(
             tmp_path / "single", base, "rag-single", ("en",)
         )
         assert summary_single.status == "completed"
-        assert not [e for e in events_single if isinstance(e, WarningRaised)]
+        single_warnings = [e.message for e in events_single if isinstance(e, WarningRaised)]
+        assert not any("language" in msg.lower() for msg in single_warnings)
+        assert any("embedding_only" in msg for msg in single_warnings)
         assert events_single[-1].staging_files_active == 0
 
 

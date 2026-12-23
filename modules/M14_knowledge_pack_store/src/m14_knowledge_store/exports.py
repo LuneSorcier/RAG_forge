@@ -4,6 +4,11 @@ import sqlite3
 from collections import Counter
 from pathlib import Path
 
+from m14_knowledge_store.bibliography import (
+    READING_LIST_FILE,
+    read_entries,
+    render_reading_list,
+)
 from m14_knowledge_store.contracts import (
     PACK_FORMAT_VERSION,
     ProvenanceCounts,
@@ -118,9 +123,16 @@ def _write_plan(connection: sqlite3.Connection, pack_dir: Path) -> None:
         write_atomically(pack_dir / PLAN_FILE, str(row[0]))
 
 
+def _write_reading_list(connection: sqlite3.Connection, pack_dir: Path) -> None:
+    title = read_meta(connection)["canonical_title"]
+    text = render_reading_list(title, read_entries(connection))
+    write_atomically(pack_dir / READING_LIST_FILE, text)
+
+
 def write_exports(connection: sqlite3.Connection, pack_dir: Path) -> None:
     _write_corpus(connection, pack_dir)
     _write_ledger(connection, pack_dir)
     _write_plan(connection, pack_dir)
+    _write_reading_list(connection, pack_dir)
     manifest = build_manifest(connection)
     write_atomically(pack_dir / MANIFEST_FILE, manifest.model_dump_json(indent=2) + "\n")

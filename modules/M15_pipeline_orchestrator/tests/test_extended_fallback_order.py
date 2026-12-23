@@ -1,3 +1,4 @@
+import hashlib
 from pathlib import Path
 from typing import override
 
@@ -10,11 +11,13 @@ from m11_staging_guard.contracts import (
     DestinationPolicy,
     ExtendedAccessPort,
     ExtendedFetchResult,
+    LocalFileSpec,
 )
 from m14_knowledge_store.api import open_pack_writer
 from m14_knowledge_store.contracts import PackOpenRequest
 from m15_pipeline.acquisition import AcquisitionJob, run_acquisition
 from m15_pipeline.contracts import BuildSettings, PipelineEvent
+from m15_pipeline.conversions import acquisition_target
 from m15_pipeline.demo.content import DEMO_THEMES, DEMO_TITLE, standard_sources
 from m15_pipeline.demo.pdf import build_text_pdf
 from m15_pipeline.demo.server import DemoFile, demo_url, serve_demo_files
@@ -24,13 +27,16 @@ from m15_pipeline.services import AcquisitionServices
 
 
 class _SpyExtended(ExtendedAccessPort):
-    def __init__(self) -> None:
+    def __init__(self, result: ExtendedFetchResult | None = None) -> None:
         self.calls: list[CanonicalSourceId] = []
+        self.targets: list[AcquisitionTarget] = []
+        self._result = result or ExtendedFetchResult(status="unavailable", detail="spy unavailable")
 
     @override
     def find(self, target: AcquisitionTarget) -> ExtendedFetchResult:
         self.calls.append(target.canonical_id)
-        return ExtendedFetchResult(status="unavailable", detail="spy unavailable")
+        self.targets.append(target)
+        return self._result
 
 
 def _pdf_bytes() -> bytes:
@@ -137,3 +143,55 @@ def test_off_topic_after_paywall_stub_skips_extended_access(tmp_path: Path) -> N
         _, committed = _run_with_links(tmp_path, links, port, spy)
         assert committed == 0
         assert spy.calls == []
+
+
+def test_acquisition_target_forwards_authors_and_publication_year() -> None:
+    item = _plan_item(1, DEMO_TITLE, ()).model_copy(
+        update={
+            "authors": ("Ada Lovelace", "Alan Turing"),
+            "publication_year": 1950,
+        }
+    )
+    target = acquisition_target(item)
+    assert target.authors == ("Ada Lovelace", "Alan Turing")
+    assert target.publication_year == 1950
+
+
+def test_extended_access_receives_forwarded_authors_and_publication_year(
+    tmp_path: Path,
+) -> None:
+    files = {"good.pdf": DemoFile(body=_pdf_bytes(), content_type="application/pdf")}
+    with serve_demo_files(files) as port:
+        spy = _SpyExtended()
+        links = (DownloadLink(url=f"http://127.0.0.1:{port}/missing.pdf", channel="open_link"),)
+        _run_with_links(tmp_path, links, port, spy)
+        assert len(spy.targets) == 1
+        assert spy.targets[0].authors == ("M15 Lab",)
+        assert spy.targets[0].publication_year == 2026
+
+
+def test_local_file_extended_fallback_commits_and_preserves_incoming(tmp_path: Path) -> None:
+    payload = _pdf_bytes()
+    incoming = tmp_path / "var" / "incoming"
+    incoming.mkdir(parents=True, exist_ok=True)
+    cached_pdf = incoming / "fallback.pdf"
+    cached_pdf.write_bytes(payload)
+    spec = LocalFileSpec(
+        path=cached_pdf,
+        ext=".pdf",
+        size_bytes=len(payload),
+        sha256=hashlib.sha256(payload).hexdigest(),
+        source_uri="tg://docs_bot/msg/99",
+    )
+    spy = _SpyExtended(ExtendedFetchResult(status="local_file", local_file=spec, detail="cached"))
+    files = {"unused.pdf": DemoFile(body=payload, content_type="application/pdf")}
+    with serve_demo_files(files) as port:
+        links = (DownloadLink(url=f"http://127.0.0.1:{port}/missing.pdf", channel="open_link"),)
+        status, committed = _run_with_links(tmp_path, links, port, spy)
+        assert status == "completed"
+        assert committed == 1
+        assert len(spy.targets) == 1
+        assert spy.targets[0].authors == ("M15 Lab",)
+        assert spy.targets[0].publication_year == 2026
+    assert cached_pdf.is_file()
+    assert cached_pdf.read_bytes() == payload

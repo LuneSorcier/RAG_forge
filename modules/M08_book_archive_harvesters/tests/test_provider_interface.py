@@ -19,7 +19,7 @@ from m06_harvest_core.contracts import (
 from m08_books_archives.api import book_archive_providers
 
 OL_URL: str = "https://openlibrary.org/search.json"
-IA_URL: str = "https://archive.org/services/search/v1/scrape"
+IA_URL: str = "https://archive.org/advancedsearch.php"
 META_URL: str = "https://archive.org/metadata"
 type Answer = JsonValue | ProviderHttpError
 
@@ -153,7 +153,10 @@ def test_open_library_missing_and_unknown_languages(context: RuntimeContext) -> 
     assert observed == [("ru", False), (None, True), ("en", True)]
 
 
-@pytest.mark.parametrize("payload", [{"total": 0}, {"items": None}, "junk"])
+@pytest.mark.parametrize(
+    "payload",
+    [{"total": 0}, {"items": []}, {"response": None}, {"response": {"docs": None}}, "junk"],
+)
 def test_archive_malformed_search_is_error(context: RuntimeContext, payload: JsonValue) -> None:
     batch = _harvest(context, _query(("a",)), CannedHttpClient({IA_URL: payload}), 1)
     assert batch.provider_statuses[0].status == "error"
@@ -168,7 +171,7 @@ def test_archive_skips_dark_item_and_filters_links(context: RuntimeContext) -> N
     ]
     http = CannedHttpClient(
         {
-            IA_URL: {"items": items},
+            IA_URL: {"response": {"docs": items}},
             f"{META_URL}/dark": ProviderHttpError(404, f"{META_URL}/dark"),
             f"{META_URL}/ok1": _ia_files("ok1"),
             f"{META_URL}/ok2": _ia_files("ok2"),
@@ -184,7 +187,9 @@ def test_archive_skips_dark_item_and_filters_links(context: RuntimeContext) -> N
 
 
 def test_archive_item_without_files_has_no_links(context: RuntimeContext) -> None:
-    http = CannedHttpClient({IA_URL: {"items": [_ia_item("bare")]}, f"{META_URL}/bare": {}})
+    http = CannedHttpClient(
+        {IA_URL: {"response": {"docs": [_ia_item("bare")]}}, f"{META_URL}/bare": {}}
+    )
     batch = _harvest(context, _query(("a",)), http, 1)
     assert batch.provider_statuses[0].status == "ok"
     assert batch.candidates[0].open_download_urls == ()

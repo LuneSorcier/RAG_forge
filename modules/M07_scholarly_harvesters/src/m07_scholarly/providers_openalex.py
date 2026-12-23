@@ -1,161 +1,50 @@
 from typing import override
-from urllib.parse import urlsplit
 
 from m02_runtime.api import RunLogger
-from m02_runtime.contracts import JsonValue, LanguageCode, SourceKind
+from m02_runtime.contracts import LanguageCode, SourceKind
 from m06_harvest_core.contracts import (
     DiscoveredCandidate,
     HarvestProvider,
     HarvestQuery,
     PoliteHttpClient,
 )
-from m07_scholarly.languages import OPENALEX_LANGUAGE_CODES, resolve_language
+from m07_scholarly.languages import OPENALEX_LANGUAGE_CODES
+from m07_scholarly.openalex_parsing import (
+    OPENALEX_PRIORITY_RANK,
+    OPENALEX_PROVIDER_NAME,
+    parse_openalex_work,
+)
 from m07_scholarly.parsing import (
-    clean_plain_text,
-    collect_round_robin,
-    dedupe_http_urls,
-    extract_year,
-    list_value,
-    mapping_value,
-    normalize_doi,
     require_json_list,
     require_json_object,
     search_log_payload,
-    string_value,
+)
+from m07_scholarly.term_isolation import (
+    SearchGroup,
+    SingleTermSearch,
+    TermIsolation,
+    academic_language_terms,
 )
 
 MODULE_ID: str = "M07"
 OPENALEX_WORKS_URL: str = "https://api.openalex.org/works"
-OPENALEX_PROVIDER_NAME: str = "openalex"
-OPENALEX_PRIORITY_RANK: int = 1
-DOI_REDIRECTOR_HOSTS: frozenset[str] = frozenset({"doi.org", "dx.doi.org"})
+OPENALEX_BOOK_FILTER: str = "type:book|monograph"
+OPENALEX_CITATION_SORT: str = "cited_by_count:desc"
+OPENALEX_BOOK_GROUP_LABEL: str = "books"
 
 
-def _reconstruct_abstract(inverted_index: JsonValue) -> str:
-    mapping = mapping_value(inverted_index)
-    if mapping is None:
-        return ""
-    positioned: list[tuple[int, str]] = []
-    for word, slots in mapping.items():
-        if not isinstance(slots, list):
+def _book_pass_terms(query: HarvestQuery) -> tuple[str, ...]:
+    seen: set[str] = set()
+    terms: list[str] = []
+    for raw in (*query.mandatory_anchors, *query.canonical_work_queries):
+        cleaned = " ".join(raw.split())
+        if not cleaned:
             continue
-        positioned.extend(
-            (slot, word)
-            for slot in slots
-            if isinstance(slot, int) and not isinstance(slot, bool) and slot >= 0
-        )
-    positioned.sort(key=lambda pair: pair[0])
-    return clean_plain_text(" ".join(word for _, word in positioned))
-
-
-def _extract_authors(work: dict[str, JsonValue]) -> tuple[str, ...]:
-    names: list[str] = []
-    for entry in list_value(work.get("authorships")):
-        authorship = mapping_value(entry)
-        author = mapping_value(authorship.get("author")) if authorship is not None else None
-        name = string_value(author.get("display_name")) if author is not None else None
-        if name is not None:
-            names.append(name)
-    return tuple(names)
-
-
-def _is_doi_redirector(url: str) -> bool:
-    try:
-        host = (urlsplit(url).hostname or "").lower().rstrip(".")
-    except ValueError:
-        return False
-    return host in DOI_REDIRECTOR_HOSTS
-
-
-def _oa_landing_urls(
-    work: dict[str, JsonValue],
-    best: dict[str, JsonValue] | None,
-) -> list[str | None]:
-    landings: list[str | None] = [
-        string_value(best.get("landing_page_url")) if best is not None else None,
-    ]
-    for location_raw in list_value(work.get("locations")):
-        location = mapping_value(location_raw)
-        if location is not None and location.get("is_oa") is True:
-            landings.append(string_value(location.get("landing_page_url")))
-    return landings
-
-
-def _extract_pdf_urls(work: dict[str, JsonValue]) -> tuple[str, ...]:
-    best = mapping_value(work.get("best_oa_location"))
-    primary = mapping_value(work.get("primary_location"))
-    open_access = mapping_value(work.get("open_access"))
-    pdf_urls: list[str | None] = [
-        string_value(best.get("pdf_url")) if best is not None else None,
-        string_value(primary.get("pdf_url")) if primary is not None else None,
-    ]
-    for location_raw in list_value(work.get("locations")):
-        location = mapping_value(location_raw)
-        if location is not None:
-            pdf_urls.append(string_value(location.get("pdf_url")))
-    oa_url = (
-        string_value(open_access.get("oa_url"))
-        if open_access is not None and open_access.get("is_oa") is True
-        else None
-    )
-    deduped = dedupe_http_urls([*pdf_urls, oa_url, *_oa_landing_urls(work, best)])
-    direct = tuple(url for url in deduped if not _is_doi_redirector(url))
-    return direct if direct else deduped
-
-
-def _extract_landing_url(work: dict[str, JsonValue], doi: str | None) -> str | None:
-    primary = mapping_value(work.get("primary_location"))
-    best = mapping_value(work.get("best_oa_location"))
-    candidates = (
-        string_value(primary.get("landing_page_url")) if primary is not None else None,
-        string_value(best.get("landing_page_url")) if best is not None else None,
-        f"https://doi.org/{doi}" if doi is not None else None,
-        string_value(work.get("id")),
-    )
-    urls = dedupe_http_urls(candidates)
-    return urls[0] if urls else None
-
-
-def _extract_license(work: dict[str, JsonValue]) -> str | None:
-    best = mapping_value(work.get("best_oa_location"))
-    primary = mapping_value(work.get("primary_location"))
-    best_license = string_value(best.get("license")) if best is not None else None
-    if best_license is not None:
-        return best_license
-    return string_value(primary.get("license")) if primary is not None else None
-
-
-def _parse_work(raw_work: JsonValue, query_language: LanguageCode) -> DiscoveredCandidate | None:
-    work = mapping_value(raw_work)
-    if work is None:
-        return None
-    title = clean_plain_text(
-        string_value(work.get("display_name")) or string_value(work.get("title"))
-    )
-    doi = normalize_doi(string_value(work.get("doi")))
-    landing_url = _extract_landing_url(work, doi)
-    if not title or landing_url is None:
-        return None
-    language, language_from_record = resolve_language(
-        string_value(work.get("language")), query_language
-    )
-    return DiscoveredCandidate(
-        provider_name=OPENALEX_PROVIDER_NAME,
-        provider_priority_rank=OPENALEX_PRIORITY_RANK,
-        source_kind="academic_paper",
-        title=title,
-        authors=_extract_authors(work),
-        publication_year=extract_year(work.get("publication_year")),
-        doi=doi,
-        isbn=None,
-        arxiv_id=None,
-        landing_url=landing_url,
-        open_download_urls=_extract_pdf_urls(work),
-        abstract_or_snippet=_reconstruct_abstract(work.get("abstract_inverted_index")),
-        license_label=_extract_license(work),
-        language=language,
-        language_from_record=language_from_record,
-    )
+        folded = cleaned.casefold()
+        if folded not in seen:
+            seen.add(folded)
+            terms.append(cleaned)
+    return tuple(terms)
 
 
 class OpenAlexProvider(HarvestProvider):
@@ -171,7 +60,7 @@ class OpenAlexProvider(HarvestProvider):
     @property
     @override
     def source_kinds(self) -> tuple[SourceKind, ...]:
-        return ("academic_paper",)
+        return ("academic_paper", "book")
 
     @property
     @override
@@ -194,23 +83,69 @@ class OpenAlexProvider(HarvestProvider):
                 "openalex_polite_pool_skipped",
                 {"reason": "missing_contact_email"},
             )
-        results: list[DiscoveredCandidate] = []
-        for lang_group in query.language_queries:
-            buckets = [
-                self._search_term(
-                    term, lang_group.language, query.max_candidates_per_provider_language, http
-                )
-                for term in lang_group.academic_queries
-                if term.strip()
-            ]
-            results.extend(collect_round_robin(buckets, query.max_candidates_per_provider_language))
+        limit = query.max_candidates_per_provider_language
+        groups = self._search_groups(query, limit, http)
+        results = TermIsolation(MODULE_ID, OPENALEX_PROVIDER_NAME, self._logger).harvest_groups(
+            groups, limit
+        )
         self._logger.event(
             MODULE_ID,
             "INFO",
             "provider_search_completed",
             search_log_payload(OPENALEX_PROVIDER_NAME, results),
         )
-        return tuple(results)
+        return results
+
+    def _academic_searcher(
+        self, language: LanguageCode, limit: int, http: PoliteHttpClient
+    ) -> SingleTermSearch:
+        def invoke(term: str) -> tuple[DiscoveredCandidate, ...]:
+            return self._search_term(term, language, limit, http)
+
+        return invoke
+
+    def _book_searcher(self, limit: int, http: PoliteHttpClient) -> SingleTermSearch:
+        def invoke(term: str) -> tuple[DiscoveredCandidate, ...]:
+            return self._search_books(term, limit, http)
+
+        return invoke
+
+    def _search_groups(
+        self, query: HarvestQuery, limit: int, http: PoliteHttpClient
+    ) -> tuple[SearchGroup, ...]:
+        groups = [
+            SearchGroup(
+                label=language,
+                terms=terms,
+                search=self._academic_searcher(language, limit, http),
+            )
+            for language, terms in academic_language_terms(query)
+        ]
+        book_terms = _book_pass_terms(query)
+        if book_terms:
+            groups.append(
+                SearchGroup(
+                    label=OPENALEX_BOOK_GROUP_LABEL,
+                    terms=book_terms,
+                    search=self._book_searcher(limit, http),
+                )
+            )
+        return tuple(groups)
+
+    def _fetch_works(
+        self,
+        params: dict[str, str],
+        fallback_language: LanguageCode | None,
+        http: PoliteHttpClient,
+    ) -> tuple[DiscoveredCandidate, ...]:
+        secret_params = {"mailto": self._contact_email} if self._contact_email else None
+        payload = require_json_object(
+            http.get_json(OPENALEX_WORKS_URL, params, secret_params=secret_params),
+            OPENALEX_PROVIDER_NAME,
+        )
+        items = require_json_list(payload.get("results"), OPENALEX_PROVIDER_NAME, "results")
+        parsed = [parse_openalex_work(item, fallback_language) for item in items]
+        return tuple(item for item in parsed if item is not None)
 
     def _search_term(
         self,
@@ -222,11 +157,18 @@ class OpenAlexProvider(HarvestProvider):
         params: dict[str, str] = {"search": term.strip(), "per-page": str(limit)}
         if language in OPENALEX_LANGUAGE_CODES:
             params["filter"] = f"language:{language}"
-        secret_params = {"mailto": self._contact_email} if self._contact_email else None
-        payload = require_json_object(
-            http.get_json(OPENALEX_WORKS_URL, params, secret_params=secret_params),
-            OPENALEX_PROVIDER_NAME,
-        )
-        items = require_json_list(payload.get("results"), OPENALEX_PROVIDER_NAME, "results")
-        parsed = [_parse_work(item, language) for item in items]
-        return tuple(item for item in parsed if item is not None)
+        return self._fetch_works(params, language, http)
+
+    def _search_books(
+        self,
+        term: str,
+        limit: int,
+        http: PoliteHttpClient,
+    ) -> tuple[DiscoveredCandidate, ...]:
+        params: dict[str, str] = {
+            "search": term.strip(),
+            "filter": OPENALEX_BOOK_FILTER,
+            "sort": OPENALEX_CITATION_SORT,
+            "per-page": str(limit),
+        }
+        return self._fetch_works(params, None, http)

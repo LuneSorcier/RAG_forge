@@ -1,5 +1,5 @@
 import builtins
-from typing import Literal, Protocol, Self
+from typing import Annotated, Literal, Protocol, Self
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -27,6 +27,9 @@ __all__ = (
     "ProvenanceCounts",
     "ProvenanceManifest",
     "ProvenanceSourceEntry",
+    "ReadingListEntry",
+    "ReadingListStatus",
+    "ReadingListView",
     "RetrievalSettings",
     "SourceCommitRecord",
     "SourceOutcomeRecord",
@@ -39,11 +42,13 @@ PACK_FORMAT_VERSION: Literal["1"] = "1"
 PAGE_ORDER_MESSAGE: str = "page_end must not be before page_start"
 VECTOR_UNAVAILABLE_MESSAGE: str = "vector search is not available on this computer"
 
-type AcquisitionChannel = Literal["open_link", "open_access_locator", "extended_access"]
-type PackSourceOutcome = Literal[
-    "committed", "rejected", "skipped_unavailable", "deferred_human", "failed"
+type AcquisitionChannel = Literal[
+    "open_link", "open_access_locator", "extended_access", "local_import"
 ]
 type FailedOutcome = Literal["rejected", "skipped_unavailable", "deferred_human", "failed"]
+type PackSourceOutcome = Literal["committed"] | FailedOutcome
+type ReadingListStatus = Literal["full_text_indexed", "cataloged_full_text_needed"]
+type LookupLink = Annotated[str, Field(pattern=r"^https?://[^\s<>\"]+$")]
 
 
 class RetrievalSettings(BaseModel, frozen=True, extra="forbid"):
@@ -200,6 +205,24 @@ class ProvenanceManifest(BaseModel, frozen=True, extra="forbid"):
     sources: tuple[ProvenanceSourceEntry, ...]
 
 
+class ReadingListEntry(BaseModel, frozen=True, extra="forbid"):
+    canonical_id: CanonicalSourceId
+    title: str = Field(min_length=1, description="Title of the canonical work")
+    authors: tuple[str, ...]
+    publication_year: int | None
+    source_kind: SourceKind
+    isbn: str | None
+    doi: str | None
+    rationale: str = Field(description="Why the work matters for the topic")
+    status: ReadingListStatus = Field(description="Whether the full text is in the pack")
+    lookup_links: tuple[LookupLink, ...] = Field(description="Where to find the work")
+
+
+class ReadingListView(BaseModel, frozen=True, extra="forbid"):
+    topic_slug: str
+    entries: tuple[ReadingListEntry, ...]
+
+
 class ChunkLedgerRow(BaseModel, frozen=True, extra="forbid"):
     chunk_id: str
     canonical_id: CanonicalSourceId
@@ -251,6 +274,10 @@ class PackWriter(Protocol):
 
     def record_outcome(self, record: SourceOutcomeRecord) -> None: ...
 
+    def upsert_reading_list(self, entries: tuple[ReadingListEntry, ...]) -> None: ...
+
+    def reading_list(self) -> tuple[ReadingListEntry, ...]: ...
+
     def save_plan_text(self, text: str) -> None: ...
 
     def load_plan_text(self) -> str | None: ...
@@ -266,5 +293,7 @@ class PackReader(Protocol):
     def get_source_markdown(self, canonical_id: CanonicalSourceId) -> str | None: ...
 
     def get_manifest(self) -> ProvenanceManifest: ...
+
+    def reading_list(self) -> ReadingListView: ...
 
     def summary(self) -> PackSummary: ...

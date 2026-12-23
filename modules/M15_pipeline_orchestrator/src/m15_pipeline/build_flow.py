@@ -6,7 +6,6 @@ from m02_runtime.contracts import Cancelled, DepthProfileName, ExecutionMode, La
 from m04_embeddings.contracts import EmbeddingModelUnavailable
 from m05_query_planner.api import plan_brief
 from m05_query_planner.contracts import (
-    BriefSettings,
     EmptyPrompt,
     ResearchPromptInput,
     SemanticResearchBrief,
@@ -33,9 +32,19 @@ from m15_pipeline.contracts import (
 )
 from m15_pipeline.conversions import harvest_query, review_view
 from m15_pipeline.demo.kit import DEMO_SLUG_PREFIX, DemoVariant, demo_budgets, open_demo_kit
+from m15_pipeline.diagnostics import (
+    BuildDiagnostics,
+    PlannedBuild,
+    emit_provider_warnings,
+    emit_ranking_warning,
+    provider_diagnostics_from_batch,
+    resolve_summary_ranking_mode,
+    warn_if_fallback_skipped_languages,
+)
 from m15_pipeline.events import EventEmitter
-from m15_pipeline.extended import production_extended
+from m15_pipeline.extended import close_extended, production_extended
 from m15_pipeline.handoff import operator_gate
+from m15_pipeline.reading_list import catalog_plan, hints_from_brief
 from m15_pipeline.services import (
     AcquisitionServices,
     PlanningServices,
@@ -48,10 +57,6 @@ from m15_pipeline.topic_check import localized_topic_queries, topic_query_text
 
 NO_PLAN_MESSAGE: str = "Planning, harvest and ranking found no sources for this topic"
 DEMO_LANGUAGES: tuple[LanguageCode, ...] = ("en",)
-FALLBACK_LANGUAGE_WARNING: str = (
-    "LLM was unavailable during planning; non-prompt search languages were skipped "
-    "and only the prompt language was searched."
-)
 
 
 @dataclass(frozen=True)
@@ -97,27 +102,6 @@ def _shaped_brief(brief: SemanticResearchBrief, request: BuildRequest) -> Semant
     )
 
 
-def _requested_language_count(context: RuntimeContext, request: BuildRequest) -> int:
-    if request.search_languages is not None:
-        return len(dict.fromkeys(request.search_languages))
-    brief_settings = context.section("brief", BriefSettings)
-    limit = brief_settings.languages_per_profile[request.depth_profile]
-    return min(limit, len(dict.fromkeys(brief_settings.search_languages)))
-
-
-def _warn_if_fallback_skipped_languages(
-    context: RuntimeContext,
-    request: BuildRequest,
-    brief: SemanticResearchBrief,
-    emitter: EventEmitter,
-) -> None:
-    if (
-        brief.planning_mode == "deterministic_fallback"
-        and _requested_language_count(context, request) > 1
-    ):
-        emitter.warning(FALLBACK_LANGUAGE_WARNING)
-
-
 def _localized_queries(brief: SemanticResearchBrief) -> MappingProxyType[LanguageCode, str]:
     if brief.planning_mode == "deterministic_fallback":
         return MappingProxyType({})
@@ -134,9 +118,7 @@ def _topic_settings(
     return topic_query_text(plan.canonical_title, plan.core_themes), settings.min_topic_similarity
 
 
-def _make_plan(
-    context: RuntimeContext, job: BuildJob
-) -> tuple[SemanticResearchBrief, AcquisitionPlan]:
+def _make_plan(context: RuntimeContext, job: BuildJob) -> PlannedBuild:
     request, planning, emitter = job.request, job.planning, job.emitter
     emitter.stage("plan")
     prompt_input = ResearchPromptInput(
@@ -144,38 +126,53 @@ def _make_plan(
         depth_profile=request.depth_profile,
         search_languages=request.search_languages,
     )
-    brief = _shaped_brief(plan_brief(context, prompt_input, planning.llm), request)
-    _warn_if_fallback_skipped_languages(context, request, brief, emitter)
+    planned_brief = plan_brief(
+        context, prompt_input, planning.llm, interlanguage_resolver=planning.interlanguage_resolver
+    )
+    brief = _shaped_brief(planned_brief, request)
+    warn_if_fallback_skipped_languages(
+        context, request.depth_profile, request.search_languages, brief, emitter
+    )
     emitter.stage("harvest")
     harvest = context.section("harvest", HarvestSettings)
     query = harvest_query(brief, harvest.max_candidates_per_provider_language)
     batch = run_harvest(context, query, planning.providers, planning.http)
+    provider_diags = provider_diagnostics_from_batch(context, batch)
+    emit_provider_warnings(context, emitter, provider_diags)
     emitter.stage("rank")
     adapters = PlannerAdapters(
         llm=planning.llm, engine=planning.engine, locator=planning.locator, http=planning.http
     )
-    plan_request = AcquisitionPlanRequest(brief=brief, harvest_batch=batch)
-    return brief, build_plan(context, plan_request, adapters)
+    plan = build_plan(context, AcquisitionPlanRequest(brief=brief, harvest_batch=batch), adapters)
+    ranking_mode = resolve_summary_ranking_mode(batch, plan)
+    emit_ranking_warning(context, emitter, ranking_mode)
+    diagnostics = BuildDiagnostics(ranking_mode=ranking_mode, provider_diagnostics=provider_diags)
+    hints = hints_from_brief(brief.canonical_works, batch.candidates)
+    return PlannedBuild(brief=brief, plan=plan, diagnostics=diagnostics, hints=hints)
 
 
-def _store_and_run(
-    context: RuntimeContext, job: BuildJob, brief: SemanticResearchBrief, plan: AcquisitionPlan
-) -> BuildSummary:
-    request, emitter = job.request, job.emitter
-    pack_request = PackOpenRequest(
+def _pack_request(request: BuildRequest, brief: SemanticResearchBrief) -> PackOpenRequest:
+    return PackOpenRequest(
         topic_slug=request.topic_slug,
         canonical_title=brief.canonical_title,
         brief_hash=brief.brief_hash,
         execution_mode=request.execution_mode,
     )
+
+
+def _store_and_run(context: RuntimeContext, job: BuildJob, planned: PlannedBuild) -> BuildSummary:
+    request, emitter = job.request, job.emitter
+    brief, plan = planned.brief, planned.plan
+    pack_request = _pack_request(request, brief)
     try:
         with open_pack_writer(context, pack_request, job.acquisition.engine) as writer:
             writer.save_plan_text(plan_to_json(plan))
+            catalog_plan(context, writer, plan, planned.hints)
             if request.execution_mode == "review_plan":
                 context.cancel.raise_if_cancelled()
                 emitter.stage("review")
                 emitter.review_ready(review_view(plan))
-                tally = RunTally(planned=len(plan.items))
+                tally = RunTally(planned=len(plan.items), diagnostics=planned.diagnostics)
                 paused = build_summary(context, request.topic_slug, "paused_for_review", tally)
                 return finish_run(emitter, paused)
             topic_query, min_similarity = _topic_settings(brief, plan, request.settings)
@@ -189,25 +186,30 @@ def _store_and_run(
                 topic_query=topic_query,
                 min_topic_similarity=min_similarity,
                 localized_topic_queries=_localized_queries(brief),
+                diagnostics=planned.diagnostics,
             )
             return run_acquisition(context, acquisition_job)
     except Cancelled:
-        return _ended(context, emitter, request.topic_slug, "cancelled")
+        tally = RunTally(diagnostics=planned.diagnostics)
+        return finish_run(emitter, build_summary(context, request.topic_slug, "cancelled", tally))
     except PackStoreUnavailable as error:
-        return _ended(context, emitter, request.topic_slug, "failed", str(error))
+        tally = RunTally(diagnostics=planned.diagnostics)
+        summary = build_summary(context, request.topic_slug, "failed", tally, str(error))
+        return finish_run(emitter, summary)
 
 
 def _plan_and_acquire(context: RuntimeContext, job: BuildJob) -> BuildSummary:
     slug, emitter = job.request.topic_slug, job.emitter
     try:
-        brief, plan = _make_plan(context, job)
+        planned = _make_plan(context, job)
     except Cancelled:
         return _ended(context, emitter, slug, "cancelled")
     except EmptyPrompt as error:
         return _ended(context, emitter, slug, "failed", error.message)
-    if not plan.items:
-        return _ended(context, emitter, slug, "failed", NO_PLAN_MESSAGE)
-    return _store_and_run(context, job, brief, plan)
+    if not planned.plan.items:
+        tally = RunTally(diagnostics=planned.diagnostics)
+        return finish_run(emitter, build_summary(context, slug, "failed", tally, NO_PLAN_MESSAGE))
+    return _store_and_run(context, job, planned)
 
 
 def _production_build(
@@ -226,15 +228,18 @@ def _production_build(
         extended = production_extended(context, emitter, prompt, request.execution_mode)
     except Cancelled:
         return _ended(context, emitter, request.topic_slug, "cancelled")
-    job = BuildJob(
-        request=request,
-        planning=production_planning(context, engine, contact_email=request.contact_email),
-        acquisition=production_acquisition(
-            context, engine, extended, contact_email=request.contact_email
-        ),
-        emitter=emitter,
-    )
-    return _plan_and_acquire(context, job)
+    try:
+        job = BuildJob(
+            request=request,
+            planning=production_planning(context, engine, contact_email=request.contact_email),
+            acquisition=production_acquisition(
+                context, engine, extended, contact_email=request.contact_email
+            ),
+            emitter=emitter,
+        )
+        return _plan_and_acquire(context, job)
+    finally:
+        close_extended(extended)
 
 
 def _demo_build(

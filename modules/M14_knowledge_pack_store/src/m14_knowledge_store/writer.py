@@ -9,6 +9,7 @@ import sqlite_vec
 from m02_runtime.api import RuntimeContext
 from m02_runtime.contracts import CanonicalSourceId
 from m04_embeddings.contracts import EmbeddingEngine
+from m14_knowledge_store.bibliography import read_entries, upsert_entries
 from m14_knowledge_store.connection import open_write_connection
 from m14_knowledge_store.contracts import (
     MODULE_ID,
@@ -18,6 +19,7 @@ from m14_knowledge_store.contracts import (
     PackOpenRequest,
     PackStoreUnavailable,
     PackWriter,
+    ReadingListEntry,
     SourceCommitRecord,
     SourceOutcomeRecord,
 )
@@ -42,6 +44,7 @@ from m14_knowledge_store.schema import (
     create_schema,
     delete_meta,
     delete_source_content,
+    ensure_bibliography,
     has_schema,
     read_meta,
     transaction,
@@ -122,6 +125,19 @@ class SqlitePackWriter(PackWriter):
                 "reason_code": record.reason_code,
             },
         )
+
+    @override
+    def upsert_reading_list(self, entries: tuple[ReadingListEntry, ...]) -> None:
+        with transaction(self._connection) as connection:
+            upsert_entries(connection, entries)
+        write_exports(self._connection, self._pack_dir)
+        self._context.logger.event(
+            MODULE_ID, "INFO", "reading_list_updated", {"entries": len(entries)}
+        )
+
+    @override
+    def reading_list(self) -> tuple[ReadingListEntry, ...]:
+        return read_entries(self._connection)
 
     @override
     def save_plan_text(self, text: str) -> None:
@@ -223,6 +239,7 @@ def _prepare(
         raise other_model(meta.get("embedding_model"))
     if meta.get("embedding_dimensions") != str(engine.dimensions):
         raise other_dimensions(meta.get("embedding_dimensions"))
+    ensure_bibliography(connection)
 
 
 def _discard_new_pack(pack_dir: Path, database_file: Path) -> None:

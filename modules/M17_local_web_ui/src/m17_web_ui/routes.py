@@ -1,8 +1,9 @@
 import queue
 from collections.abc import AsyncIterator
+from typing import Annotated
 
 import anyio.to_thread
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query, Request
 from sse_starlette import EventSourceResponse, ServerSentEvent
 
 from m02_runtime.api import redact_contact_email
@@ -10,11 +11,14 @@ from m15_pipeline.contracts import (
     BuildCommand,
     BuildDefaults,
     BuildDefaultsCommand,
+    BuildSummary,
     ConfigureLlmCommand,
+    GetReadingListCommand,
     ListPacksCommand,
     ListPacksResult,
     QueryCommand,
     QueryResult,
+    ReadingListView,
     ResumeCommand,
     SetupResult,
 )
@@ -23,6 +27,7 @@ from m17_web_ui.contracts import (
     WebConfirmPlanPayload,
     WebHandoffAck,
     WebHandoffDecision,
+    WebImportDetails,
     WebResumeBuildPayload,
     WebSearchPayload,
     WebSetupPayload,
@@ -31,6 +36,7 @@ from m17_web_ui.contracts import (
 from m17_web_ui.jobs import BuildJob, StreamEnd
 from m17_web_ui.security import post_guard, read_guard
 from m17_web_ui.services import WebServices, planned_slug, run_info
+from m17_web_ui.uploads import import_upload
 
 STREAM_POLL_SECONDS: float = 0.25
 
@@ -173,9 +179,32 @@ def _operator_routes(services: WebServices, router: APIRouter) -> None:
         return run_info(services.context, command, QueryResult)
 
 
+def _reading_list_routes(services: WebServices, router: APIRouter) -> None:
+    @router.get(
+        "/packs/{topic_slug}/reading-list",
+        description="Canonical works of a saved pack and where to find them.",
+        dependencies=[Depends(read_guard(services.token))],
+        response_model_exclude={"summary", "sources"},
+    )
+    def reading_list(topic_slug: str) -> ReadingListView:
+        command = GetReadingListCommand(topic_slug=topic_slug)
+        return run_info(services.context, command, ReadingListView)
+
+    @router.post(
+        "/packs/{topic_slug}/import",
+        description="Attach a local PDF, EPUB, Markdown or text file sent as the request body.",
+        dependencies=[Depends(post_guard(services.token))],
+    )
+    async def import_local_file(
+        topic_slug: str, details: Annotated[WebImportDetails, Query()], request: Request
+    ) -> BuildSummary:
+        return await import_upload(services, topic_slug, details, request)
+
+
 def build_router(services: WebServices) -> APIRouter:
     router = APIRouter(prefix="/api")
     _read_routes(services, router)
     _build_routes(services, router)
     _operator_routes(services, router)
+    _reading_list_routes(services, router)
     return router
