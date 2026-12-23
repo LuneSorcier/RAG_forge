@@ -72,6 +72,13 @@ class RankingSettings(BaseModel, frozen=True, extra="forbid"):
         allow_inf_nan=False,
         description="Largest share of primary slots one language may hold",
     )
+    min_book_share: float = Field(
+        default=0.15,
+        ge=0.0,
+        le=1.0,
+        allow_inf_nan=False,
+        description="Minimum share of primary slots reserved for qualifying books",
+    )
 
     @field_validator(
         "shortlist_factor",
@@ -79,6 +86,7 @@ class RankingSettings(BaseModel, frozen=True, extra="forbid"):
         "min_semantic_score",
         "fallback_min_semantic_score",
         "max_language_share",
+        "min_book_share",
         mode="before",
     )
     @classmethod

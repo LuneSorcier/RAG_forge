@@ -25,7 +25,11 @@ from m08_books_archives.parsing import (
     string_list,
     string_value,
 )
-from m08_books_archives.term_isolation import TermIsolation, book_language_terms
+from m08_books_archives.term_isolation import (
+    CANONICAL_LANGUAGE_LABEL,
+    TermIsolation,
+    book_language_terms,
+)
 
 MODULE_ID: str = "M08"
 OPEN_LIBRARY_SEARCH_URL: str = "https://openlibrary.org/search.json"
@@ -44,10 +48,14 @@ MAX_OPEN_LIBRARY_IA_IDS: int = 3
 
 
 def open_library_request(
-    term: str, language: LanguageCode, limit: int
+    term: str, language: LanguageCode | None, limit: int
 ) -> tuple[str, dict[str, str]]:
     cleaned = normalize_search_term(term)
-    query_text = f"({cleaned}) {open_library_language_clause(language)}"
+    query_text = (
+        f"({cleaned}) {open_library_language_clause(language)}"
+        if language is not None
+        else f"({cleaned})"
+    )
     params = {"q": query_text, "fields": OPEN_LIBRARY_FIELDS, "limit": str(limit)}
     return (OPEN_LIBRARY_SEARCH_URL, params)
 
@@ -118,7 +126,7 @@ def _open_library_download_urls(document: dict[str, JsonValue]) -> tuple[str, ..
 
 
 def parse_open_library_document(
-    raw_document: JsonValue, query_language: LanguageCode
+    raw_document: JsonValue, query_language: LanguageCode | None
 ) -> DiscoveredCandidate | None:
     document = mapping_value(raw_document)
     if document is None:
@@ -192,7 +200,7 @@ class OpenLibraryProvider(HarvestProvider):
         return results
 
     def _search_term(
-        self, term: str, language: LanguageCode, limit: int, http: PoliteHttpClient
+        self, term: str, language: LanguageCode | None, limit: int, http: PoliteHttpClient
     ) -> tuple[DiscoveredCandidate, ...]:
         raw_collapsed = " ".join(term.split())
         normalized = normalize_search_term(term)
@@ -202,7 +210,10 @@ class OpenLibraryProvider(HarvestProvider):
                 "INFO",
                 "query_term_normalized",
                 query_normalization_log_payload(
-                    OPEN_LIBRARY_PROVIDER_NAME, language, len(raw_collapsed), len(normalized)
+                    OPEN_LIBRARY_PROVIDER_NAME,
+                    language or CANONICAL_LANGUAGE_LABEL,
+                    len(raw_collapsed),
+                    len(normalized),
                 ),
             )
         url, params = open_library_request(normalized, language, limit)

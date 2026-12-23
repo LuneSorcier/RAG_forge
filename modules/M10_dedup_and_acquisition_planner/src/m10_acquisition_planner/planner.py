@@ -44,6 +44,9 @@ def _log_plan(context: RuntimeContext, plan: AcquisitionPlan, candidate_count: i
             "unique_sources": candidate_count - plan.deduplicated_removed_count,
             "ranking_mode": plan.ranking_mode,
             "primary": sum(1 for item in plan.items if item.role == "primary"),
+            "primary_books": sum(
+                1 for item in plan.items if item.role == "primary" and item.source_kind == "book"
+            ),
             "reserve": sum(1 for item in plan.items if item.role == "reserve"),
         },
     )
@@ -184,7 +187,11 @@ def _rank_items(
         fallback_min_score=settings.fallback_min_semantic_score,
     )
     slots = choose_slots(
-        ranked, brief.source_budget, brief.reserve_budget, settings.max_language_share
+        ranked,
+        brief.source_budget,
+        brief.reserve_budget,
+        settings.max_language_share,
+        min_book_share=settings.min_book_share,
     )
     context.cancel.raise_if_cancelled()
     enriched_slots = _enrich_slots(context, slots, adapters)

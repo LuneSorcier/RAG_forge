@@ -31,7 +31,11 @@ from m08_books_archives.parsing import (
     string_value,
 )
 from m08_books_archives.providers_open_library import MODULE_ID
-from m08_books_archives.term_isolation import TermIsolation, book_language_terms
+from m08_books_archives.term_isolation import (
+    CANONICAL_LANGUAGE_LABEL,
+    TermIsolation,
+    book_language_terms,
+)
 
 ARCHIVE_SEARCH_URL: str = "https://archive.org/advancedsearch.php"
 ARCHIVE_METADATA_URL: str = "https://archive.org/metadata"
@@ -50,11 +54,14 @@ TEXT_FORMAT_RANK: int = 2
 
 
 def archive_search_request(
-    term: str, language: LanguageCode, limit: int
+    term: str, language: LanguageCode | None, limit: int
 ) -> tuple[str, dict[str, str]]:
     cleaned = normalize_search_term(term)
-    language_clause = internet_archive_language_clause(language)
-    clauses = f"({cleaned}) AND mediatype:texts AND {language_clause}"
+    if language is not None:
+        language_clause = internet_archive_language_clause(language)
+        clauses = f"({cleaned}) AND mediatype:texts AND {language_clause}"
+    else:
+        clauses = f"({cleaned}) AND mediatype:texts"
     params = {
         "q": clauses,
         "fl[]": ARCHIVE_FIELDS,
@@ -137,7 +144,7 @@ def archive_isbn(
 def parse_archive_item(
     item: dict[str, JsonValue],
     download_links: tuple[str, ...],
-    query_language: LanguageCode,
+    query_language: LanguageCode | None,
     metadata: dict[str, JsonValue] | None = None,
 ) -> DiscoveredCandidate | None:
     identifier = string_value(item.get("identifier"))
@@ -214,7 +221,7 @@ class InternetArchiveProvider(HarvestProvider):
         return results
 
     def _search_term(
-        self, term: str, language: LanguageCode, limit: int, http: PoliteHttpClient
+        self, term: str, language: LanguageCode | None, limit: int, http: PoliteHttpClient
     ) -> tuple[DiscoveredCandidate, ...]:
         raw_collapsed = " ".join(term.split())
         normalized = normalize_search_term(term)
@@ -224,7 +231,10 @@ class InternetArchiveProvider(HarvestProvider):
                 "INFO",
                 "query_term_normalized",
                 query_normalization_log_payload(
-                    ARCHIVE_PROVIDER_NAME, language, len(raw_collapsed), len(normalized)
+                    ARCHIVE_PROVIDER_NAME,
+                    language or CANONICAL_LANGUAGE_LABEL,
+                    len(raw_collapsed),
+                    len(normalized),
                 ),
             )
         url, params = archive_search_request(normalized, language, limit)
@@ -241,7 +251,10 @@ class InternetArchiveProvider(HarvestProvider):
         return tuple(found)
 
     def _harvest_item(
-        self, item: dict[str, JsonValue] | None, language: LanguageCode, http: PoliteHttpClient
+        self,
+        item: dict[str, JsonValue] | None,
+        language: LanguageCode | None,
+        http: PoliteHttpClient,
     ) -> DiscoveredCandidate | None:
         if item is None or parse_archive_item(item, (), language) is None:
             return None

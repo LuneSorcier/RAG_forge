@@ -87,6 +87,7 @@ ranking:
   min_semantic_score: 0.35
   fallback_min_semantic_score: 0.50
   max_language_share: 0.5
+  min_book_share: 0.15
 staging:
   max_bytes: 1073741824
   timeout_seconds: 1800

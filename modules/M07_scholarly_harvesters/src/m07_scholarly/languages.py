@@ -204,7 +204,7 @@ def _normalize_language_token(raw_language: str) -> str:
 
 
 def resolve_language(
-    raw_language: str | None, fallback_language: LanguageCode
+    raw_language: str | None, fallback_language: LanguageCode | None
 ) -> tuple[LanguageCode | None, bool]:
     if raw_language is None or not raw_language.strip():
         return (fallback_language, False)

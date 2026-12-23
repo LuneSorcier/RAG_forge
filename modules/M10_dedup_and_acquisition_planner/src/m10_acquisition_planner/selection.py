@@ -102,12 +102,43 @@ def rank_sources(
     )
 
 
-def _next_primary(remaining: list[RankedSource], counts: Counter[str], cap: int) -> int:
-    for index, item in enumerate(remaining):
-        language = item.scored.source.language
-        if language is None or counts[language] < cap:
+def _fits_language_cap(item: RankedSource, counts: Counter[str], cap: int) -> bool:
+    language = item.scored.source.language
+    return language is None or counts[language] < cap
+
+
+def _next_primary(remaining: list[tuple[int, RankedSource]], counts: Counter[str], cap: int) -> int:
+    for index, (_, item) in enumerate(remaining):
+        if _fits_language_cap(item, counts, cap):
             return index
     return 0
+
+
+def _next_book_primary(
+    remaining: list[tuple[int, RankedSource]], counts: Counter[str], cap: int
+) -> int | None:
+    for index, (_, item) in enumerate(remaining):
+        if item.scored.source.source_kind == "book" and _fits_language_cap(item, counts, cap):
+            return index
+    return None
+
+
+def _reserve_books(
+    remaining: list[tuple[int, RankedSource]],
+    counts: Counter[str],
+    cap: int,
+    quota: int,
+) -> list[tuple[int, RankedSource]]:
+    reserved: list[tuple[int, RankedSource]] = []
+    while remaining and len(reserved) < quota:
+        picked = _next_book_primary(remaining, counts, cap)
+        if picked is None:
+            break
+        entry = remaining.pop(picked)
+        if entry[1].scored.source.language is not None:
+            counts[entry[1].scored.source.language] += 1
+        reserved.append(entry)
+    return reserved
 
 
 def choose_slots(
@@ -115,20 +146,26 @@ def choose_slots(
     source_budget: int,
     reserve_budget: int,
     max_language_share: float,
+    min_book_share: float = 0.0,
 ) -> tuple[tuple[RankedSource, SourceRole], ...]:
     cap = math.ceil(Decimal(str(max_language_share)) * source_budget)
-    remaining = list(ranked)
+    book_quota = min(
+        source_budget,
+        max(0, math.ceil(Decimal(str(min_book_share)) * source_budget)),
+    )
+    remaining = list(enumerate(ranked))
     counts: Counter[str] = Counter()
-    primaries: list[RankedSource] = []
+    primaries = _reserve_books(remaining, counts, cap, book_quota)
     while remaining and len(primaries) < source_budget:
-        chosen = remaining.pop(_next_primary(remaining, counts, cap))
-        if chosen.scored.source.language is not None:
-            counts[chosen.scored.source.language] += 1
-        primaries.append(chosen)
-    reserves = remaining[:reserve_budget]
+        entry = remaining.pop(_next_primary(remaining, counts, cap))
+        if entry[1].scored.source.language is not None:
+            counts[entry[1].scored.source.language] += 1
+        primaries.append(entry)
+    primaries.sort(key=lambda pair: pair[0])
+    reserves = [item for _, item in remaining[:reserve_budget]]
     primary_role: SourceRole = "primary"
     reserve_role: SourceRole = "reserve"
-    primary_slots = tuple((item, primary_role) for item in primaries)
+    primary_slots = tuple((item, primary_role) for _, item in primaries)
     reserve_slots = tuple((item, reserve_role) for item in reserves)
     return primary_slots + reserve_slots
 

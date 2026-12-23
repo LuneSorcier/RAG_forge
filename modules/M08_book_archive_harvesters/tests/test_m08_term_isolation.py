@@ -26,7 +26,12 @@ KEPT_TITLE: str = "Kept book"
 BROKEN_TERM: str = "brokenterm"
 LAST_BROKEN_TERM: str = "lastbrokenterm"
 METADATA_PREFIX: str = "https://archive.org/metadata/"
-ISOLATED_PROVIDERS: tuple[str, ...] = ("open_library", "internet_archive")
+ISOLATED_PROVIDERS: tuple[str, ...] = (
+    "open_library",
+    "internet_archive",
+    "google_books",
+    "doab_oapen",
+)
 
 
 class RespondingHttpClient(PoliteHttpClient):
@@ -44,7 +49,8 @@ class RespondingHttpClient(PoliteHttpClient):
     ) -> JsonValue:
         if url.startswith(METADATA_PREFIX):
             return {}
-        term = params["q"].partition(")")[0].removeprefix("(")
+        raw_query = params.get("q") or params.get("query") or ""
+        term = raw_query.partition(")")[0].removeprefix("(")
         self.search_terms.append(term)
         return self._responder(url, term)
 
@@ -98,7 +104,27 @@ def _query(thai_terms: tuple[str, ...], english_terms: tuple[str, ...]) -> Harve
 def _payload(name: str) -> JsonValue:
     if name == "open_library":
         return {"docs": [{"key": "/works/OL1W", "title": KEPT_TITLE}]}
-    return {"response": {"docs": [{"identifier": "kept", "title": KEPT_TITLE}]}}
+    if name == "internet_archive":
+        return {"response": {"docs": [{"identifier": "kept", "title": KEPT_TITLE}]}}
+    if name == "google_books":
+        return {
+            "totalItems": 1,
+            "items": [
+                {
+                    "volumeInfo": {
+                        "title": KEPT_TITLE,
+                        "infoLink": "https://books.google.com/books?id=kept",
+                    }
+                }
+            ],
+        }
+    return [
+        {
+            "handle": "20.500.12657/kept",
+            "metadata": [{"key": "dc.title", "value": KEPT_TITLE}],
+            "bitstreams": [],
+        }
+    ]
 
 
 def _http(name: str, failures: dict[str, Exception]) -> RespondingHttpClient:
